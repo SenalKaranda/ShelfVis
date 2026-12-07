@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import demoV1 from '../../e2e/fixtures/demo-v1.shelfvis.json' with { type: 'json' };
 import { defaultLayout } from './defaults';
 import { clearSkipped, loadStore, readSkipped, saveStore, STORE_KEY, type Store } from './storage';
 
@@ -101,6 +102,38 @@ describe('storage', () => {
     const r = loadStore();
     expect(r.skipped).toEqual([]);
     expect(r.store.layouts).toHaveLength(2);
+  });
+
+  it('opens layouts saved by version 1 and gives their bins IDs, the same ones on every load', () => {
+    const old = structuredClone(demoV1) as { id: string; name: string };
+    data.set(STORE_KEY, JSON.stringify({ activeId: old.id, layouts: [old] }));
+    const r = loadStore();
+    expect(r.skipped).toEqual([]);
+    expect(r.warning).toBeUndefined();
+    const [l] = r.store.layouts;
+    expect(l).toMatchObject({ id: old.id, name: old.name, version: 2, lastRef: { bin: 48, item: 6 } });
+    expect(l.settings).toEqual({ gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position' });
+    const first = l.units[0].shelves[1].columns[0];
+    expect(first.kind === 'stack' && first.bins.map((b) => [b.ref, b.label])).toEqual([['B-004', 'Network gear'], ['B-005', 'Adapters & dongles']]);
+    // nothing is written just for loading; until the first change, another load migrates to the same IDs
+    expect(JSON.parse(data.get(STORE_KEY)!).layouts[0].version).toBe(1);
+    expect(loadStore().store.layouts[0].units).toEqual(l.units);
+    // once saved it is version 2, and loads as it was saved
+    expect(saveStore(r.store, r.raw).ok).toBe(true);
+    expect(JSON.parse(data.get(STORE_KEY)!).layouts[0].version).toBe(2);
+    expect(loadStore().store.layouts[0].units).toEqual(l.units);
+  });
+
+  it('sets aside a layout saved by a newer version instead of guessing at it', () => {
+    const store = twoLayouts();
+    const raw = JSON.parse(JSON.stringify(store));
+    raw.layouts[0].version = 3;
+    data.set(STORE_KEY, JSON.stringify(raw));
+    const r = loadStore();
+    expect(r.store.layouts.map((l) => l.name)).toEqual(['Other']);
+    expect(r.skipped.map((s) => s.name)).toEqual(['Precious layout']);
+    expect(r.warning).toMatch(/"Precious layout" \(This layout was saved by a newer version of ShelfVis \(layout version 3/);
+    expect(readSkipped()).toHaveLength(1);
   });
 
   it('keeps a backup and starts fresh when everything is unreadable', () => {

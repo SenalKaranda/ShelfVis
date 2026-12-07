@@ -1,6 +1,6 @@
 import { Inbox, Plus } from 'lucide-react';
 import type { StartDrag } from '../app/useDragController';
-import { columnDims, fmt, typeOf } from '../model/rules';
+import { columnDims, fmt, showsIds, typeOf } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
 import { BinGlyph } from './ui';
 
@@ -21,6 +21,7 @@ const NO_CLICK = () => {};
 export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, onAddItem, onSelect }: Props) {
   const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
   const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
+  const ids = showsIds(layout);
   return (
     <div className="dock">
       <section className="dock-section dock-bins" aria-label="Add bins">
@@ -75,6 +76,9 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
             const color = c.kind === 'item' ? c.item.color : (c.bins[0].color ?? typeOf(layout, c).color);
             const title = c.kind === 'item' ? c.item.label : c.bins[0].label || typeOf(layout, c).code;
             const sub = c.kind === 'item' ? 'item' : `${typeOf(layout, c).code}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}`;
+            // One thing has one ID; a taller stack lists its bins' IDs in the tooltip, bottom first.
+            const id = !ids ? null : c.kind === 'item' ? c.item.ref : c.bins.length === 1 ? c.bins[0].ref : null;
+            const stackIds = ids && c.kind === 'stack' && c.bins.length > 1 ? ` · ${c.bins.map((b) => b.ref).join(', ')}` : '';
             // A lone bin is picked as a bin; Shift (or a taller stack / an item) picks the whole column.
             const target = (shift: boolean) =>
               c.kind === 'stack' && c.bins.length === 1 && !shift ? ({ kind: 'bin', binId: c.bins[0].id } as const) : ({ kind: 'column', columnId: c.id } as const);
@@ -89,12 +93,12 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
                 }}
                 onClick={(e) => onSelect(target(e.shiftKey))}
                 aria-pressed={isSel}
-                title={`${title} (${sub}) — drag onto a shelf`}
+                title={`${id ? `${id} · ` : ''}${title} (${sub}${stackIds}) — drag onto a shelf`}
               >
                 <BinGlyph color={color} w={d.w} h={Math.min(d.h, 8)} maxW={Math.max(d.w, 16.5)} maxH={8} item={c.kind === 'item'} />
                 <span className="hold-card-text">
                   <b>{title}</b>
-                  <span className="muted">{sub}</span>
+                  <span className="muted">{id && <span className="hold-card-id">{id} · </span>}{sub}</span>
                 </span>
               </button>
             );

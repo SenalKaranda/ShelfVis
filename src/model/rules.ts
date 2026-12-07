@@ -91,6 +91,18 @@ export function* allShelves(layout: Layout): Generator<{ unit: Unit; unitIndex: 
   }
 }
 
+/**
+ * Every stack and item in reading order: unit by unit, shelves top to bottom,
+ * columns left to right; then the holding area. (Permanent IDs are issued in this order.)
+ */
+export function* allColumns(layout: Layout): Generator<Column> {
+  for (const { shelf } of allShelves(layout)) yield* sortedColumns(shelf);
+  yield* layout.holding;
+}
+
+/** Are permanent IDs (B-012, I-003) shown, or only position codes? They are stored either way. */
+export const showsIds = (layout: Layout) => layout.settings.codes === 'id+position';
+
 export function findShelf(layout: Layout, shelfId: string) {
   for (const r of allShelves(layout)) if (r.shelf.id === shelfId) return r;
   return null;

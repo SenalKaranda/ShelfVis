@@ -201,7 +201,7 @@ export default function App() {
                 {hits.slice(0, 40).map((h) => (
                   <button key={h.key} className="search-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => { nav.reveal(h.select); setSearchOpen(false); }}>
                     <span className="search-hit-title">{h.title}</span>
-                    <span className="search-hit-where">{h.where} · <span className="mono">{h.code}</span></span>
+                    <span className="search-hit-where">{h.id && <><b className="mono search-hit-id">{h.id}</b> · </>}{h.where} · <span className="mono">{h.code}</span></span>
                     {h.snippet && <span className="search-hit-snip">{h.snippet}</span>}
                   </button>
                 ))}

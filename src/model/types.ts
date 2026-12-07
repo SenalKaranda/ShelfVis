@@ -28,7 +28,13 @@ export interface BinType {
 }
 
 export interface Bin {
+  /** Internal identity, used for selection and drawing. Never shown. */
   id: string;
+  /**
+   * The ID the owner sees and can write on the bin: "B-001", "B-002"…
+   * Issued once, kept wherever the bin moves, and never given to another bin in the same layout.
+   */
+  ref: string;
   label: string;
   contents: string;
   notes: string;
@@ -38,6 +44,8 @@ export interface Bin {
 
 export interface CustomItem {
   id: string;
+  /** Permanent ID, as for bins: "I-001", "I-002"… */
+  ref: string;
   label: string;
   w: number;
   d: number;
@@ -94,11 +102,20 @@ export interface Settings {
   headroom: number;
   /** Drag snapping increment. */
   snap: number;
+  /** What identifies a bin or item on screen and in exports. */
+  codes: CodeStyle;
 }
+
+/**
+ * 'id+position': the permanent ID (B-012) next to the position code (U2-T1-C3-L2).
+ * 'position': the position code only; IDs stay stored but are not shown anywhere.
+ */
+export type CodeStyle = 'id+position' | 'position';
 
 export interface Layout {
   schema: 'shelfvis';
-  version: 1;
+  /** Version of this shape. Older files are brought up to date by migrate.ts. */
+  version: 2;
   id: string;
   name: string;
   settings: Settings;
@@ -106,6 +123,11 @@ export interface Layout {
   units: Unit[];
   /** Holding area: things that exist but are not on a shelf yet. */
   holding: Column[];
+  /**
+   * The highest number given out so far for bin IDs and for item IDs. It only
+   * goes up, so the ID of something deleted is never used again in this layout.
+   */
+  lastRef: { bin: number; item: number };
   updatedAt: string;
 }
 

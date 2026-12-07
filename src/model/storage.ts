@@ -3,7 +3,8 @@
  * their own browser; nothing is sent to a server.
  */
 import { defaultLayout } from './defaults';
-import { ImportError, parseLayout } from './io';
+import { parseLayout } from './io';
+import { ImportError } from './migrate';
 import type { Layout } from './types';
 
 /** Everything the app saves lives under this key; other tabs watch it for changes. */

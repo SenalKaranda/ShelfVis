@@ -3,7 +3,7 @@
  * Operations that place things go through rules.ts first, so they can only
  * produce arrangements that physically fit.
  */
-import { makeShelf, uid } from './defaults';
+import { binRef, itemRef, makeShelf, uid } from './defaults';
 import {
   autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, inch, sortedColumns, stackHeight, typeOf, usableHeight,
   type DragPayload, type DropResult,
@@ -12,8 +12,15 @@ import type { Bin, BinType, Column, CustomItem, ItemColumn, Layout, Selection, S
 
 const clone = <T,>(x: T): T => structuredClone(x);
 
-function newBin(patch: Partial<Bin> = {}): Bin {
-  return { id: uid('b-'), label: '', contents: '', notes: '', color: null, ...patch };
+/** A new bin for this draft, with the next permanent ID. */
+function newBin(draft: Layout, patch: Partial<Omit<Bin, 'id' | 'ref'>> = {}): Bin {
+  draft.lastRef.bin += 1;
+  return { label: '', contents: '', notes: '', color: null, ...patch, id: uid('b-'), ref: binRef(draft.lastRef.bin) };
+}
+
+function nextItemRef(draft: Layout): string {
+  draft.lastRef.item += 1;
+  return itemRef(draft.lastRef.item);
 }
 
 export interface OpResult {
@@ -41,7 +48,7 @@ type Lifted =
 
 /** Remove the payload from the draft and return it. */
 function lift(draft: Layout, payload: DragPayload, keepColumnId?: string): Lifted | null {
-  if (payload.kind === 'new-bin') return { kind: 'bins', typeId: payload.typeId, bins: [newBin()], columnId: null };
+  if (payload.kind === 'new-bin') return { kind: 'bins', typeId: payload.typeId, bins: [newBin(draft)], columnId: null };
   if (payload.kind === 'bin') {
     for (const arr of [draft.holding, ...draft.units.flatMap((u) => u.shelves.map((s) => s.columns))]) {
       for (let ci = 0; ci < arr.length; ci++) {
@@ -154,14 +161,15 @@ export function addBin(layout: Layout, typeId: string, shelfId: string | null, p
   return shelfId ? moveToShelf(layout, payload, shelfId, preferColumnId) : moveToHolding(layout, payload);
 }
 
-export function newItem(patch: Partial<CustomItem> = {}): CustomItem {
-  return { id: uid('i-'), label: 'Custom item', w: 12, d: 10, h: 4, contents: '', notes: '', color: '#475569', ...patch };
+/** A custom item that is not in any layout yet. It gets its permanent ID when it is added (see addItem). */
+export function newItem(patch: Partial<Omit<CustomItem, 'id' | 'ref'>> = {}): CustomItem {
+  return { label: 'Custom item', w: 12, d: 10, h: 4, contents: '', notes: '', color: '#475569', ...patch, id: uid('i-'), ref: '' };
 }
 
-/** Add a custom item to a shelf (auto-placed) or to the holding area. */
+/** Add a custom item to a shelf (auto-placed) or to the holding area. It is given the next item ID. */
 export function addItem(layout: Layout, item: CustomItem, shelfId: string | null): OpResult {
   const draft = clone(layout);
-  const col: ItemColumn = { id: uid('c-'), kind: 'item', x: 0, item };
+  const col: ItemColumn = { id: uid('c-'), kind: 'item', x: 0, item: { ...item, ref: nextItemRef(draft) } };
   draft.holding.push(col);
   if (!shelfId) return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: col.id } };
   const r = moveToShelf(draft, { kind: 'column', columnId: col.id }, shelfId);
@@ -177,7 +185,7 @@ export function removeSelection(layout: Layout, sel: Selection): OpResult {
   return { ok: true, layout: touch(draft), select: null };
 }
 
-export function updateBin(layout: Layout, binId: string, patch: Partial<Omit<Bin, 'id'>>): Layout {
+export function updateBin(layout: Layout, binId: string, patch: Partial<Omit<Bin, 'id' | 'ref'>>): Layout {
   const draft = clone(layout);
   for (const arr of [draft.holding, ...draft.units.flatMap((u) => u.shelves.map((s) => s.columns))])
     for (const c of arr) if (c.kind === 'stack') for (const b of c.bins) if (b.id === binId) Object.assign(b, patch);
@@ -185,7 +193,7 @@ export function updateBin(layout: Layout, binId: string, patch: Partial<Omit<Bin
 }
 
 /** Change a custom item. Dimension changes are checked; returns ok:false with a reason if they don't fit. */
-export function updateItem(layout: Layout, columnId: string, patch: Partial<Omit<CustomItem, 'id'>>): OpResult {
+export function updateItem(layout: Layout, columnId: string, patch: Partial<Omit<CustomItem, 'id' | 'ref'>>): OpResult {
   const draft = clone(layout);
   const arr = containerOf(draft, columnId);
   const col = arr?.find((c) => c.id === columnId);
@@ -217,7 +225,10 @@ export function nudge(layout: Layout, columnId: string, dx: number): OpResult {
   return { ok: true, layout: touch(draft) };
 }
 
-/** Duplicate the selected bin (onto its stack if there's room) or item (same shelf), else to holding. */
+/**
+ * Duplicate the selected bin (onto its stack if there's room) or item (same shelf), else to holding.
+ * Every copy gets a new permanent ID; the original keeps its own.
+ */
 export function duplicate(layout: Layout, sel: Selection): OpResult {
   if (!sel || sel.kind === 'shelf') return { ok: false, layout };
   if (sel.kind === 'bin') {
@@ -225,7 +236,7 @@ export function duplicate(layout: Layout, sel: Selection): OpResult {
     if (!f) return { ok: false, layout };
     const col = f.ref.column as StackColumn;
     const draft = clone(layout);
-    const copy = newBin({ label: f.bin.label, contents: f.bin.contents, notes: f.bin.notes, color: f.bin.color });
+    const copy = newBin(draft, { label: f.bin.label, contents: f.bin.contents, notes: f.bin.notes, color: f.bin.color });
     const target = containerOf(draft, col.id)!.find((c) => c.id === col.id) as StackColumn;
     const t = typeOf(layout, col);
     const room = !f.ref.shelf || stackHeight(t, col.bins.length + 1) <= usableHeight(layout, f.ref.shelf) + 1e-6;
@@ -246,8 +257,8 @@ export function duplicate(layout: Layout, sel: Selection): OpResult {
   const src = ref.column;
   const copy: Column =
     src.kind === 'item'
-      ? { id: uid('c-'), kind: 'item', x: 0, item: { ...clone(src.item), id: uid('i-') } }
-      : { id: uid('c-'), kind: 'stack', x: 0, typeId: src.typeId, bins: src.bins.map((b) => ({ ...clone(b), id: uid('b-') })) };
+      ? { id: uid('c-'), kind: 'item', x: 0, item: { ...clone(src.item), id: uid('i-'), ref: nextItemRef(draft) } }
+      : { id: uid('c-'), kind: 'stack', x: 0, typeId: src.typeId, bins: src.bins.map(({ id: _id, ref: _ref, ...b }) => newBin(draft, clone(b))) };
   draft.holding.push(copy);
   if (ref.shelf) {
     const r = moveToShelf(draft, { kind: 'column', columnId: copy.id }, ref.shelf.id);

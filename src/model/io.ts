@@ -1,10 +1,11 @@
 /**
  * Import / export: JSON (full backup), plain text and CSV.
  */
-import { DEFAULT_SETTINGS, layoutName, uid } from './defaults';
+import { binRef, DEFAULT_SETTINGS, itemRef, layoutName, uid } from './defaults';
+import { ImportError, LAYOUT_VERSION, migrate } from './migrate';
 import {
-  columnDims, countBins, fmt, freeWidth, getType, inch, largestFree, locationCode, shelfLabel, sortedColumns,
-  structuralProblems, typeOf, usableHeight, validateLayout,
+  allColumns, columnDims, countBins, fmt, freeWidth, getType, inch, largestFree, locationCode, shelfLabel, sortedColumns,
+  showsIds, structuralProblems, typeOf, usableHeight, validateLayout,
 } from './rules';
 import type { Bin, BinType, Column, CustomItem, Layout, Shelf, Unit } from './types';
 
@@ -16,8 +17,6 @@ export function exportJSON(layout: Layout): string {
   return JSON.stringify(layout, null, 2);
 }
 
-export class ImportError extends Error {}
-
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v.slice(0, 5000) : fallback);
 function num(v: unknown, what: string, opts: { min?: number; allowZero?: boolean } = {}): number {
@@ -28,27 +27,31 @@ function num(v: unknown, what: string, opts: { min?: number; allowZero?: boolean
   if (n > 10000) throw new ImportError(`${what} is unrealistically large (${n}).`);
   return n;
 }
+/** The ID counter from a file: never below a number that is in use, whatever the file claims. */
+const lastIssued = (v: unknown, used: Set<number>) => Math.max(typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : 0, ...used);
 const color = (v: unknown, fallback: string) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback);
 const id = (v: unknown, prefix: string) => (typeof v === 'string' && v.length > 0 && v.length < 100 ? v : uid(prefix));
 
 /**
- * Parse and sanitise a layout file. Throws ImportError with a readable
- * message if the file is not a ShelfVis layout. IDs are kept so
- * references stay intact; duplicates are re-issued.
+ * Parse and sanitise a layout file of any version this build knows (older ones
+ * are migrated first). Throws ImportError with a readable message if the file
+ * is not a ShelfVis layout. IDs are kept so references stay intact; duplicates
+ * are re-issued. Permanent bin and item IDs (B-001, I-001) are kept too; one
+ * that is missing or used twice is replaced by the next unused number.
  *
  * `lenient` is for data this app saved itself: it skips the cross-field checks
  * (overlap < height, headroom < shortest shelf) that older versions did not
  * enforce, so such a layout still opens and shows up as a problem to fix.
  */
 export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Layout {
-  let raw: unknown;
+  let file: unknown;
   try {
-    raw = JSON.parse(text);
+    file = JSON.parse(text);
   } catch {
     throw new ImportError('This file is not valid JSON.');
   }
-  if (!isObj(raw) || raw.schema !== 'shelfvis') throw new ImportError('This is not a ShelfVis layout file (missing "schema": "shelfvis").');
-  if (raw.version !== 1) throw new ImportError(`Unsupported layout version ${String(raw.version)}.`);
+  if (!isObj(file) || file.schema !== 'shelfvis') throw new ImportError('This is not a ShelfVis layout file (missing "schema": "shelfvis").');
+  const raw = migrate(file);
 
   const seen = new Set<string>();
   const uniq = (v: unknown, prefix: string) => {
@@ -63,6 +66,16 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
     gap: s.gap === undefined ? DEFAULT_SETTINGS.gap : num(s.gap, 'Gap', { allowZero: true }),
     headroom: s.headroom === undefined ? DEFAULT_SETTINGS.headroom : num(s.headroom, 'Headroom', { allowZero: true }),
     snap: s.snap === undefined ? DEFAULT_SETTINGS.snap : num(s.snap, 'Snap'),
+    codes: s.codes === 'position' ? ('position' as const) : DEFAULT_SETTINGS.codes,
+  };
+
+  // Permanent IDs: a well-formed one is kept the first time its number is seen; anything else is left blank and issued below.
+  const taken = { B: new Set<number>(), I: new Set<number>() };
+  const ref = (v: unknown, kind: 'B' | 'I'): string => {
+    const n = typeof v === 'string' && v.startsWith(kind) ? refNumber(v) : null;
+    if (n === null || taken[kind].has(n)) return '';
+    taken[kind].add(n);
+    return kind === 'B' ? binRef(n) : itemRef(n);
   };
 
   if (!Array.isArray(raw.binTypes)) throw new ImportError('Missing bin types.');
@@ -85,13 +98,13 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
 
   const parseBin = (b: unknown): Bin => {
     const o = isObj(b) ? b : {};
-    return { id: uniq(o.id, 'b-'), label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null };
+    return { id: uniq(o.id, 'b-'), ref: ref(o.ref, 'B'), label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null };
   };
   const parseItem = (it: unknown): CustomItem => {
     const o = isObj(it) ? it : {};
     const label = str(o.label, 'Custom item');
     return {
-      id: uniq(o.id, 'i-'), label, w: num(o.w, `"${label}" width`), d: num(o.d, `"${label}" depth`), h: num(o.h, `"${label}" height`),
+      id: uniq(o.id, 'i-'), ref: ref(o.ref, 'I'), label, w: num(o.w, `"${label}" width`), d: num(o.d, `"${label}" depth`), h: num(o.h, `"${label}" height`),
       contents: str(o.contents), notes: str(o.notes), color: color(o.color, '#475569'),
     };
   };
@@ -128,17 +141,24 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
     return { id: uniq(u.id, 'u-'), name, shelves };
   });
 
+  const holding = parseColumns(raw.holding);
+  const counted = isObj(raw.lastRef) ? raw.lastRef : {};
   const layout: Layout = {
     schema: 'shelfvis',
-    version: 1,
+    version: LAYOUT_VERSION,
     id: id(raw.id, 'l-'),
     name: str(raw.name, 'Imported layout') || 'Imported layout',
     settings,
     binTypes,
     units,
-    holding: parseColumns(raw.holding),
+    holding,
+    lastRef: { bin: lastIssued(counted.bin, taken.B), item: lastIssued(counted.item, taken.I) },
     updatedAt: new Date().toISOString(),
   };
+  for (const c of allColumns(layout)) {
+    if (c.kind === 'item') c.item.ref ||= itemRef(++layout.lastRef.item);
+    else for (const b of c.bins) b.ref ||= binRef(++layout.lastRef.bin);
+  }
   if (!opts.lenient) {
     const [bad] = structuralProblems(layout);
     if (bad) throw new ImportError(bad);
@@ -146,11 +166,20 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
   return layout;
 }
 
+/** The number in a permanent ID: 12 for "B-012" (also "b012" and "B-12"); null for anything else. */
+export function refNumber(text: string): number | null {
+  const m = /^[bi]-?(\d{1,9})$/i.exec(text.trim());
+  const n = m ? Number(m[1]) : 0;
+  return n > 0 ? n : null;
+}
+
 // ---------------------------------------------------------------------------
 // Rows (shared by text + CSV)
 // ---------------------------------------------------------------------------
 
 export interface Row {
+  /** Permanent ID (B-012, I-003). */
+  id: string;
   location: string;
   unit: string;
   shelf: string;
@@ -173,7 +202,7 @@ function rows(layout: Layout): Row[] {
     cols.forEach((c, i) => {
       if (c.kind === 'item') {
         out.push({
-          location: locationCode(layout, c.id), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: '',
+          id: c.item.ref, location: locationCode(layout, c.id), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: '',
           kind: 'item', type: 'Custom', label: c.item.label, contents: c.item.contents, notes: c.item.notes,
           w: c.item.w, d: c.item.d, h: c.item.h, x: shelf ? c.x : '',
         });
@@ -181,7 +210,7 @@ function rows(layout: Layout): Row[] {
         const t = typeOf(layout, c);
         c.bins.forEach((b, bi) => {
           out.push({
-            location: locationCode(layout, c.id, bi + 1), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: bi + 1,
+            id: b.ref, location: locationCode(layout, c.id, bi + 1), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: bi + 1,
             kind: 'bin', type: t.code, label: b.label, contents: b.contents, notes: b.notes, w: t.w, d: t.d, h: t.h, x: shelf ? c.x : '',
           });
         });
@@ -204,10 +233,12 @@ function csvCell(v: string | number): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+/** One row per bin and item. The first column is the permanent ID, unless the layout shows position codes only. */
 export function exportCSV(layout: Layout): string {
-  const head = ['Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', 'Width (in)', 'Depth (in)', 'Height (in)', 'From left (in)'];
+  const ids = showsIds(layout);
+  const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', 'Width (in)', 'Depth (in)', 'Height (in)', 'From left (in)'];
   const body = rows(layout).map((r) =>
-    [r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, r.w, r.d, r.h, r.x].map(csvCell).join(','),
+    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, r.w, r.d, r.h, r.x].map(csvCell).join(','),
   );
   // The byte-order mark makes Excel read the file as UTF-8 (accents, ″, × …).
   return '\uFEFF' + [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
@@ -222,8 +253,10 @@ const oneLine = (s: string) => s.replace(/\s*\n\s*/g, '; ').trim();
 function columnText(layout: Layout, c: Column, code: (level?: number) => string, indent: string, prefix: string): string[] {
   const lines: string[] = [];
   const dims = columnDims(layout, c);
+  // The permanent ID comes first, as its own column, when the layout shows IDs.
+  const idCol = (ref: string) => (showsIds(layout) ? `${ref} ` : '');
   if (c.kind === 'item') {
-    lines.push(`${indent}${prefix}[${code()}] Custom item "${c.item.label}"  ${fmt(c.item.w)} W × ${fmt(c.item.d)} D × ${fmt(c.item.h)} H`);
+    lines.push(`${indent}${prefix}${idCol(c.item.ref)}[${code()}] Custom item "${c.item.label}"  ${fmt(c.item.w)} W × ${fmt(c.item.d)} D × ${fmt(c.item.h)} H`);
     if (c.item.contents.trim()) lines.push(`${indent}    contents: ${oneLine(c.item.contents)}`);
     if (c.item.notes.trim()) lines.push(`${indent}    notes: ${oneLine(c.item.notes)}`);
     return lines;
@@ -232,7 +265,7 @@ function columnText(layout: Layout, c: Column, code: (level?: number) => string,
   lines.push(`${indent}${prefix}${t.code} stack × ${c.bins.length}  (${fmt(t.w)} W × ${fmt(t.d)} D, ${fmt(dims.h)} tall)`);
   for (let i = c.bins.length - 1; i >= 0; i--) {
     const b = c.bins[i];
-    lines.push(`${indent}    L${i + 1} [${code(i + 1)}] ${b.label ? `"${b.label}"` : '(no label)'}`);
+    lines.push(`${indent}    L${i + 1} ${idCol(b.ref)}[${code(i + 1)}] ${b.label ? `"${b.label}"` : '(no label)'}`);
     if (b.contents.trim()) lines.push(`${indent}       contents: ${oneLine(b.contents)}`);
     if (b.notes.trim()) lines.push(`${indent}       notes: ${oneLine(b.notes)}`);
   }
@@ -244,6 +277,7 @@ export function exportText(layout: Layout): string {
   const date = new Date().toLocaleString();
   L.push(`SHELFVIS LAYOUT: ${layoutName(layout)}`);
   L.push(`Exported ${date}. All sizes in inches. Columns numbered left → right, levels (L) bottom → top.`);
+  if (showsIds(layout)) L.push('IDs (B-001 for bins, I-001 for items) are permanent: they stay the same wherever a thing is moved. Codes in [brackets] say where it is now.');
   const { gap, headroom } = layout.settings;
   L.push(`Rules: ${gap > 0 ? `${inch(gap)} gap between columns` : 'columns may touch'}, ${headroom > 0 ? `${inch(headroom)} headroom above stacks` : 'no headroom above stacks'}.`);
   L.push('');
@@ -290,30 +324,64 @@ export function exportText(layout: Layout): string {
   return L.join('\n') + '\n';
 }
 
-/** Search all bins/items; returns matches with location and a snippet. */
-export function search(layout: Layout, query: string) {
+export interface SearchHit {
+  key: string;
+  select: { kind: 'bin'; binId: string } | { kind: 'column'; columnId: string };
+  title: string;
+  /** Permanent ID; null when the layout shows position codes only. */
+  id: string | null;
+  where: string;
+  code: string;
+  snippet: string;
+}
+
+/**
+ * Search all bins and items by label, contents, notes and bin type; returns matches with location and a snippet.
+ * Something that looks like an ID ("b-042", "B042", "b42") also finds that bin or item, listed first,
+ * unless the layout shows position codes only.
+ */
+export function search(layout: Layout, query: string): SearchHit[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const out: Array<{ key: string; select: { kind: 'bin'; binId: string } | { kind: 'column'; columnId: string }; title: string; where: string; code: string; snippet: string }> = [];
+  const ids = showsIds(layout);
+  const idLike = ids && /^[bi]-?\d+$/.test(q);
+  const wanted = idLike ? refNumber(q) : null;
+  const compact = q.replace('-', '');
+  /** 2 = this very ID, 1 = an ID that starts like this (still being typed), 0 = no. */
+  const idMatch = (ref: string): 0 | 1 | 2 => {
+    if (!idLike || ref[0]?.toLowerCase() !== q[0]) return 0;
+    if (refNumber(ref) === wanted) return 2;
+    return ref.toLowerCase().replace('-', '').startsWith(compact) ? 1 : 0;
+  };
+  const exact: SearchHit[] = [];
+  const out: SearchHit[] = [];
   const visit = (unit: Unit | null, shelf: Shelf | null, cols: Column[]) => {
     for (const c of cols) {
       if (c.kind === 'item') {
         const hay = [c.item.label, c.item.contents, c.item.notes].join('\n');
-        if (hay.toLowerCase().includes(q))
-          out.push({ key: c.id, select: { kind: 'column', columnId: c.id }, title: c.item.label || 'Custom item', where: shelfLabel(unit, shelf), code: locationCode(layout, c.id), snippet: snippet(hay, q) });
+        const byId = idMatch(c.item.ref);
+        if (byId || hay.toLowerCase().includes(q))
+          (byId === 2 ? exact : out).push({
+            key: c.id, select: { kind: 'column', columnId: c.id }, title: c.item.label || 'Custom item', id: ids ? c.item.ref : null,
+            where: shelfLabel(unit, shelf), code: locationCode(layout, c.id), snippet: snippet(hay, q),
+          });
       } else {
         const t = typeOf(layout, c);
         c.bins.forEach((b, i) => {
           const hay = [b.label, b.contents, b.notes, t.code].join('\n');
-          if (hay.toLowerCase().includes(q))
-            out.push({ key: b.id, select: { kind: 'bin', binId: b.id }, title: `${b.label || '(no label)'} · ${t.code}`, where: shelfLabel(unit, shelf), code: locationCode(layout, c.id, i + 1), snippet: snippet(hay, q) });
+          const byId = idMatch(b.ref);
+          if (byId || hay.toLowerCase().includes(q))
+            (byId === 2 ? exact : out).push({
+              key: b.id, select: { kind: 'bin', binId: b.id }, title: `${b.label || '(no label)'} · ${t.code}`, id: ids ? b.ref : null,
+              where: shelfLabel(unit, shelf), code: locationCode(layout, c.id, i + 1), snippet: snippet(hay, q),
+            });
         });
       }
     }
   };
   for (const u of layout.units) for (const s of u.shelves) visit(u, s, sortedColumns(s));
   visit(null, null, layout.holding);
-  return out;
+  return [...exact, ...out];
 }
 
 function snippet(hay: string, q: string): string {

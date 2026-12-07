@@ -57,15 +57,14 @@ test.describe('exports', () => {
 
     const txt = await grab(page, 'Download .txt');
     expect(txt.name).toMatch(/^demo-storage-room-\d{4}-\d{2}-\d{2}\.txt$/);
-    for (const s of ['SHELFVIS LAYOUT: Demo storage room', 'UNIT 4', '[U1-T3-C1-L1] "Network gear"', 'Work laptop', 'contents: Switch; Patch cables; Access point']) expect(txt.text).toContain(s);
+    for (const s of ['SHELFVIS LAYOUT: Demo storage room', 'UNIT 4', 'B-004 [U1-T3-C1-L1] "Network gear"', 'Work laptop', 'contents: Switch; Patch cables; Access point']) expect(txt.text).toContain(s);
 
     const csv = await grab(page, 'Download CSV (Excel / Sheets)');
     expect(csv.name).toMatch(/\.csv$/);
     const lines = csv.text.trim().split(/\r?\n/);
     expect(lines.length).toBeGreaterThan(50); // a header plus one row per bin and item
-    expect(lines[0].split(',').length).toBeGreaterThan(5);
-    expect(csv.text).toContain('Network gear');
-    expect(csv.text).toContain('U1-T3-C1-L1');
+    expect(lines[0]).toMatch(/^ID,Location,/);
+    expect(lines.find((l) => l.includes('Network gear'))).toMatch(/^B-004,U1-T3-C1-L1,/);
   });
 
   test('the backup download is the layout itself', async ({ page }) => {
@@ -96,7 +95,8 @@ test.describe('exports', () => {
     await expect(page.locator('.app')).toBeHidden();
     await expect(page.locator('.print-page').first()).toContainText('Unit 1');
     await expect(page.locator('.print-page').first().locator('.print-drawing svg')).toBeVisible();
-    await expect(page.locator('.print-page').first().locator('.print-table')).toContainText('Network gear');
+    await expect(page.locator('.print-page').first().locator('.print-table thead th')).toHaveText(['ID', 'Location', 'Type', 'Label', 'Contents / notes']);
+    await expect(page.locator('.print-page').first().locator('.print-table tr', { hasText: 'Network gear' }).locator('td').first()).toHaveText('B-004');
     await expect(page.locator('.print-page').last()).toContainText('Bin totals');
     // the demo plans 9 XL bins but owns 6: a warning, the only thing listed under Problems
     await expect(page.locator('.print-page').last().locator('li')).toHaveText(['XL: plan uses 9 but you own 6 (need 3 more).']);

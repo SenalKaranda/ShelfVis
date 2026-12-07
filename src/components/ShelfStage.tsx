@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StartDrag } from '../app/useDragController';
-import { columnDims, fmt, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
+import { columnDims, fmt, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
 import type { Layout, Selection, Shelf } from '../model/types';
 import { fitText } from '../render/geometry';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
@@ -198,7 +198,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   });
   const fadedIds = pushed.length ? new Set([...p.fadedIds, ...pushed.map((m) => m.id)]) : p.fadedIds;
   const st: ColumnStyle = {
-    theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, minIn: 6 / scale,
+    theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, minIn: 6 / scale, ids: showsIds(layout),
   };
 
   // ticks for the ruler

@@ -6,7 +6,7 @@ import {
   autoPlace, columnDims, errorColumnIds, findBin, freeIntervals, freeWidth, locationCode, resolveDrop, stackHeight, structuralProblems, usableHeight, validateLayout,
   type DragPayload, type DropTarget,
 } from './rules';
-import type { Layout, Selection, StackColumn } from './types';
+import type { Layout, Selection, Settings, StackColumn } from './types';
 
 /** Resolve a drop at a target and apply it, as the drag controller does. */
 const drop = (layout: Layout, payload: DragPayload, target: DropTarget) => applyDrop(layout, payload, resolveDrop(layout, payload, target));
@@ -14,7 +14,7 @@ const drop = (layout: Layout, payload: DragPayload, target: DropTarget) => apply
 const T = { XL: 'bt-xl', L: 'bt-l', MW: 'bt-mw', MT: 'bt-mt', M: 'bt-m', S: 'bt-s', XS: 'bt-xs' };
 
 /** The rules most of these tests are about: a ¼" gap between neighbours and ½" of headroom. (New layouts start with 0 and 0.) */
-const SPACED = { gap: 0.25, headroom: 0.5, snap: 0.25 };
+const SPACED: Settings = { ...DEFAULT_SETTINGS, gap: 0.25, headroom: 0.5 };
 
 function setup(settings = SPACED) {
   const layout = { ...defaultLayout(), settings: { ...settings } };
@@ -59,7 +59,7 @@ describe('defaults', () => {
 
   it('a new layout has no gap and no headroom: neighbours touch and a stack may fill the clear height', () => {
     let { layout, tier } = setup(DEFAULT_SETTINGS);
-    expect(defaultLayout().settings).toEqual({ gap: 0, headroom: 0, snap: 0.25 });
+    expect(defaultLayout().settings).toMatchObject({ gap: 0, headroom: 0, snap: 0.25 });
     expect(usableHeight(layout, tier)).toBe(17);
     for (const x of [0, 30]) layout = must(drop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x, y: 0 })).layout;
     // dropped ½" short of the first one, it snaps flush against it: no gap is kept
@@ -759,7 +759,7 @@ describe('import / export', () => {
     expect(csv).toContain(",'=1+1,"); // leading = neutralised
     expect(csv).toContain('"he said ""hi"""');
     expect(csv.charCodeAt(0)).toBe(0xfeff); // UTF-8 byte-order mark, so Excel does not garble non-ASCII
-    expect(csv.slice(1).split('\r\n')[0]).toMatch(/^Location,Unit,Shelf/);
+    expect(csv.slice(1).split('\r\n')[0]).toMatch(/^ID,Location,Unit,Shelf/);
     expect(csv.indexOf('\uFEFF', 1)).toBe(-1);
   });
 

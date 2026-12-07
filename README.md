@@ -23,7 +23,8 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 - **Rack setup:** any number of units, each with any number of shelves. An open top can go up to the ceiling.
 - **Room map:** click a shelf to open it. Drag a bin onto the map to send it to that shelf, or hover there to open the shelf.
 - **Holding area:** things that are off the shelves while you rearrange.
-- **Search:** find any label or contents (`/` or Ctrl/⌘+K).
+- **Permanent IDs:** every bin is `B-001`, `B-002`… and every custom item `I-001`… The ID stays with it wherever it moves and is never used again, so it can be written on the bin. It shows next to the location code (`U2-T1-C3-L2`), which says where the thing is now. Setup › Placement rules can hide the IDs.
+- **Search:** find any label, contents or ID (`/` or Ctrl/⌘+K).
 - **Undo / redo:** up to 150 steps.
 - **Light and dark themes:** follows the system setting, or set one yourself.
 - **Exports:**

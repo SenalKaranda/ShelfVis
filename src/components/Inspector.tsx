@@ -5,7 +5,7 @@ import {
   type OpResult,
 } from '../model/ops';
 import {
-  columnDims, countBins, findBin, findColumn, findShelf, fmt, freeWidth, gapNote, largestFree, locationCode, shelfLabel, typeOf, usableHeight,
+  columnDims, countBins, findBin, findColumn, findShelf, fmt, freeWidth, gapNote, largestFree, locationCode, shelfLabel, showsIds, typeOf, usableHeight,
   type DragPayload, type Problem,
 } from '../model/rules';
 import type { Layout, Selection, StackColumn } from '../model/types';
@@ -53,13 +53,18 @@ function MoveTo({ api, payload, here }: { api: Api; payload: DragPayload; here: 
   );
 }
 
-function Head({ glyph, eyebrow, code, onClose }: { glyph: React.ReactNode; eyebrow: string; code?: string; onClose?: () => void }) {
+function Head({ glyph, eyebrow, id, code, onClose }: { glyph: React.ReactNode; eyebrow: string; id?: string; code?: string; onClose?: () => void }) {
   return (
     <div className="panel-head">
       {glyph}
       <div className="panel-head-text">
         <div className="eyebrow">{eyebrow}</div>
-        {code && <div className="loc-code" title="Location code: Unit-Shelf-Column-Level (level 1 = bottom)">{code}</div>}
+        {(id || code) && (
+          <div className="codes">
+            {id && <span className="bin-id" title="Permanent ID: it stays with this one wherever it moves, and is never used again">{id}</span>}
+            {code && <span className="loc-code" title="Location code: Unit-Shelf-Column-Level (level 1 = bottom). It changes when this moves.">{code}</span>}
+          </div>
+        )}
       </div>
       {onClose && (
         <button className="btn-icon" onClick={onClose} aria-label="Close" title="Deselect (Esc)">
@@ -88,6 +93,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
   const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
   const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
   const close = () => api.select(null);
+  const ids = showsIds(layout);
 
   if (selection?.kind === 'bin') {
     const f = findBin(layout, selection.binId);
@@ -101,7 +107,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
       // Keyed by what is selected: a half-typed field never carries over to the next bin.
       return (
         <div className="panel" key={`bin:${b.id}`}>
-          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
+          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
           <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
             onChange={(e) => set({ label: e.target.value }, 'label')}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.closest('.panel')?.querySelector<HTMLInputElement>('.chips input')?.focus())} />
@@ -135,6 +141,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
                     <button className={'level' + (x.id === b.id ? ' on' : '')} onClick={() => api.select({ kind: 'bin', binId: x.id })}>
                       <span className="level-no">L{col.bins.length - i}</span>
                       <span className="level-label">{x.label || <span className="muted">no label</span>}</span>
+                      {ids && <span className="level-id">{x.ref}</span>}
                     </button>
                   </li>
                 ))}
@@ -161,7 +168,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
         };
         return (
           <div className="panel" key={`item:${c.id}`}>
-            <Head glyph={<BinGlyph color={it.color} w={it.w} h={it.h} maxW={Math.max(it.w, maxW)} maxH={Math.max(it.h, maxH)} item />} eyebrow="Custom item" code={locationCode(layout, c.id)} onClose={close} />
+            <Head glyph={<BinGlyph color={it.color} w={it.w} h={it.h} maxW={Math.max(it.w, maxW)} maxH={Math.max(it.h, maxH)} item />} eyebrow="Custom item" id={ids ? it.ref : undefined} code={locationCode(layout, c.id)} onClose={close} />
             <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item…" aria-label="Label"
               onChange={(e) => api.commit(updateItem(layout, c.id, { label: e.target.value }).layout, `${c.id}:label`)} />
             <div className="dims">
@@ -205,6 +212,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
                 <button className="level" onClick={() => api.select({ kind: 'bin', binId: x.id })}>
                   <span className="level-no">L{c.bins.length - i}</span>
                   <span className="level-label">{x.label || <span className="muted">no label</span>}</span>
+                  {ids && <span className="level-id">{x.ref}</span>}
                 </button>
               </li>
             ))}

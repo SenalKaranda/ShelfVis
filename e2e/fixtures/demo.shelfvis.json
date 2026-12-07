@@ -1,12 +1,13 @@
 {
  "schema": "shelfvis",
- "version": 1,
+ "version": 2,
  "id": "l-demo",
  "name": "Demo storage room",
  "settings": {
   "gap": 0.25,
   "headroom": 0.5,
-  "snap": 0.25
+  "snap": 0.25,
+  "codes": "id+position"
  },
  "binTypes": [
   {
@@ -107,6 +108,7 @@
        "x": 0,
        "item": {
         "id": "i-2",
+        "ref": "I-001",
         "label": "Monitor (boxed)",
         "w": 26,
         "d": 7,
@@ -122,6 +124,7 @@
        "x": 26.25,
        "item": {
         "id": "i-4",
+        "ref": "I-002",
         "label": "Backpack",
         "w": 12,
         "d": 8,
@@ -139,6 +142,7 @@
        "bins": [
         {
          "id": "b-6",
+         "ref": "B-001",
          "label": "Holiday decor",
          "contents": "",
          "notes": "",
@@ -146,6 +150,7 @@
         },
         {
          "id": "b-7",
+         "ref": "B-002",
          "label": "Spare cables",
          "contents": "",
          "notes": "",
@@ -153,6 +158,7 @@
         },
         {
          "id": "b-8",
+         "ref": "B-003",
          "label": "Tools",
          "contents": "",
          "notes": "",
@@ -179,6 +185,7 @@
        "bins": [
         {
          "id": "b-11",
+         "ref": "B-004",
          "label": "Network gear",
          "contents": "Switch\nPatch cables\nAccess point",
          "notes": "",
@@ -186,6 +193,7 @@
         },
         {
          "id": "b-12",
+         "ref": "B-005",
          "label": "Adapters & dongles",
          "contents": "",
          "notes": "",
@@ -201,6 +209,7 @@
        "bins": [
         {
          "id": "b-14",
+         "ref": "B-006",
          "label": "Batteries",
          "contents": "",
          "notes": "",
@@ -208,6 +217,7 @@
         },
         {
          "id": "b-15",
+         "ref": "B-007",
          "label": "Chargers",
          "contents": "",
          "notes": "",
@@ -223,6 +233,7 @@
        "bins": [
         {
          "id": "b-17",
+         "ref": "B-008",
          "label": "Tape & glue",
          "contents": "",
          "notes": "",
@@ -230,6 +241,7 @@
         },
         {
          "id": "b-18",
+         "ref": "B-009",
          "label": "Labels",
          "contents": "",
          "notes": "",
@@ -245,6 +257,7 @@
        "bins": [
         {
          "id": "b-20",
+         "ref": "B-010",
          "label": "Mice",
          "contents": "",
          "notes": "",
@@ -252,6 +265,7 @@
         },
         {
          "id": "b-21",
+         "ref": "B-011",
          "label": "Keyboards",
          "contents": "",
          "notes": "",
@@ -267,6 +281,7 @@
        "bins": [
         {
          "id": "b-23",
+         "ref": "B-012",
          "label": "Headsets",
          "contents": "",
          "notes": "",
@@ -274,6 +289,7 @@
         },
         {
          "id": "b-24",
+         "ref": "B-013",
          "label": "Webcams",
          "contents": "",
          "notes": "",
@@ -281,6 +297,7 @@
         },
         {
          "id": "b-25",
+         "ref": "B-014",
          "label": "Speakers",
          "contents": "",
          "notes": "",
@@ -296,6 +313,7 @@
        "bins": [
         {
          "id": "b-27",
+         "ref": "B-015",
          "label": "Screws",
          "contents": "",
          "notes": "",
@@ -303,6 +321,7 @@
         },
         {
          "id": "b-28",
+         "ref": "B-016",
          "label": "Zip ties",
          "contents": "",
          "notes": "",
@@ -310,6 +329,7 @@
         },
         {
          "id": "b-29",
+         "ref": "B-017",
          "label": "Velcro",
          "contents": "",
          "notes": "",
@@ -325,6 +345,7 @@
        "bins": [
         {
          "id": "b-31",
+         "ref": "B-018",
          "label": "SD cards",
          "contents": "",
          "notes": "",
@@ -332,6 +353,7 @@
         },
         {
          "id": "b-32",
+         "ref": "B-019",
          "label": "USB sticks",
          "contents": "",
          "notes": "",
@@ -339,6 +361,7 @@
         },
         {
          "id": "b-33",
+         "ref": "B-020",
          "label": "Spare keys",
          "contents": "",
          "notes": "",
@@ -365,6 +388,7 @@
        "bins": [
         {
          "id": "b-36",
+         "ref": "B-021",
          "label": "M2",
          "contents": "",
          "notes": "",
@@ -372,6 +396,7 @@
         },
         {
          "id": "b-37",
+         "ref": "B-022",
          "label": "M3",
          "contents": "",
          "notes": "",
@@ -379,6 +404,7 @@
         },
         {
          "id": "b-38",
+         "ref": "B-023",
          "label": "M4",
          "contents": "",
          "notes": "",
@@ -386,6 +412,7 @@
         },
         {
          "id": "b-39",
+         "ref": "B-024",
          "label": "M5",
          "contents": "",
          "notes": "",
@@ -393,6 +420,7 @@
         },
         {
          "id": "b-40",
+         "ref": "B-025",
          "label": "M6",
          "contents": "",
          "notes": "",
@@ -408,6 +436,7 @@
        "bins": [
         {
          "id": "b-42",
+         "ref": "B-026",
          "label": "Nuts",
          "contents": "",
          "notes": "",
@@ -415,6 +444,7 @@
         },
         {
          "id": "b-43",
+         "ref": "B-027",
          "label": "Washers",
          "contents": "",
          "notes": "",
@@ -422,6 +452,7 @@
         },
         {
          "id": "b-44",
+         "ref": "B-028",
          "label": "Springs",
          "contents": "",
          "notes": "",
@@ -429,6 +460,7 @@
         },
         {
          "id": "b-45",
+         "ref": "B-029",
          "label": "Pins",
          "contents": "",
          "notes": "",
@@ -436,6 +468,7 @@
         },
         {
          "id": "b-46",
+         "ref": "B-030",
          "label": "Clips",
          "contents": "",
          "notes": "",
@@ -451,6 +484,7 @@
        "bins": [
         {
          "id": "b-48",
+         "ref": "B-031",
          "label": "Fuses",
          "contents": "",
          "notes": "",
@@ -458,6 +492,7 @@
         },
         {
          "id": "b-49",
+         "ref": "B-032",
          "label": "LEDs",
          "contents": "",
          "notes": "",
@@ -465,6 +500,7 @@
         },
         {
          "id": "b-50",
+         "ref": "B-033",
          "label": "Resistors",
          "contents": "",
          "notes": "",
@@ -472,6 +508,7 @@
         },
         {
          "id": "b-51",
+         "ref": "B-034",
          "label": "Caps",
          "contents": "",
          "notes": "",
@@ -479,6 +516,7 @@
         },
         {
          "id": "b-52",
+         "ref": "B-035",
          "label": "Diodes",
          "contents": "",
          "notes": "",
@@ -494,6 +532,7 @@
        "bins": [
         {
          "id": "b-54",
+         "ref": "B-036",
          "label": "Jumpers",
          "contents": "",
          "notes": "",
@@ -501,6 +540,7 @@
         },
         {
          "id": "b-55",
+         "ref": "B-037",
          "label": "Headers",
          "contents": "",
          "notes": "",
@@ -508,6 +548,7 @@
         },
         {
          "id": "b-56",
+         "ref": "B-038",
          "label": "Switches",
          "contents": "",
          "notes": "",
@@ -521,6 +562,7 @@
        "x": 17.25,
        "item": {
         "id": "i-58",
+        "ref": "I-003",
         "label": "Work laptop",
         "w": 14,
         "d": 10,
@@ -536,6 +578,7 @@
        "x": 31.5,
        "item": {
         "id": "i-60",
+        "ref": "I-004",
         "label": "Spare laptop",
         "w": 14,
         "d": 10,
@@ -553,6 +596,7 @@
        "bins": [
         {
          "id": "b-62",
+         "ref": "B-039",
          "label": "Docking stations",
          "contents": "",
          "notes": "",
@@ -560,6 +604,7 @@
         },
         {
          "id": "b-63",
+         "ref": "B-040",
          "label": "HDMI",
          "contents": "HDMI 2m x4\nHDMI-USB-C",
          "notes": "",
@@ -584,6 +629,7 @@
        "x": 0,
        "item": {
         "id": "i-66",
+        "ref": "I-005",
         "label": "Duffel bag",
         "w": 22,
         "d": 11,
@@ -599,6 +645,7 @@
        "x": 22.25,
        "item": {
         "id": "i-68",
+        "ref": "I-006",
         "label": "Printer",
         "w": 18,
         "d": 16,
@@ -616,6 +663,7 @@
        "bins": [
         {
          "id": "b-70",
+         "ref": "B-041",
          "label": "Camera gear",
          "contents": "",
          "notes": "",
@@ -623,6 +671,7 @@
         },
         {
          "id": "b-71",
+         "ref": "B-042",
          "label": "Mic & stands",
          "contents": "",
          "notes": "",
@@ -638,6 +687,7 @@
        "bins": [
         {
          "id": "b-73",
+         "ref": "B-043",
          "label": "Cleaning",
          "contents": "",
          "notes": "",
@@ -645,6 +695,7 @@
         },
         {
          "id": "b-74",
+         "ref": "B-044",
          "label": "First aid",
          "contents": "",
          "notes": "",
@@ -687,6 +738,7 @@
        "bins": [
         {
          "id": "b-81",
+         "ref": "B-045",
          "label": "Archive 2024",
          "contents": "",
          "notes": "",
@@ -694,6 +746,7 @@
         },
         {
          "id": "b-82",
+         "ref": "B-046",
          "label": "Archive 2025",
          "contents": "",
          "notes": "",
@@ -709,6 +762,7 @@
        "bins": [
         {
          "id": "b-84",
+         "ref": "B-047",
          "label": "Paper",
          "contents": "",
          "notes": "",
@@ -842,6 +896,7 @@
    "bins": [
     {
      "id": "b-94",
+     "ref": "B-048",
      "label": "Misc",
      "contents": "",
      "notes": "",
@@ -850,5 +905,9 @@
    ]
   }
  ],
+ "lastRef": {
+  "bin": 48,
+  "item": 6
+ },
  "updatedAt": "2026-12-07T00:00:00Z"
 }

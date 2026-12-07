@@ -20,7 +20,7 @@ function stocked() {
   layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier)).layout;
   // a second XL on top of the first, so one stack holds two bins
   const first = layout.units[0].shelves[1].columns[0];
-  if (first.kind === 'stack') first.bins.push({ ...first.bins[0], id: 'b-second' });
+  if (first.kind === 'stack') first.bins.push({ ...first.bins[0], id: 'b-second', ref: 'B-099' });
   return layout;
 }
 

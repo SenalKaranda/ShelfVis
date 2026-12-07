@@ -1,13 +1,14 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { defaultLayout, layoutName, uid } from '../model/defaults';
-import { exportCSV, exportJSON, exportText, ImportError, parseLayout } from '../model/io';
+import { exportCSV, exportJSON, exportText, parseLayout } from '../model/io';
+import { ImportError } from '../model/migrate';
 import {
   addBinType, addItem, addShelf, addUnit, moveShelf, newItem, removeBinType, removeShelf, removeUnit, touch, updateBinType, updateShelf, updateUnit,
 } from '../model/ops';
-import { countBins, type Problem } from '../model/rules';
+import { countBins, showsIds, type Problem } from '../model/rules';
 import { clearSkipped, readSkipped } from '../model/storage';
-import type { BinType, CustomItem, Layout, Settings } from '../model/types';
+import type { BinType, CodeStyle, CustomItem, Layout, Settings } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
 import type { Api } from './Inspector';
 import { InchField, MiniBin, Modal, Swatches, TextField } from './ui';
@@ -213,6 +214,19 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
 // Settings
 // ---------------------------------------------------------------------------
 
+const CODE_STYLES: Array<{ value: CodeStyle; label: string; hint: ReactNode }> = [
+  {
+    value: 'id+position',
+    label: 'ID + position',
+    hint: <>Every bin and item also shows a permanent ID (<code>B-042</code>, <code>I-003</code>) that stays with it wherever it moves. Write it on the bin.</>,
+  },
+  {
+    value: 'position',
+    label: 'Position only',
+    hint: <>Only the location code (<code>U2-T1-C3-L2</code>), which changes when things move. IDs are kept, just not shown.</>,
+  },
+];
+
 export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void }) {
   const s = api.layout.settings;
   const set = (patch: Partial<Settings>, what: string) => api.commitChecked(touch({ ...structuredClone(api.layout), settings: { ...s, ...patch } }), what);
@@ -225,6 +239,15 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
         <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. 0 = stacks can reach the shelf above. Above 0, a dashed line on each shelf shows the limit; it must be less than your shortest shelf.</p>
         <InchField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
         <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within 1". Dropped on a spot that is taken, a thing pushes its neighbours aside if the shelf has room for them all.</p>
+      </div>
+      <h4>Labels &amp; codes</h4>
+      <div className="choices" role="radiogroup" aria-label="Labels and codes">
+        {CODE_STYLES.map((c) => (
+          <label key={c.value} className={'choice' + (s.codes === c.value ? ' on' : '')}>
+            <input type="radio" name="codes" checked={s.codes === c.value} onChange={() => api.commit(touch({ ...structuredClone(api.layout), settings: { ...s, codes: c.value } }))} />
+            <span><b>{c.label}</b><span className="hint">{c.hint}</span></span>
+          </label>
+        ))}
       </div>
       <h4>Fixed rules</h4>
       <ul className="hint">
@@ -396,7 +419,10 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
             <button className="btn" onClick={() => download(`${base}.txt`, text)}>Download .txt</button>
             <button className="btn" onClick={() => download(`${base}.csv`, exportCSV(layout), 'text/csv;charset=utf-8')}>Download CSV (Excel / Sheets)</button>
           </div>
-          <p className="hint">Location codes read <code>U2-T1-C3-L2</code>: Unit 2, shelf T1, 3rd column from the left, 2nd bin from the bottom.</p>
+          <p className="hint">
+            Location codes read <code>U2-T1-C3-L2</code>: Unit 2, shelf T1, 3rd column from the left, 2nd bin from the bottom.
+            {showsIds(layout) && <> IDs such as <code>B-042</code> never change, so a bin keeps its ID when it moves.</>}
+          </p>
         </div>
       )}
 

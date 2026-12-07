@@ -2,16 +2,25 @@ import { computeGeometry } from '../render/geometry';
 import { RackDrawing } from '../render/RackDrawing';
 import type { VisualScope } from '../render/download';
 import { layoutName } from '../model/defaults';
-import { countBins, errorColumnIds, fmt, getType, locationCode, sortedColumns, typeOf, validateLayout } from '../model/rules';
+import { countBins, errorColumnIds, fmt, getType, locationCode, showsIds, sortedColumns, typeOf, validateLayout } from '../model/rules';
 import type { Column, Layout } from '../model/types';
 
+/** Column headings of the location tables; the ID column is there only when the layout shows IDs. */
+function Heads({ layout }: { layout: Layout }) {
+  return (
+    <thead><tr>{showsIds(layout) && <th>ID</th>}<th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>
+  );
+}
+
 function Rows({ layout, cols }: { layout: Layout; cols: Column[] }) {
+  const ids = showsIds(layout);
   return (
     <>
       {cols.flatMap((c) =>
         c.kind === 'item'
           ? [
               <tr key={c.id}>
+                {ids && <td className="mono"><b>{c.item.ref}</b></td>}
                 <td className="mono">{locationCode(layout, c.id)}</td>
                 <td>Item</td>
                 <td><b>{c.item.label}</b></td>
@@ -22,6 +31,7 @@ function Rows({ layout, cols }: { layout: Layout; cols: Column[] }) {
               const b = c.bins[i];
               return (
                 <tr key={b.id}>
+                  {ids && <td className="mono"><b>{b.ref}</b></td>}
                   <td className="mono">{locationCode(layout, c.id, i + 1)}</td>
                   <td>{typeOf(layout, c).code}</td>
                   <td><b>{b.label || '—'}</b></td>
@@ -50,10 +60,10 @@ export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScop
               <RackDrawing layout={layout} geo={geo} errorIds={errorIds} />
             </div>
             <table className="print-table">
-              <thead><tr><th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>
+              <Heads layout={layout} />
               {u.shelves.map((s) => (
                 <tbody key={s.id}>
-                  <tr className="shelf-row"><th colSpan={4}>{s.name} ({s.code}) · {fmt(s.w)}×{fmt(s.d)}×{fmt(s.h)}"{s.columns.length ? '' : ' · empty'}</th></tr>
+                  <tr className="shelf-row"><th colSpan={showsIds(layout) ? 5 : 4}>{s.name} ({s.code}) · {fmt(s.w)}×{fmt(s.d)}×{fmt(s.h)}"{s.columns.length ? '' : ' · empty'}</th></tr>
                   <Rows layout={layout} cols={sortedColumns(s)} />
                 </tbody>
               ))}
@@ -68,7 +78,7 @@ export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScop
             <>
               <h2>Holding area (not on a shelf)</h2>
               <table className="print-table">
-                <thead><tr><th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>
+                <Heads layout={layout} />
                 <tbody><Rows layout={layout} cols={layout.holding} /></tbody>
               </table>
             </>
