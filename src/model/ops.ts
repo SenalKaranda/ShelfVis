@@ -1,0 +1,334 @@
+/**
+ * Pure layout operations. Each returns a NEW layout (input is never mutated).
+ * Operations that place things go through rules.ts first, so they can only
+ * produce arrangements that physically fit.
+ */
+import { makeShelf, uid } from './defaults';
+import {
+  autoPlace, checkFloor, columnDims, describeColumn, findBin, findColumn, findShelf, resolveDrop, sortedColumns, stackHeight, typeOf, usableHeight,
+  type DragPayload, type DropResult, type DropTarget,
+} from './rules';
+import type { Bin, Column, CustomItem, ItemColumn, Layout, Selection, Shelf, StackColumn, Unit } from './types';
+
+const clone = <T,>(x: T): T => structuredClone(x);
+
+export function newBin(patch: Partial<Bin> = {}): Bin {
+  return { id: uid('b-'), label: '', contents: '', notes: '', color: null, ...patch };
+}
+
+export interface OpResult {
+  ok: boolean;
+  layout: Layout;
+  select?: Selection;
+  reason?: string;
+}
+
+/** The container array (shelf columns or holding) that owns a column, in a draft. */
+function containerOf(draft: Layout, columnId: string): Column[] | null {
+  for (const u of draft.units) for (const s of u.shelves) if (s.columns.some((c) => c.id === columnId)) return s.columns;
+  if (draft.holding.some((c) => c.id === columnId)) return draft.holding;
+  return null;
+}
+
+function draftShelf(draft: Layout, shelfId: string): Shelf | null {
+  for (const u of draft.units) for (const s of u.shelves) if (s.id === shelfId) return s;
+  return null;
+}
+
+type Lifted =
+  | { kind: 'bins'; typeId: string; bins: Bin[]; columnId: string | null }
+  | { kind: 'item'; column: ItemColumn };
+
+/** Remove the payload from the draft and return it. */
+function lift(draft: Layout, payload: DragPayload, keepColumnId?: string): Lifted | null {
+  if (payload.kind === 'new-bin') return { kind: 'bins', typeId: payload.typeId, bins: [newBin()], columnId: null };
+  if (payload.kind === 'bin') {
+    for (const arr of [draft.holding, ...draft.units.flatMap((u) => u.shelves.map((s) => s.columns))]) {
+      for (let ci = 0; ci < arr.length; ci++) {
+        const c = arr[ci];
+        if (c.kind !== 'stack') continue;
+        const bi = c.bins.findIndex((b) => b.id === payload.binId);
+        if (bi < 0) continue;
+        const [bin] = c.bins.splice(bi, 1);
+        if (c.bins.length === 0 && c.id !== keepColumnId) arr.splice(ci, 1);
+        return { kind: 'bins', typeId: c.typeId, bins: [bin], columnId: null };
+      }
+    }
+    return null;
+  }
+  const arr = containerOf(draft, payload.columnId);
+  if (!arr) return null;
+  const i = arr.findIndex((c) => c.id === payload.columnId);
+  const [col] = arr.splice(i, 1);
+  if (col.kind === 'item') return { kind: 'item', column: col };
+  return { kind: 'bins', typeId: col.typeId, bins: col.bins, columnId: col.id };
+}
+
+function selectionFor(l: Lifted, columnId: string): Selection {
+  if (l.kind === 'bins' && l.bins.length === 1) return { kind: 'bin', binId: l.bins[0].id };
+  return { kind: 'column', columnId };
+}
+
+/** Apply a drop that resolveDrop/autoPlace approved. */
+export function applyDrop(layout: Layout, payload: DragPayload, result: DropResult): OpResult {
+  if (!result.ok) return { ok: false, layout, reason: result.reason };
+  const draft = clone(layout);
+  const lifted = lift(draft, payload, result.mode === 'stack' ? result.targetColumnId : undefined);
+  if (!lifted) return { ok: false, layout, reason: 'Could not find what you were moving.' };
+
+  const makeColumn = (x: number): Column =>
+    lifted.kind === 'item'
+      ? { ...lifted.column, x }
+      : { id: lifted.columnId ?? uid('c-'), kind: 'stack', x, typeId: lifted.typeId, bins: lifted.bins };
+
+  if (result.mode === 'holding') {
+    const col = makeColumn(0);
+    draft.holding.push(col);
+    return { ok: true, layout: touch(draft), select: selectionFor(lifted, col.id) };
+  }
+  if (result.mode === 'floor') {
+    const shelf = draftShelf(draft, result.shelfId!);
+    if (!shelf) return { ok: false, layout, reason: 'Unknown shelf.' };
+    const col = makeColumn(result.x!);
+    shelf.columns.push(col);
+    return { ok: true, layout: touch(draft), select: selectionFor(lifted, col.id) };
+  }
+  // stack
+  if (lifted.kind !== 'bins') return { ok: false, layout, reason: 'Custom items cannot be stacked.' };
+  const arr = containerOf(draft, result.targetColumnId!);
+  const target = arr?.find((c) => c.id === result.targetColumnId) as StackColumn | undefined;
+  if (!target || target.typeId !== lifted.typeId) return { ok: false, layout, reason: 'Bins only stack on identical bins.' };
+  target.bins.splice(Math.min(result.index ?? target.bins.length, target.bins.length), 0, ...lifted.bins);
+  return { ok: true, layout: touch(draft), select: selectionFor(lifted, target.id) };
+}
+
+export function touch(l: Layout): Layout {
+  l.updatedAt = new Date().toISOString();
+  return l;
+}
+
+/** Drop at a target (resolves + applies). */
+export function drop(layout: Layout, payload: DragPayload, target: DropTarget): OpResult {
+  return applyDrop(layout, payload, resolveDrop(layout, payload, target));
+}
+
+/** Move something to a shelf at the first spot that fits. */
+export function moveToShelf(layout: Layout, payload: DragPayload, shelfId: string): OpResult {
+  return applyDrop(layout, payload, autoPlace(layout, payload, shelfId));
+}
+
+export function moveToHolding(layout: Layout, payload: DragPayload): OpResult {
+  return applyDrop(layout, payload, { ok: true, mode: 'holding' });
+}
+
+/** Add a new bin of a type to a shelf (auto-placed) or to the holding area. */
+export function addBin(layout: Layout, typeId: string, shelfId: string | null): OpResult {
+  const payload: DragPayload = { kind: 'new-bin', typeId };
+  return shelfId ? moveToShelf(layout, payload, shelfId) : moveToHolding(layout, payload);
+}
+
+export function newItem(patch: Partial<CustomItem> = {}): CustomItem {
+  return { id: uid('i-'), label: 'Custom item', w: 12, d: 10, h: 4, contents: '', notes: '', color: '#475569', ...patch };
+}
+
+/** Add a custom item to a shelf (auto-placed) or to the holding area. */
+export function addItem(layout: Layout, item: CustomItem, shelfId: string | null): OpResult {
+  const draft = clone(layout);
+  const col: ItemColumn = { id: uid('c-'), kind: 'item', x: 0, item };
+  draft.holding.push(col);
+  if (!shelfId) return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: col.id } };
+  const r = moveToShelf(draft, { kind: 'column', columnId: col.id }, shelfId);
+  if (!r.ok) return { ok: false, layout, reason: r.reason };
+  return r;
+}
+
+export function removeSelection(layout: Layout, sel: Selection): OpResult {
+  if (!sel || sel.kind === 'shelf') return { ok: false, layout };
+  const draft = clone(layout);
+  const payload: DragPayload = sel.kind === 'bin' ? { kind: 'bin', binId: sel.binId } : { kind: 'column', columnId: sel.columnId };
+  if (!lift(draft, payload)) return { ok: false, layout };
+  return { ok: true, layout: touch(draft), select: null };
+}
+
+export function updateBin(layout: Layout, binId: string, patch: Partial<Omit<Bin, 'id'>>): Layout {
+  const draft = clone(layout);
+  for (const arr of [draft.holding, ...draft.units.flatMap((u) => u.shelves.map((s) => s.columns))])
+    for (const c of arr) if (c.kind === 'stack') for (const b of c.bins) if (b.id === binId) Object.assign(b, patch);
+  return touch(draft);
+}
+
+/** Change a custom item. Dimension changes are checked; returns ok:false with a reason if they don't fit. */
+export function updateItem(layout: Layout, columnId: string, patch: Partial<Omit<CustomItem, 'id'>>): OpResult {
+  const draft = clone(layout);
+  const arr = containerOf(draft, columnId);
+  const col = arr?.find((c) => c.id === columnId);
+  if (!col || col.kind !== 'item') return { ok: false, layout };
+  Object.assign(col.item, patch);
+  const ref = findColumn(draft, columnId)!;
+  if (ref.shelf && ('w' in patch || 'd' in patch || 'h' in patch)) {
+    const dims = columnDims(draft, col);
+    const check = checkColumnAt(draft, ref.shelf, col, col.x);
+    if (!check.ok) return { ok: false, layout, reason: `${check.reason} (${dims.w}×${dims.d}×${dims.h})` };
+  }
+  return { ok: true, layout: touch(draft) };
+}
+
+function checkColumnAt(layout: Layout, shelf: Shelf, col: Column, x: number) {
+  return checkFloor(layout, shelf, { ...columnDims(layout, col), x, label: describeColumn(layout, col) }, new Set([col.id]));
+}
+
+/** Move a placed column sideways by dx inches (blocked if it would collide). */
+export function nudge(layout: Layout, columnId: string, dx: number): OpResult {
+  const ref = findColumn(layout, columnId);
+  if (!ref || !ref.shelf) return { ok: false, layout };
+  const x = Math.round((ref.column.x + dx) * 1000) / 1000;
+  const chk = checkColumnAt(layout, ref.shelf, ref.column, x);
+  if (!chk.ok) return { ok: false, layout, reason: chk.reason };
+  const draft = clone(layout);
+  const col = containerOf(draft, columnId)!.find((c) => c.id === columnId)!;
+  col.x = x;
+  return { ok: true, layout: touch(draft) };
+}
+
+/** Duplicate the selected bin (onto its stack if there's room) or item (same shelf), else to holding. */
+export function duplicate(layout: Layout, sel: Selection): OpResult {
+  if (!sel || sel.kind === 'shelf') return { ok: false, layout };
+  if (sel.kind === 'bin') {
+    const f = findBin(layout, sel.binId);
+    if (!f) return { ok: false, layout };
+    const col = f.ref.column as StackColumn;
+    const draft = clone(layout);
+    const copy = newBin({ label: f.bin.label, contents: f.bin.contents, notes: f.bin.notes, color: f.bin.color });
+    const target = containerOf(draft, col.id)!.find((c) => c.id === col.id) as StackColumn;
+    const t = typeOf(layout, col);
+    const room = !f.ref.shelf || stackHeight(t, col.bins.length + 1) <= usableHeight(layout, f.ref.shelf) + 1e-6;
+    if (room) {
+      target.bins.splice(f.binIndex + 1, 0, copy);
+      return { ok: true, layout: touch(draft), select: { kind: 'bin', binId: copy.id } };
+    }
+    // put the copy in holding then try to place it on the same shelf
+    const tmp: StackColumn = { id: uid('c-'), kind: 'stack', x: 0, typeId: col.typeId, bins: [copy] };
+    draft.holding.push(tmp);
+    const r = moveToShelf(draft, { kind: 'column', columnId: tmp.id }, f.ref.shelf!.id);
+    if (r.ok) return { ...r, select: { kind: 'bin', binId: copy.id } };
+    return { ok: true, layout: touch(draft), select: { kind: 'bin', binId: copy.id }, reason: 'No room on this shelf — the copy is in the holding area.' };
+  }
+  const ref = findColumn(layout, sel.columnId);
+  if (!ref) return { ok: false, layout };
+  const draft = clone(layout);
+  const src = ref.column;
+  const copy: Column =
+    src.kind === 'item'
+      ? { id: uid('c-'), kind: 'item', x: 0, item: { ...clone(src.item), id: uid('i-') } }
+      : { id: uid('c-'), kind: 'stack', x: 0, typeId: src.typeId, bins: src.bins.map((b) => ({ ...clone(b), id: uid('b-') })) };
+  draft.holding.push(copy);
+  if (ref.shelf) {
+    const r = moveToShelf(draft, { kind: 'column', columnId: copy.id }, ref.shelf.id);
+    if (r.ok) return { ...r, select: { kind: 'column', columnId: copy.id } };
+    return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: copy.id }, reason: 'No room on this shelf — the copy is in the holding area.' };
+  }
+  return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: copy.id } };
+}
+
+/** Push everything on a shelf to the left, keeping order and the gap rule. */
+export function compactShelf(layout: Layout, shelfId: string): Layout {
+  const draft = clone(layout);
+  const shelf = draftShelf(draft, shelfId);
+  if (!shelf) return layout;
+  let x = 0;
+  for (const c of sortedColumns(shelf)) {
+    const live = shelf.columns.find((k) => k.id === c.id)!;
+    live.x = Math.round(x * 1000) / 1000;
+    x += columnDims(draft, c).w + draft.settings.gap;
+  }
+  return touch(draft);
+}
+
+/** Move everything on a shelf to the holding area. */
+export function clearShelf(layout: Layout, shelfId: string): Layout {
+  const draft = clone(layout);
+  const shelf = draftShelf(draft, shelfId);
+  if (!shelf) return layout;
+  draft.holding.push(...sortedColumns(shelf));
+  shelf.columns = [];
+  return touch(draft);
+}
+
+export function updateShelf(layout: Layout, shelfId: string, patch: Partial<Omit<Shelf, 'id' | 'columns'>>): Layout {
+  const draft = clone(layout);
+  const s = draftShelf(draft, shelfId);
+  if (s) Object.assign(s, patch);
+  return touch(draft);
+}
+
+export function updateUnit(layout: Layout, unitId: string, patch: Partial<Pick<Unit, 'name'>>): Layout {
+  const draft = clone(layout);
+  const u = draft.units.find((x) => x.id === unitId);
+  if (u) Object.assign(u, patch);
+  return touch(draft);
+}
+
+/** Add a unit copying the structure (not contents) of the last unit. */
+export function addUnit(layout: Layout): Layout {
+  const draft = clone(layout);
+  const last = draft.units[draft.units.length - 1];
+  const shelves = last
+    ? last.shelves.map((s) => makeShelf(s.name, s.code, s.w, s.d, s.h, s.open))
+    : [makeShelf('Top', 'TOP', 70, 22, 24, true), makeShelf('Tier 1', 'T1', 70, 22, 17)];
+  draft.units.push({ id: uid('u-'), name: `Unit ${draft.units.length + 1}`, shelves });
+  return touch(draft);
+}
+
+/** Remove a unit; anything on it goes to the holding area. */
+export function removeUnit(layout: Layout, unitId: string): Layout {
+  const draft = clone(layout);
+  const i = draft.units.findIndex((u) => u.id === unitId);
+  if (i < 0) return layout;
+  for (const s of draft.units[i].shelves) draft.holding.push(...sortedColumns(s));
+  draft.units.splice(i, 1);
+  return touch(draft);
+}
+
+/** Add a shelf at the bottom of a unit, copying the current bottom shelf's size. */
+export function addShelf(layout: Layout, unitId: string): Layout {
+  const draft = clone(layout);
+  const u = draft.units.find((x) => x.id === unitId);
+  if (!u) return layout;
+  const ref = u.shelves[u.shelves.length - 1];
+  const n = u.shelves.filter((s) => !s.open).length + 1;
+  u.shelves.push(makeShelf(`Tier ${n}`, `T${n}`, ref?.w ?? 70, ref?.d ?? 22, ref && !ref.open ? ref.h : 17));
+  return touch(draft);
+}
+
+export function removeShelf(layout: Layout, shelfId: string): Layout {
+  const draft = clone(layout);
+  for (const u of draft.units) {
+    const i = u.shelves.findIndex((s) => s.id === shelfId);
+    if (i >= 0) {
+      draft.holding.push(...sortedColumns(u.shelves[i]));
+      u.shelves.splice(i, 1);
+      return touch(draft);
+    }
+  }
+  return layout;
+}
+
+export function moveShelf(layout: Layout, shelfId: string, dir: -1 | 1): Layout {
+  const draft = clone(layout);
+  for (const u of draft.units) {
+    const i = u.shelves.findIndex((s) => s.id === shelfId);
+    const j = i + dir;
+    if (i >= 0 && j >= 0 && j < u.shelves.length) {
+      [u.shelves[i], u.shelves[j]] = [u.shelves[j], u.shelves[i]];
+      return touch(draft);
+    }
+  }
+  return layout;
+}
+
+export function findShelfId(layout: Layout, sel: Selection): string | null {
+  if (!sel) return null;
+  if (sel.kind === 'shelf') return findShelf(layout, sel.shelfId) ? sel.shelfId : null;
+  if (sel.kind === 'bin') return findBin(layout, sel.binId)?.ref.shelf?.id ?? null;
+  return findColumn(layout, sel.columnId)?.shelf?.id ?? null;
+}

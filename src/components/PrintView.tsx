@@ -1,0 +1,96 @@
+import { computeGeometry } from '../render/geometry';
+import { RackDrawing } from '../render/RackDrawing';
+import type { VisualScope } from '../render/download';
+import { countBins, fmt, getType, locationCode, sortedColumns, typeOf, validateLayout } from '../model/rules';
+import type { Column, Layout } from '../model/types';
+
+function Rows({ layout, cols }: { layout: Layout; cols: Column[] }) {
+  return (
+    <>
+      {cols.flatMap((c) =>
+        c.kind === 'item'
+          ? [
+              <tr key={c.id}>
+                <td className="mono">{locationCode(layout, c.id)}</td>
+                <td>Item</td>
+                <td><b>{c.item.label}</b></td>
+                <td>{[c.item.contents, c.item.notes].filter(Boolean).join(' — ')}</td>
+              </tr>,
+            ]
+          : [...c.bins.keys()].reverse().map((i) => {
+              const b = c.bins[i];
+              return (
+                <tr key={b.id}>
+                  <td className="mono">{locationCode(layout, c.id, i + 1)}</td>
+                  <td>{typeOf(layout, c).code}</td>
+                  <td><b>{b.label || '—'}</b></td>
+                  <td>{[b.contents.replace(/\n+/g, ', '), b.notes].filter(Boolean).join(' — ')}</td>
+                </tr>
+              );
+            }),
+      )}
+    </>
+  );
+}
+
+export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScope }) {
+  const units = scope.unitIds === 'all' ? layout.units : layout.units.filter((u) => (scope.unitIds as string[]).includes(u.id));
+  const problems = validateLayout(layout);
+  const counts = countBins(layout);
+  return (
+    <div className="print-root">
+      {units.map((u) => {
+        const geo = computeGeometry(layout, [u.id], false);
+        return (
+          <section className="print-page" key={u.id}>
+            <h1>{u.name} <span className="muted">· {layout.name} · {new Date().toLocaleDateString()}</span></h1>
+            <div className="print-drawing">
+              <RackDrawing layout={layout} geo={geo} minFontPx={0} pxPerInch={8} />
+            </div>
+            <table className="print-table">
+              <thead><tr><th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>
+              {u.shelves.map((s) => (
+                <tbody key={s.id}>
+                  <tr className="shelf-row"><th colSpan={4}>{s.name} ({s.code}) · {fmt(s.w)}×{fmt(s.d)}×{fmt(s.h)}"{s.columns.length ? '' : ' · empty'}</th></tr>
+                  <Rows layout={layout} cols={sortedColumns(s)} />
+                </tbody>
+              ))}
+            </table>
+          </section>
+        );
+      })}
+      {scope.holding && (
+        <section className="print-page">
+          <h1>Summary <span className="muted">· {layout.name}</span></h1>
+          {layout.holding.length > 0 && (
+            <>
+              <h2>Holding area (not on a shelf)</h2>
+              <table className="print-table">
+                <thead><tr><th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>
+                <tbody><Rows layout={layout} cols={layout.holding} /></tbody>
+              </table>
+            </>
+          )}
+          <h2>Bin totals</h2>
+          <table className="print-table narrow">
+            <thead><tr><th>Bin</th><th>Size (W×D×H)</th><th>On shelves</th><th>Holding</th><th>Owned</th><th>To buy</th></tr></thead>
+            <tbody>
+              {[...counts].map(([id, n]) => {
+                const t = getType(layout, id);
+                if (!t) return null;
+                return (
+                  <tr key={id}>
+                    <td>{t.code}</td><td>{fmt(t.w)}×{fmt(t.d)}×{fmt(t.h)}</td><td>{n.placed}</td><td>{n.holding}</td><td>{t.owned ?? '—'}</td>
+                    <td>{t.owned !== null && n.total > t.owned ? n.total - t.owned : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <h2>Problems</h2>
+          {problems.length ? <ul>{problems.map((p, i) => <li key={i}>{p.message}</li>)}</ul> : <p>None. Everything fits.</p>}
+        </section>
+      )}
+    </div>
+  );
+}

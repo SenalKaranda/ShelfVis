@@ -1,0 +1,65 @@
+import type { BinType, Layout, Settings, Shelf, Unit } from './types';
+
+export function uid(prefix = ''): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  if (c && typeof c.randomUUID === 'function') return prefix + c.randomUUID().slice(0, 13).replace('-', '');
+  return prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+/** Swatches offered for bins and custom items. */
+export const PALETTE = [
+  '#2563eb', '#0891b2', '#7c3aed', '#db2777', '#16a34a',
+  '#ea580c', '#ca8a04', '#dc2626', '#475569', '#0d9488',
+  '#9333ea', '#65a30d',
+];
+
+export const DEFAULT_SETTINGS: Settings = { gap: 0.25, headroom: 0.5, snap: 0.25 };
+
+/** The owner's bins, as measured (W × L(depth) × H). Editable in the app. */
+export function defaultBinTypes(): BinType[] {
+  const t = (code: string, name: string, w: number, d: number, h: number, color: string): BinType => ({
+    id: 'bt-' + code.toLowerCase(),
+    code,
+    name,
+    w,
+    d,
+    h,
+    overlap: 0,
+    owned: null,
+    color,
+  });
+  return [
+    t('XL', 'XL Stacking Bin', 16.5, 14.75, 7, '#2563eb'),
+    t('L', 'L Stacking Bin', 8, 14, 7, '#0891b2'),
+    t('MW', 'MW Stacking Bin', 11, 11, 5, '#7c3aed'),
+    t('MT', 'MT Stacking Bin', 11, 7, 8, '#db2777'),
+    t('M', 'M Stacking Bin', 5.5, 11, 5, '#16a34a'),
+    t('S', 'S Stacking Bin', 4, 7, 3, '#ea580c'),
+    t('XS', 'XS Stacking Bin', 4, 5, 3, '#ca8a04'),
+  ];
+}
+
+export function makeShelf(name: string, code: string, w: number, d: number, h: number, open = false): Shelf {
+  return { id: uid('s-'), name, code, w, d, h, open, columns: [] };
+}
+
+/** One unit: an open top plus `tiers` shelves, listed top → bottom. */
+export function makeUnit(name: string, tiers = 3, w = 70, d = 22, h = 17, topH = 24): Unit {
+  const shelves: Shelf[] = [makeShelf('Top', 'TOP', w, d, topH, true)];
+  for (let i = tiers; i >= 1; i--) shelves.push(makeShelf(`Tier ${i}`, `T${i}`, w, d, h));
+  return { id: uid('u-'), name, shelves };
+}
+
+export function defaultLayout(name = 'My storage room'): Layout {
+  return {
+    schema: 'shelfvis',
+    version: 1,
+    id: uid('l-'),
+    name,
+    settings: { ...DEFAULT_SETTINGS },
+    binTypes: defaultBinTypes(),
+    units: [1, 2, 3, 4].map((n) => makeUnit(`Unit ${n}`)),
+    holding: [],
+    updatedAt: new Date().toISOString(),
+  };
+}

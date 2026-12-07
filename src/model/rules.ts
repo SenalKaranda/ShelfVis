@@ -1,0 +1,471 @@
+/**
+ * Physical rules: what fits where. Pure functions, no React.
+ *
+ * Rules enforced
+ *  1. Everything sits flush with the shelf front; nothing behind anything.
+ *  2. Depth must not exceed the shelf depth.
+ *  3. Height (whole stack) must not exceed shelf clear height − headroom.
+ *  4. Columns must stay inside the shelf width and keep `gap` from neighbours.
+ *  5. Bins only stack on identical bins (same bin type).
+ *  6. Custom items sit directly on the shelf; nothing stacks on them and
+ *     they never go on top of bins.
+ */
+import type { BinType, Column, ColumnRef, Layout, Shelf, StackColumn, Unit } from './types';
+
+export const EPS = 1e-6;
+
+/** Format inches: 14.75 → "14.75", 17 → "17". */
+export function fmt(n: number): string {
+  if (!Number.isFinite(n)) return '?';
+  return String(Math.round(n * 1000) / 1000);
+}
+export const inch = (n: number) => `${fmt(n)}"`;
+
+export function roundTo(n: number, step: number): number {
+  if (!(step > 0)) return n;
+  return Math.round(n / step) * step;
+}
+
+export function getType(layout: Layout, typeId: string): BinType | undefined {
+  return layout.binTypes.find((t) => t.id === typeId);
+}
+
+/** Height of n stacked bins of a type. */
+export function stackHeight(type: Pick<BinType, 'h' | 'overlap'>, n: number): number {
+  if (n <= 0) return 0;
+  return n * type.h - (n - 1) * Math.max(0, type.overlap || 0);
+}
+
+export interface Dims {
+  w: number;
+  d: number;
+  h: number;
+}
+
+const MISSING_TYPE: BinType = {
+  id: '?', code: '?', name: 'Unknown bin type', w: 1, d: 1, h: 1, overlap: 0, owned: null, color: '#999999',
+};
+
+export function typeOf(layout: Layout, col: StackColumn): BinType {
+  return getType(layout, col.typeId) ?? MISSING_TYPE;
+}
+
+export function columnDims(layout: Layout, col: Column): Dims {
+  if (col.kind === 'item') return { w: col.item.w, d: col.item.d, h: col.item.h };
+  const t = typeOf(layout, col);
+  return { w: t.w, d: t.d, h: stackHeight(t, col.bins.length) };
+}
+
+export function usableHeight(layout: Layout, shelf: Shelf): number {
+  return shelf.h - layout.settings.headroom;
+}
+
+export function describeColumn(layout: Layout, col: Column): string {
+  if (col.kind === 'item') return `"${col.item.label || 'custom item'}"`;
+  const t = typeOf(layout, col);
+  return col.bins.length === 1 ? `${t.code} bin` : `${t.code} stack ×${col.bins.length}`;
+}
+
+// ---------------------------------------------------------------------------
+// Lookup helpers
+// ---------------------------------------------------------------------------
+
+export function* allShelves(layout: Layout): Generator<{ unit: Unit; unitIndex: number; shelf: Shelf; shelfIndex: number }> {
+  for (let u = 0; u < layout.units.length; u++) {
+    const unit = layout.units[u];
+    for (let s = 0; s < unit.shelves.length; s++) yield { unit, unitIndex: u, shelf: unit.shelves[s], shelfIndex: s };
+  }
+}
+
+export function findShelf(layout: Layout, shelfId: string) {
+  for (const r of allShelves(layout)) if (r.shelf.id === shelfId) return r;
+  return null;
+}
+
+export function findColumn(layout: Layout, columnId: string): ColumnRef | null {
+  for (const r of allShelves(layout)) {
+    const i = r.shelf.columns.findIndex((c) => c.id === columnId);
+    if (i >= 0) return { ...r, column: r.shelf.columns[i], columnIndex: i };
+  }
+  const h = layout.holding.findIndex((c) => c.id === columnId);
+  if (h >= 0) return { unit: null, unitIndex: -1, shelf: null, shelfIndex: -1, column: layout.holding[h], columnIndex: h };
+  return null;
+}
+
+export function findBin(layout: Layout, binId: string) {
+  const scan = (cols: Column[]) => {
+    for (const c of cols) {
+      if (c.kind !== 'stack') continue;
+      const i = c.bins.findIndex((b) => b.id === binId);
+      if (i >= 0) return { columnId: c.id, binIndex: i };
+    }
+    return null;
+  };
+  for (const r of allShelves(layout)) {
+    const hit = scan(r.shelf.columns);
+    if (hit) {
+      const ref = findColumn(layout, hit.columnId)!;
+      return { ref, binIndex: hit.binIndex, bin: (ref.column as StackColumn).bins[hit.binIndex] };
+    }
+  }
+  const hit = scan(layout.holding);
+  if (hit) {
+    const ref = findColumn(layout, hit.columnId)!;
+    return { ref, binIndex: hit.binIndex, bin: (ref.column as StackColumn).bins[hit.binIndex] };
+  }
+  return null;
+}
+
+export function shelfLabel(unit: Unit | null, shelf: Shelf | null): string {
+  if (!unit || !shelf) return 'Holding area';
+  return `${unit.name} › ${shelf.name}`;
+}
+
+/** Columns of a shelf sorted left → right. */
+export function sortedColumns(shelf: Shelf): Column[] {
+  return [...shelf.columns].sort((a, b) => a.x - b.x);
+}
+
+/** Location code like U2-T1-C3 (column) or U2-T1-C3-L2 (bin level, 1 = bottom). */
+export function locationCode(layout: Layout, columnId: string, level?: number): string {
+  const ref = findColumn(layout, columnId);
+  if (!ref) return '?';
+  if (!ref.shelf) return `HOLD-${ref.columnIndex + 1}` + (level ? `-L${level}` : '');
+  const colNo = sortedColumns(ref.shelf).findIndex((c) => c.id === columnId) + 1;
+  return `U${ref.unitIndex + 1}-${ref.shelf.code || 'S' + (ref.shelfIndex + 1)}-C${colNo}` + (level ? `-L${level}` : '');
+}
+
+// ---------------------------------------------------------------------------
+// Floor placement
+// ---------------------------------------------------------------------------
+
+export type Check = { ok: true } | { ok: false; reason: string };
+
+interface Candidate extends Dims {
+  x: number;
+  label: string;
+}
+
+/** Free horizontal intervals [start, end] on a shelf, respecting the gap rule. */
+export function freeIntervals(layout: Layout, shelf: Shelf, exclude: ReadonlySet<string> = new Set()): Array<[number, number]> {
+  const gap = layout.settings.gap;
+  const cols = sortedColumns(shelf).filter((c) => !exclude.has(c.id));
+  const out: Array<[number, number]> = [];
+  let cursor = 0;
+  let first = true;
+  for (const c of cols) {
+    const { w } = columnDims(layout, c);
+    const end = c.x - gap;
+    const start = first ? 0 : cursor;
+    if (end - start > EPS) out.push([start, end]);
+    cursor = Math.max(cursor, c.x + w + gap);
+    first = false;
+  }
+  const start = first ? 0 : cursor;
+  if (shelf.w - start > EPS) out.push([start, shelf.w]);
+  return out;
+}
+
+export function largestFree(layout: Layout, shelf: Shelf, exclude?: ReadonlySet<string>): number {
+  return freeIntervals(layout, shelf, exclude).reduce((m, [a, b]) => Math.max(m, b - a), 0);
+}
+
+/** Total width not covered by columns (ignores gaps). */
+export function usedWidth(layout: Layout, shelf: Shelf): number {
+  return shelf.columns.reduce((s, c) => s + columnDims(layout, c).w, 0);
+}
+
+export function checkFit(layout: Layout, shelf: Shelf, c: Dims & { label: string }): Check {
+  const usable = usableHeight(layout, shelf);
+  if (c.d > shelf.d + EPS)
+    return { ok: false, reason: `Too deep: ${c.label} is ${inch(c.d)} deep, this shelf is ${inch(shelf.d)} deep.` };
+  if (c.h > usable + EPS)
+    return {
+      ok: false,
+      reason: `Too tall: ${c.label} is ${inch(c.h)} tall, this shelf allows ${inch(usable)} (${inch(shelf.h)} clear − ${inch(layout.settings.headroom)} headroom).`,
+    };
+  if (c.w > shelf.w + EPS)
+    return { ok: false, reason: `Too wide: ${c.label} is ${inch(c.w)} wide, this shelf is ${inch(shelf.w)} wide.` };
+  return { ok: true };
+}
+
+export function checkFloor(layout: Layout, shelf: Shelf, c: Candidate, exclude: ReadonlySet<string>): Check {
+  const fit = checkFit(layout, shelf, c);
+  if (!fit.ok) return fit;
+  if (c.x < -EPS || c.x + c.w > shelf.w + EPS) return { ok: false, reason: `${c.label} would hang off the edge of the shelf.` };
+  const gap = layout.settings.gap;
+  for (const o of shelf.columns) {
+    if (exclude.has(o.id)) continue;
+    const ow = columnDims(layout, o).w;
+    const left = c.x + c.w + gap <= o.x + EPS;
+    const right = o.x + ow + gap <= c.x + EPS;
+    if (!left && !right) {
+      const touching = c.x < o.x + ow && o.x < c.x + c.w;
+      return {
+        ok: false,
+        reason: touching
+          ? `Overlaps the ${describeColumn(layout, o)} at ${inch(o.x)}.`
+          : `Too close to the ${describeColumn(layout, o)}: keep a ${inch(gap)} gap.`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/** Leftmost x where something `w` wide fits, or null. */
+export function findFreeX(layout: Layout, shelf: Shelf, w: number, exclude?: ReadonlySet<string>): number | null {
+  for (const [a, b] of freeIntervals(layout, shelf, exclude)) if (b - a >= w - EPS) return a;
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Drag & drop resolution
+// ---------------------------------------------------------------------------
+
+export type DragPayload =
+  | { kind: 'new-bin'; typeId: string }
+  | { kind: 'bin'; binId: string }
+  | { kind: 'column'; columnId: string };
+
+export interface PayloadInfo extends Dims {
+  label: string;
+  /** Bin type for bins/stacks; null for custom items. */
+  typeId: string | null;
+  /** Number of bins carried (0 for an item). */
+  count: number;
+  /** Column the payload comes from (null for new bins). */
+  sourceColumnId: string | null;
+  /** Columns that will no longer exist on their shelf once the payload is lifted. */
+  vacates: Set<string>;
+}
+
+export function payloadInfo(layout: Layout, p: DragPayload): PayloadInfo | null {
+  if (p.kind === 'new-bin') {
+    const t = getType(layout, p.typeId);
+    if (!t) return null;
+    return { w: t.w, d: t.d, h: t.h, label: `${t.code} bin`, typeId: t.id, count: 1, sourceColumnId: null, vacates: new Set() };
+  }
+  if (p.kind === 'bin') {
+    const f = findBin(layout, p.binId);
+    if (!f) return null;
+    const col = f.ref.column as StackColumn;
+    const t = typeOf(layout, col);
+    return {
+      w: t.w, d: t.d, h: t.h, label: `${t.code} bin`, typeId: t.id, count: 1, sourceColumnId: col.id,
+      vacates: col.bins.length === 1 ? new Set([col.id]) : new Set(),
+    };
+  }
+  const ref = findColumn(layout, p.columnId);
+  if (!ref) return null;
+  const col = ref.column;
+  const dims = columnDims(layout, col);
+  return {
+    ...dims,
+    label: describeColumn(layout, col),
+    typeId: col.kind === 'stack' ? col.typeId : null,
+    count: col.kind === 'stack' ? col.bins.length : 0,
+    sourceColumnId: col.id,
+    vacates: new Set([col.id]),
+  };
+}
+
+export type DropTarget =
+  | { area: 'shelf'; shelfId: string; /** desired left edge */ x: number; /** pointer height above shelf floor */ y: number }
+  | { area: 'holding' };
+
+export interface DropResult {
+  ok: boolean;
+  reason?: string;
+  mode: 'floor' | 'stack' | 'holding';
+  shelfId?: string;
+  x?: number;
+  targetColumnId?: string;
+  index?: number;
+  /** Preview footprint (whole resulting column for stack mode). */
+  previewX?: number;
+  previewW?: number;
+  previewH?: number;
+}
+
+const MAGNET = 1; // inches: snap to a neighbour's edge when this close
+
+export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTarget): DropResult {
+  const info = payloadInfo(layout, payload);
+  if (!info) return { ok: false, mode: 'holding', reason: 'Nothing to move.' };
+  if (target.area === 'holding') return { ok: true, mode: 'holding' };
+
+  const found = findShelf(layout, target.shelfId);
+  if (!found) return { ok: false, mode: 'floor', reason: 'Unknown shelf.' };
+  const { shelf } = found;
+  const gap = layout.settings.gap;
+  const usable = usableHeight(layout, shelf);
+
+  // --- Stack mode: ghost centre over an identical stack -------------------
+  const cx = target.x + info.w / 2;
+  const under = shelf.columns.find((c) => {
+    if (payload.kind === 'column' && c.id === info.sourceColumnId) return false;
+    const w = columnDims(layout, c).w;
+    return cx >= c.x - EPS && cx <= c.x + w + EPS;
+  });
+
+  if (under && under.kind === 'stack' && info.typeId && under.typeId === info.typeId) {
+    const t = typeOf(layout, under);
+    const sameStack = under.id === info.sourceColumnId; // reordering a bin inside its own stack
+    const nOther = sameStack ? under.bins.length - 1 : under.bins.length;
+    const pitch = Math.max(0.1, t.h - Math.max(0, t.overlap));
+    const index = Math.max(0, Math.min(nOther, Math.round(target.y / pitch)));
+    const newCount = nOther + Math.max(1, info.count);
+    const newH = stackHeight(t, newCount);
+    const base: DropResult = {
+      ok: true, mode: 'stack', shelfId: shelf.id, targetColumnId: under.id, index,
+      previewX: under.x, previewW: t.w, previewH: newH,
+    };
+    if (newH > usable + EPS) {
+      return {
+        ...base,
+        ok: false,
+        reason: `Too tall: ${newCount} × ${t.code} = ${inch(newH)}, this shelf allows ${inch(usable)} (${inch(shelf.h)} clear − ${inch(layout.settings.headroom)} headroom).`,
+      };
+    }
+    return base;
+  }
+
+  // --- Floor mode ---------------------------------------------------------
+  const exclude = info.vacates;
+  const desired = Math.max(0, Math.min(shelf.w - info.w, roundTo(target.x, layout.settings.snap)));
+  const cand = (x: number): Candidate => ({ x, w: info.w, d: info.d, h: info.h, label: info.label });
+
+  const fit = checkFit(layout, shelf, cand(desired));
+  if (!fit.ok) return { ok: false, mode: 'floor', shelfId: shelf.id, reason: fit.reason, previewX: desired, previewW: info.w, previewH: info.h };
+
+  const others = shelf.columns.filter((c) => !exclude.has(c.id));
+  const edges: number[] = [0, shelf.w - info.w];
+  for (const o of others) {
+    const ow = columnDims(layout, o).w;
+    edges.push(o.x - gap - info.w, o.x + ow + gap);
+  }
+  const tol = Math.max(2, info.w * 0.6);
+  const options = [desired, ...edges]
+    .filter((x) => x >= -EPS && x <= shelf.w - info.w + EPS && Math.abs(x - desired) <= tol)
+    .map((x) => ({ x, dist: Math.abs(x - desired) }))
+    // Prefer a neighbour edge within MAGNET, then the exact spot, then the nearest edge.
+    .sort((a, b) => {
+      const ka = a.dist <= MAGNET && a.x !== desired ? -1 : 0;
+      const kb = b.dist <= MAGNET && b.x !== desired ? -1 : 0;
+      return ka - kb || a.dist - b.dist;
+    });
+
+  for (const o of options) {
+    if (checkFloor(layout, shelf, cand(o.x), exclude).ok) {
+      return { ok: true, mode: 'floor', shelfId: shelf.id, x: o.x, previewX: o.x, previewW: info.w, previewH: info.h };
+    }
+  }
+
+  let reason = (checkFloor(layout, shelf, cand(desired), exclude) as { reason: string }).reason;
+  if (under && under.kind === 'stack' && info.typeId && under.typeId !== info.typeId) {
+    const mine = getType(layout, info.typeId)?.code ?? '?';
+    reason = `Bins only stack on identical bins: ${mine} can't go on ${typeOf(layout, under).code}.`;
+  } else if (under && under.kind === 'item') {
+    reason = `Nothing can sit on a custom item (${describeColumn(layout, under)}).`;
+  } else if (under && info.typeId === null && under.kind === 'stack') {
+    reason = `Custom items sit directly on the shelf, not on bins.`;
+  }
+  const lf = largestFree(layout, shelf, exclude);
+  if (lf + EPS < info.w) reason += ` Largest free space on this shelf: ${inch(lf)}; needs ${inch(info.w)}.`;
+  return { ok: false, mode: 'floor', shelfId: shelf.id, reason, previewX: desired, previewW: info.w, previewH: info.h };
+}
+
+/**
+ * Find a spot on a shelf automatically: leftmost free floor space first,
+ * then on top of an identical stack that has room.
+ */
+export function autoPlace(layout: Layout, payload: DragPayload, shelfId: string): DropResult {
+  const info = payloadInfo(layout, payload);
+  const found = findShelf(layout, shelfId);
+  if (!info || !found) return { ok: false, mode: 'floor', reason: 'Nothing to place.' };
+  const { shelf } = found;
+  const fit = checkFit(layout, shelf, info);
+  const x = findFreeX(layout, shelf, info.w, info.vacates);
+  if (fit.ok && x !== null) return { ok: true, mode: 'floor', shelfId, x, previewX: x, previewW: info.w, previewH: info.h };
+
+  if (info.typeId) {
+    for (const c of sortedColumns(shelf)) {
+      if (c.kind !== 'stack' || c.typeId !== info.typeId || c.id === info.sourceColumnId) continue;
+      const t = typeOf(layout, c);
+      const n = c.bins.length + Math.max(1, info.count);
+      if (stackHeight(t, n) <= usableHeight(layout, shelf) + EPS) {
+        return { ok: true, mode: 'stack', shelfId, targetColumnId: c.id, index: c.bins.length, previewX: c.x, previewW: t.w, previewH: stackHeight(t, n) };
+      }
+    }
+  }
+  if (!fit.ok) return { ok: false, mode: 'floor', shelfId, reason: fit.reason };
+  return {
+    ok: false,
+    mode: 'floor',
+    shelfId,
+    reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${inch(largestFree(layout, shelf, info.vacates))}, needs ${inch(info.w)}${info.typeId ? ', and no identical stack has room on top' : ''}.`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Whole-layout validation (catches problems created by editing sizes)
+// ---------------------------------------------------------------------------
+
+export interface Problem {
+  level: 'error' | 'warning';
+  message: string;
+  shelfId?: string;
+  columnId?: string;
+}
+
+export function validateLayout(layout: Layout): Problem[] {
+  const out: Problem[] = [];
+  for (const { unit, shelf } of allShelves(layout)) {
+    const where = shelfLabel(unit, shelf);
+    for (const c of shelf.columns) {
+      const dims = columnDims(layout, c);
+      const label = describeColumn(layout, c);
+      if (c.kind === 'stack' && !getType(layout, c.typeId))
+        out.push({ level: 'error', message: `${where}: stack uses a bin type that no longer exists.`, shelfId: shelf.id, columnId: c.id });
+      const others = new Set([c.id]);
+      const chk = checkFloor(layout, shelf, { ...dims, x: c.x, label }, others);
+      if (!chk.ok) out.push({ level: 'error', message: `${where}: ${chk.reason}`, shelfId: shelf.id, columnId: c.id });
+    }
+  }
+  // Inventory: more bins in the plan than you own.
+  for (const [typeId, n] of countBins(layout)) {
+    const t = getType(layout, typeId);
+    if (t && t.owned !== null && n.total > t.owned)
+      out.push({ level: 'warning', message: `${t.code}: plan uses ${n.total} but you own ${t.owned} (need ${n.total - t.owned} more).` });
+  }
+  // De-duplicate identical messages.
+  const seen = new Set<string>();
+  return out.filter((p) => {
+    const key = p.message;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function countBins(layout: Layout): Map<string, { placed: number; holding: number; total: number }> {
+  const m = new Map<string, { placed: number; holding: number; total: number }>();
+  for (const t of layout.binTypes) m.set(t.id, { placed: 0, holding: 0, total: 0 });
+  const add = (cols: Column[], key: 'placed' | 'holding') => {
+    for (const c of cols) {
+      if (c.kind !== 'stack') continue;
+      const e = m.get(c.typeId) ?? { placed: 0, holding: 0, total: 0 };
+      e[key] += c.bins.length;
+      e.total += c.bins.length;
+      m.set(c.typeId, e);
+    }
+  };
+  for (const { shelf } of allShelves(layout)) add(shelf.columns, 'placed');
+  add(layout.holding, 'holding');
+  return m;
+}
+
+/** Column ids involved in an error, for red highlighting. */
+export function errorColumnIds(problems: Problem[]): Set<string> {
+  return new Set(problems.filter((p) => p.level === 'error' && p.columnId).map((p) => p.columnId!));
+}

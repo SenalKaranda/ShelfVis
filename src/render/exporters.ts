@@ -1,0 +1,51 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { Layout } from '../model/types';
+import { computeGeometry } from './geometry';
+import { RackDrawing } from './RackDrawing';
+
+import type { VisualScope } from './download';
+
+/** Standalone SVG markup of the chosen units at `scale` px per inch. */
+export function buildSVG(layout: Layout, scope: VisualScope, scale: number): { svg: string; width: number; height: number } {
+  const geo = computeGeometry(layout, scope.unitIds, scope.holding);
+  const title = `${layout.name} — ${new Date().toLocaleDateString()}`;
+  const markup = renderToStaticMarkup(createElement(RackDrawing, { layout, geo, scale, title, minFontPx: 0 }));
+  const titleH = 4;
+  return {
+    svg: '<?xml version="1.0" encoding="UTF-8"?>\n' + markup,
+    width: Math.round(geo.width * scale),
+    height: Math.round((geo.height + titleH) * scale),
+  };
+}
+
+/** Rasterise an SVG to PNG. Caps the size to stay within browser canvas limits. */
+export async function svgToPng(layout: Layout, scope: VisualScope, pxPerInch = 24): Promise<Blob> {
+  const probe = computeGeometry(layout, scope.unitIds, scope.holding);
+  const maxSide = 14000;
+  const scale = Math.min(pxPerInch, maxSide / probe.width, maxSide / (probe.height + 4));
+  const { svg, width, height } = buildSVG(layout, scope, scale);
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+  try {
+    const img = new Image();
+    img.decoding = 'sync';
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Could not render the drawing.'));
+      img.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas is not available in this browser.');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG export failed (image too large?).'))), 'image/png'),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

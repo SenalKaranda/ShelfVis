@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest';
+import { defaultLayout } from './defaults';
+import { exportCSV, exportText, parseLayout, exportJSON, search } from './io';
+import { addBin, addItem, applyDrop, compactShelf, drop, duplicate, newItem, nudge, removeSelection, updateItem } from './ops';
+import { autoPlace, freeIntervals, resolveDrop, stackHeight, validateLayout, columnDims, locationCode } from './rules';
+import type { Layout, StackColumn } from './types';
+
+const T = { XL: 'bt-xl', L: 'bt-l', MW: 'bt-mw', MT: 'bt-mt', M: 'bt-m', S: 'bt-s', XS: 'bt-xs' };
+
+function setup() {
+  const layout = defaultLayout();
+  const unit = layout.units[0];
+  const top = unit.shelves[0]; // open top, 24" clear
+  const tier = unit.shelves[1]; // 70 x 22 x 17
+  return { layout, top, tier };
+}
+
+function must<T extends { ok: boolean; layout: Layout; reason?: string }>(r: T): T {
+  if (!r.ok) throw new Error('expected ok, got: ' + r.reason);
+  return r;
+}
+
+describe('defaults', () => {
+  it('builds 4 units of 3 tiers + an open top', () => {
+    const l = defaultLayout();
+    expect(l.units).toHaveLength(4);
+    for (const u of l.units) {
+      expect(u.shelves.map((s) => s.code)).toEqual(['TOP', 'T3', 'T2', 'T1']);
+      expect(u.shelves[0].open).toBe(true);
+      expect(u.shelves[1]).toMatchObject({ w: 70, d: 22, h: 17 });
+    }
+    expect(l.binTypes.map((t) => t.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+  });
+});
+
+describe('floor placement', () => {
+  it('auto-places bins left to right with the gap', () => {
+    let { layout, tier } = setup();
+    for (let i = 0; i < 4; i++) layout = must(addBin(layout, T.XL, tier.id)).layout;
+    const s = layout.units[0].shelves[1];
+    expect(s.columns.map((c) => c.x)).toEqual([0, 16.75, 33.5, 50.25]);
+    // 4 × 16.5 + 3 × 0.25 = 66.75 → 3.25" free, a 5th XL bin must stack instead
+    const r = must(addBin(layout, T.XL, tier.id));
+    const cols = r.layout.units[0].shelves[1].columns as StackColumn[];
+    expect(cols).toHaveLength(4);
+    expect(cols[0].bins).toHaveLength(2);
+  });
+
+  it('rejects anything that would hang off the shelf or overlap', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.XL, tier.id)).layout; // 0 .. 16.5
+    // ask for x=5 with an L bin (8 wide): overlaps the XL, snaps to right edge of XL (16.75)
+    const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 14, y: 0 });
+    expect(r.ok).toBe(true);
+    expect(r.x).toBe(16.75);
+    // far inside the XL with no nearby valid edge → refused
+    const bad = resolveDrop(layout, { kind: 'new-bin', typeId: T.XS }, { area: 'shelf', shelfId: tier.id, x: 6, y: 0 });
+    expect(bad.ok).toBe(false);
+    expect(bad.reason).toMatch(/identical bins/);
+  });
+
+  it('refuses a custom item that is too deep or too tall', () => {
+    const { layout, tier } = setup();
+    expect(addItem(layout, newItem({ label: 'Monitor box', w: 26, d: 24, h: 16 }), tier.id).reason).toMatch(/Too deep/);
+    expect(addItem(layout, newItem({ label: 'Tower', w: 8, d: 18, h: 17 }), tier.id).reason).toMatch(/Too tall/);
+    // 16.5 fits exactly with 0.5 headroom
+    expect(addItem(layout, newItem({ label: 'Tower', w: 8, d: 18, h: 16.5 }), tier.id).ok).toBe(true);
+  });
+
+  it('refuses when the shelf is full and reports the largest gap', () => {
+    let { layout, tier } = setup();
+    for (let i = 0; i < 4; i++) layout = must(addBin(layout, T.XL, tier.id)).layout;
+    const r = addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier.id);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/largest free space is 3"/);
+  });
+});
+
+describe('stacking', () => {
+  it('stacks identical bins up to the height limit', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.MT, tier.id)).layout; // 8" tall
+    const col = layout.units[0].shelves[1].columns[0];
+    // 2 × 8 = 16 ≤ 16.5 ok
+    const two = must(drop(layout, { kind: 'new-bin', typeId: T.MT }, { area: 'shelf', shelfId: tier.id, x: col.x, y: 9 }));
+    // 3 × 8 = 24 > 16.5 refused
+    const three = resolveDrop(two.layout, { kind: 'new-bin', typeId: T.MT }, { area: 'shelf', shelfId: tier.id, x: col.x, y: 17 });
+    expect(three.ok).toBe(false);
+    expect(three.reason).toMatch(/Too tall: 3 × MT = 24"/);
+  });
+
+  it('never stacks different bin types', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.XL, tier.id)).layout;
+    const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 4, y: 7 });
+    expect(r.mode).toBe('floor'); // never 'stack' on a different type
+  });
+
+  it('never puts anything on a custom item', () => {
+    let { layout, tier } = setup();
+    layout = must(addItem(layout, newItem({ label: 'Bag', w: 20, d: 15, h: 6 }), tier.id)).layout;
+    const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.S }, { area: 'shelf', shelfId: tier.id, x: 8, y: 7 });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/custom item/);
+  });
+
+  it('honours stack overlap (nesting) in stack height', () => {
+    expect(stackHeight({ h: 5, overlap: 0 }, 3)).toBe(15);
+    expect(stackHeight({ h: 5, overlap: 0.5 }, 3)).toBe(14);
+  });
+
+  it('moves a single bin out of a stack, leaving the rest', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.S, tier.id)).layout;
+    const colId = layout.units[0].shelves[1].columns[0].id;
+    layout = must(drop(layout, { kind: 'new-bin', typeId: T.S }, { area: 'shelf', shelfId: tier.id, x: 0, y: 3 })).layout;
+    const stack = layout.units[0].shelves[1].columns[0] as StackColumn;
+    expect(stack.bins).toHaveLength(2);
+    const topBin = stack.bins[1].id;
+    layout = must(drop(layout, { kind: 'bin', binId: topBin }, { area: 'shelf', shelfId: tier.id, x: 30, y: 0 })).layout;
+    const cols = layout.units[0].shelves[1].columns as StackColumn[];
+    expect(cols).toHaveLength(2);
+    expect(cols.find((c) => c.id === colId)!.bins).toHaveLength(1);
+  });
+
+  it('dropping a lone bin back onto its own spot is a no-op, not a deletion', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.S, tier.id)).layout;
+    const binId = (layout.units[0].shelves[1].columns[0] as StackColumn).bins[0].id;
+    const r = must(drop(layout, { kind: 'bin', binId }, { area: 'shelf', shelfId: tier.id, x: 0, y: 1 }));
+    const cols = r.layout.units[0].shelves[1].columns as StackColumn[];
+    expect(cols).toHaveLength(1);
+    expect(cols[0].bins[0].id).toBe(binId);
+  });
+
+  it('moves whole stacks between shelves and refuses when too tall there', () => {
+    let { layout, tier, top } = setup();
+    layout = must(addBin(layout, T.XS, top.id)).layout;
+    const colId = layout.units[0].shelves[0].columns[0].id;
+    // grow to 7 XS = 21" on the 24" open top (23.5 usable)
+    for (let i = 0; i < 6; i++) layout = must(drop(layout, { kind: 'new-bin', typeId: T.XS }, { area: 'shelf', shelfId: top.id, x: 0, y: 30 })).layout;
+    expect((layout.units[0].shelves[0].columns[0] as StackColumn).bins).toHaveLength(7);
+    const r = resolveDrop(layout, { kind: 'column', columnId: colId }, { area: 'shelf', shelfId: tier.id, x: 10, y: 0 });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/Too tall/);
+    // ...but the holding area always accepts it
+    const h = must(drop(layout, { kind: 'column', columnId: colId }, { area: 'holding' }));
+    expect(h.layout.holding).toHaveLength(1);
+    expect(h.layout.units[0].shelves[0].columns).toHaveLength(0);
+  });
+});
+
+describe('editing & validation', () => {
+  it('flags conflicts created by changing a bin type size', () => {
+    let { layout, tier } = setup();
+    for (let i = 0; i < 4; i++) layout = must(addBin(layout, T.XL, tier.id)).layout;
+    expect(validateLayout(layout).filter((p) => p.level === 'error')).toHaveLength(0);
+    const bigger = { ...layout, binTypes: layout.binTypes.map((t) => (t.id === T.XL ? { ...t, w: 17.5 } : t)) };
+    const errors = validateLayout(bigger).filter((p) => p.level === 'error');
+    expect(errors.length).toBeGreaterThan(0);
+  });
+
+  it('warns when the plan uses more bins than owned', () => {
+    let { layout, tier } = setup();
+    layout = { ...layout, binTypes: layout.binTypes.map((t) => (t.id === T.S ? { ...t, owned: 1 } : t)) };
+    layout = must(addBin(layout, T.S, tier.id)).layout;
+    layout = must(addBin(layout, T.S, tier.id)).layout;
+    expect(validateLayout(layout).some((p) => p.level === 'warning' && /need 1 more/.test(p.message))).toBe(true);
+  });
+
+  it('refuses resizing a placed item into a neighbour', () => {
+    let { layout, tier } = setup();
+    layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier.id)).layout;
+    layout = must(addBin(layout, T.XL, tier.id)).layout;
+    const itemCol = layout.units[0].shelves[1].columns.find((c) => c.kind === 'item')!;
+    expect(updateItem(layout, itemCol.id, { w: 20 }).ok).toBe(false);
+    expect(updateItem(layout, itemCol.id, { label: 'Work laptop' }).ok).toBe(true);
+  });
+
+  it('nudges within limits only', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.XL, tier.id)).layout;
+    const id = layout.units[0].shelves[1].columns[0].id;
+    expect(nudge(layout, id, -1).ok).toBe(false);
+    expect(nudge(layout, id, 1).ok).toBe(true);
+  });
+
+  it('compacts a shelf to the left', () => {
+    let { layout, tier } = setup();
+    layout = must(drop(layout, { kind: 'new-bin', typeId: T.M }, { area: 'shelf', shelfId: tier.id, x: 30, y: 0 })).layout;
+    layout = must(drop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 50, y: 0 })).layout;
+    layout = compactShelf(layout, tier.id);
+    const xs = layout.units[0].shelves[1].columns.map((c) => c.x).sort((a, b) => a - b);
+    expect(xs).toEqual([0, 5.75]);
+  });
+
+  it('duplicates a bin onto its own stack when there is room', () => {
+    let { layout, tier } = setup();
+    const r = must(addBin(layout, T.M, tier.id));
+    layout = r.layout;
+    const d = must(duplicate(layout, r.select!));
+    expect((d.layout.units[0].shelves[1].columns[0] as StackColumn).bins).toHaveLength(2);
+  });
+
+  it('removes a bin and drops the empty stack', () => {
+    let { layout, tier } = setup();
+    const r = must(addBin(layout, T.M, tier.id));
+    const after = must(removeSelection(r.layout, r.select!));
+    expect(after.layout.units[0].shelves[1].columns).toHaveLength(0);
+  });
+
+  it('computes free intervals honouring the gap', () => {
+    let { layout, tier } = setup();
+    layout = must(drop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 10, y: 0 })).layout;
+    expect(freeIntervals(layout, layout.units[0].shelves[1])).toEqual([[0, 9.75], [18.25, 70]]);
+  });
+
+  it('auto-place reports why it failed', () => {
+    const { layout, tier } = setup();
+    const big = addItem(layout, newItem({ w: 80, d: 10, h: 2 }), null);
+    const col = big.layout.holding[0];
+    const r = autoPlace(big.layout, { kind: 'column', columnId: col.id }, tier.id);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(/Too wide/);
+    expect(applyDrop(big.layout, { kind: 'column', columnId: col.id }, r).ok).toBe(false);
+  });
+});
+
+describe('import / export', () => {
+  function sample() {
+    let { layout, tier } = setup();
+    const r = must(addBin(layout, T.XL, tier.id));
+    layout = r.layout;
+    const binId = (r.select as { binId: string }).binId;
+    const col = layout.units[0].shelves[1].columns[0] as StackColumn;
+    col.bins[0] = { ...col.bins[0], label: 'Cables, misc', contents: 'HDMI\n=SUM(A1)', notes: 'he said "hi"' };
+    layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1, notes: '=1+1' }), tier.id)).layout;
+    return { layout, binId };
+  }
+
+  it('round-trips JSON', () => {
+    const { layout } = sample();
+    const back = parseLayout(exportJSON(layout));
+    expect(back.units[0].shelves[1].columns).toEqual(layout.units[0].shelves[1].columns);
+    expect(back.binTypes).toEqual(layout.binTypes);
+  });
+
+  it('rejects junk with a readable message', () => {
+    expect(() => parseLayout('nope')).toThrow(/not valid JSON/);
+    expect(() => parseLayout('{"a":1}')).toThrow(/not a ShelfVis layout/);
+    const { layout } = sample();
+    const bad = JSON.parse(exportJSON(layout));
+    bad.binTypes[0].w = -3;
+    expect(() => parseLayout(JSON.stringify(bad))).toThrow(/width must be greater than 0/);
+  });
+
+  it('exports CSV with escaping and formula neutralising', () => {
+    const csv = exportCSV(sample().layout);
+    expect(csv).toContain('"Cables, misc"');
+    expect(csv).toContain('"HDMI\n=SUM(A1)"'); // multi-line kept quoted
+    expect(csv).toContain(",'=1+1,"); // leading = neutralised
+    expect(csv).toContain('"he said ""hi"""');
+    expect(csv.split('\r\n')[0]).toMatch(/^Location,Unit,Shelf/);
+  });
+
+  it('exports readable text with location codes and totals', () => {
+    const { layout } = sample();
+    const txt = exportText(layout);
+    expect(txt).toContain('UNIT 1');
+    expect(txt).toContain('U1-T3-C1-L1');
+    expect(txt).toContain('"Cables, misc"');
+    expect(txt).toContain('Custom item "Laptop"');
+    expect(txt).toContain('None — everything fits.');
+  });
+
+  it('finds things by contents', () => {
+    const { layout } = sample();
+    const hits = search(layout, 'hdmi');
+    expect(hits).toHaveLength(1);
+    expect(hits[0].code).toBe('U1-T3-C1-L1');
+    expect(locationCode(layout, layout.units[0].shelves[1].columns[1].id)).toBe('U1-T3-C2');
+    expect(columnDims(layout, layout.units[0].shelves[1].columns[1]).w).toBe(14);
+  });
+});
