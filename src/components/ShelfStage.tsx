@@ -189,7 +189,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
         : undefined;
 
   return (
-    <div className="stage-scroll" ref={scrollRef}>
+    <div className="stage-scroll" ref={scrollRef} data-shortcut-scope="">
       <div className="stage-host" ref={hostRef} style={{ width: Math.round(g.W * scale), height: Math.round(g.H * scale) }}
         onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
         <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${g.W} ${g.H}`} width="100%" height="100%" style={{ display: 'block', fontFamily: FONT }}>

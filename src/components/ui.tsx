@@ -4,25 +4,62 @@ import { PALETTE } from '../model/defaults';
 import { fmt } from '../model/rules';
 import { parseInches } from '../model/units';
 
+/** Open modals, bottom → top. Only the top one reacts to Esc and Tab. */
+const modalStack: Array<{ current: HTMLDivElement | null }> = [];
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal(p: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(p.onClose);
   close.current = p.onClose;
   useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalStack.push(ref);
     const onKey = (e: KeyboardEvent) => {
+      const box = ref.current;
+      if (!box || modalStack[modalStack.length - 1] !== ref) return;
       if (e.key === 'Escape') {
-        e.stopPropagation();
+        // A field that used Esc to undo its own edit has already handled it.
+        if (e.defaultPrevented) return;
+        e.preventDefault();
         close.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      // Keep Tab inside the dialog.
+      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+      const at = document.activeElement;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first) {
+        e.preventDefault();
+        box.focus();
+      } else if (!box.contains(at) || at === box) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey ? at === first : at === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
       }
     };
-    window.addEventListener('keydown', onKey, true);
+    // Bubble phase, so fields inside the dialog see the key first.
+    window.addEventListener('keydown', onKey);
     const first = ref.current?.querySelector<HTMLElement>('input, textarea, select, button:not(.modal-x)');
-    first?.focus();
-    return () => window.removeEventListener('keydown', onKey, true);
+    (first ?? ref.current)?.focus();
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      const i = modalStack.indexOf(ref);
+      if (i >= 0) modalStack.splice(i, 1);
+      // Give focus back to whatever opened the dialog. With another dialog still
+      // open underneath, focus must land inside that one.
+      const under = modalStack[modalStack.length - 1]?.current;
+      const back = opener && opener !== document.body && opener.isConnected && (!under || under.contains(opener)) ? opener : under;
+      back?.focus();
+    };
   }, []);
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
-      <div className={'modal' + (p.wide ? ' modal-wide' : '')} role="dialog" aria-modal="true" aria-label={p.title} ref={ref}>
+      <div className={'modal' + (p.wide ? ' modal-wide' : '')} role="dialog" aria-modal="true" aria-label={p.title} ref={ref} tabIndex={-1}>
         <header className="modal-head">
           <h2>{p.title}</h2>
           <button className="btn-icon modal-x" onClick={p.onClose} aria-label="Close"><X size={18} /></button>
@@ -37,12 +74,14 @@ export function Modal(p: { title: string; onClose: () => void; children: ReactNo
 /**
  * Inch input that accepts tape-measure fractions ("14 3/4", "14¾").
  * Commits on blur / Enter; shows the problem inline when invalid.
+ * Esc puts the last good value back.
  */
 export function InchField(p: {
   label?: string;
   value: number | null;
   onCommit: (v: number) => void;
-  min?: number;
+  /** Told whenever the text becomes readable / unreadable, so a form can refuse to submit. */
+  onValidity?: (ok: boolean) => void;
   allowZero?: boolean;
   allowEmpty?: boolean;
   onEmpty?: () => void;
@@ -53,27 +92,33 @@ export function InchField(p: {
   placeholder?: string;
 }) {
   const id = useId();
-  const [text, setText] = useState(p.value === null ? '' : fmt(p.value));
+  const shown = p.value === null ? '' : fmt(p.value);
+  const [text, setText] = useState(shown);
   const [err, setErr] = useState<string | null>(null);
   const valueRef = useRef(p.value);
   valueRef.current = p.value;
+  const report = useRef(p.onValidity);
+  report.current = p.onValidity;
+  const fail = (msg: string | null) => {
+    setErr(msg);
+    report.current?.(msg === null);
+  };
   useEffect(() => {
     setText(p.value === null ? '' : fmt(p.value));
-    setErr(null);
+    fail(null);
   }, [p.value]);
 
   function commit() {
     if (p.allowEmpty && text.trim() === '') {
-      setErr(null);
+      fail(null);
       if (p.value !== null) p.onEmpty?.();
       return;
     }
     const v = p.integer ? (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null) : parseInches(text);
-    const min = p.min ?? 0;
-    if (v === null) return setErr(p.integer ? 'Whole number' : 'e.g. 14.75 or 14 3/4');
-    if (p.allowZero ? v < min : v <= min) return setErr(p.allowZero ? `Must be ≥ ${min}` : `Must be > ${min}`);
-    if (v > 2000) return setErr('Too large');
-    setErr(null);
+    if (v === null) return fail(p.integer ? 'Whole number' : 'e.g. 14.75 or 14 3/4');
+    if (p.allowZero ? v < 0 : v <= 0) return fail(p.allowZero ? 'Must be ≥ 0' : 'Must be > 0');
+    if (v > 2000) return fail('Too large');
+    fail(null);
     setText(fmt(v));
     if (v !== p.value) {
       p.onCommit(v);
@@ -100,10 +145,12 @@ export function InchField(p: {
               e.preventDefault();
               (e.target as HTMLInputElement).blur();
             }
-            if (e.key === 'Escape') {
+            // Esc undoes what was typed; only an untouched field lets it through (to close a dialog, say).
+            if (e.key === 'Escape' && (text !== shown || err)) {
+              e.preventDefault();
               e.stopPropagation();
-              setText(p.value === null ? '' : fmt(p.value));
-              setErr(null);
+              setText(shown);
+              fail(null);
             }
           }}
           aria-invalid={!!err}
@@ -208,6 +255,7 @@ export interface MenuItem {
 export function Menu({ trigger, items, align = 'end', label }: { trigger: ReactNode; items: MenuItem[]; align?: 'start' | 'end'; label: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
@@ -223,13 +271,19 @@ export function Menu({ trigger, items, align = 'end', label }: { trigger: ReactN
   }, [open]);
   return (
     <div className="menu-wrap" ref={ref}>
-      <button className={'btn btn-ghost' + (open ? ' active' : '')} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
+      <button ref={triggerRef} className={'btn btn-ghost' + (open ? ' active' : '')} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
         {trigger}
       </button>
       {open && (
         <div className={'menu menu-' + align} role="menu">
           {items.map((it) => (
-            <button key={it.label} role="menuitem" className={'menu-item' + (it.danger ? ' danger' : '')} onClick={() => { setOpen(false); it.onClick(); }}>
+            <button key={it.label} role="menuitem" className="menu-item"
+              onClick={() => {
+                setOpen(false);
+                // The item is about to disappear: hand focus back to the button that opened the menu.
+                triggerRef.current?.focus();
+                it.onClick();
+              }}>
               <span className="menu-icon">{it.icon}</span>
               <span className="menu-label">{it.label}</span>
               {it.checked && <span className="menu-check">✓</span>}

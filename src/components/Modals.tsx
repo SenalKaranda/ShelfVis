@@ -39,6 +39,25 @@ export function ConfirmModal({ spec, onClose }: { spec: ConfirmSpec; onClose: ()
   );
 }
 
+/**
+ * Tracks which inch fields of a form currently hold unreadable text, so the
+ * form can refuse to submit instead of silently using the previous value.
+ */
+function useFormValidity() {
+  const bad = useRef(new Set<string>());
+  const [invalid, setInvalid] = useState(false);
+  return {
+    invalid,
+    /** True when something is invalid right now (includes a field that failed during this very event). */
+    check: () => bad.current.size > 0,
+    field: (name: string) => (ok: boolean) => {
+      if (ok) bad.current.delete(name);
+      else bad.current.add(name);
+      setInvalid(bad.current.size > 0);
+    },
+  };
+}
+
 export function ProblemList({ problems }: { problems: Problem[] }) {
   return (
     <ul className="problems">
@@ -130,6 +149,7 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
 export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => void; confirm: (c: ConfirmSpec) => void }) {
   const { layout } = api;
   const [bulk, setBulk] = useState({ w: 70, d: 22, h: 17, topH: 24 });
+  const form = useFormValidity();
 
   function bulkApply(kind: 'tiers' | 'tops') {
     const draft = structuredClone(layout);
@@ -148,12 +168,12 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
       <p className="hint">Shelves are listed top → bottom. <b>Clear height</b> = from the shelf surface to the underside of the shelf above (for an open top, as high as you're willing to stack).</p>
       <fieldset className="bulk">
         <legend>Set every shelf at once</legend>
-        <InchField label="Width" value={bulk.w} onCommit={(w) => setBulk({ ...bulk, w })} width={60} />
-        <InchField label="Depth" value={bulk.d} onCommit={(d) => setBulk({ ...bulk, d })} width={60} />
-        <InchField label="Tier clear height" value={bulk.h} onCommit={(h) => setBulk({ ...bulk, h })} width={60} />
-        <button className="btn" onClick={() => bulkApply('tiers')}>Apply to all tiers</button>
-        <InchField label="Open-top height" value={bulk.topH} onCommit={(topH) => setBulk({ ...bulk, topH })} width={60} />
-        <button className="btn" onClick={() => bulkApply('tops')}>Apply to all open tops</button>
+        <InchField label="Width" value={bulk.w} onCommit={(w) => setBulk({ ...bulk, w })} onValidity={form.field('w')} width={88} />
+        <InchField label="Depth" value={bulk.d} onCommit={(d) => setBulk({ ...bulk, d })} onValidity={form.field('d')} width={88} />
+        <InchField label="Tier clear height" value={bulk.h} onCommit={(h) => setBulk({ ...bulk, h })} onValidity={form.field('h')} width={88} />
+        <button className="btn" disabled={form.invalid} onClick={() => bulkApply('tiers')}>Apply to all tiers</button>
+        <InchField label="Open-top height" value={bulk.topH} onCommit={(topH) => setBulk({ ...bulk, topH })} onValidity={form.field('topH')} width={88} />
+        <button className="btn" disabled={form.invalid} onClick={() => bulkApply('tops')}>Apply to all open tops</button>
       </fieldset>
       <div className="units-grid">
         {layout.units.map((u) => (
@@ -241,9 +261,19 @@ const PRESETS: Array<{ label: string; w: number; d: number; h: number }> = [
 
 export function ItemModal({ api, shelfId, shelfName, onClose }: { api: Api; shelfId: string | null; shelfName: string | null; onClose: () => void }) {
   const [item, setItem] = useState<CustomItem>(() => newItem({ label: '' }));
-  const set = (p: Partial<CustomItem>) => setItem((i) => ({ ...i, ...p }));
+  // The ref is always current, even for a size committed (on blur) by the very click that submits.
+  const itemRef = useRef(item);
+  const set = (p: Partial<CustomItem>) => {
+    itemRef.current = { ...itemRef.current, ...p };
+    setItem(itemRef.current);
+  };
+  const form = useFormValidity();
   function create(target: string | null) {
-    const it = { ...item, label: item.label.trim() || 'Custom item' };
+    // Commit a size that is still being typed, then refuse while any size is unreadable:
+    // otherwise the item would be added with the previous (stale) dimensions.
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    if (form.check()) return api.toast('Fix the size marked in red first.', 'error');
+    const it = { ...itemRef.current, label: itemRef.current.label.trim() || 'Custom item' };
     const r = addItem(api.layout, it, target);
     if (!r.ok) return api.toast(r.reason ?? 'Does not fit.', 'error');
     api.run(r, target ? `Added "${it.label}".` : `"${it.label}" is in the holding area. Drag it onto a shelf.`);
@@ -255,17 +285,17 @@ export function ItemModal({ api, shelfId, shelfName, onClose }: { api: Api; shel
       onClose={onClose}
       footer={
         <>
-          <button className="btn" onClick={() => create(null)}>Add to holding area</button>
-          {shelfId && <button className="btn btn-primary" onClick={() => create(shelfId)}>Add to {shelfName}</button>}
+          <button className="btn" disabled={form.invalid} onClick={() => create(null)}>Add to holding area</button>
+          {shelfId && <button className="btn btn-primary" disabled={form.invalid} onClick={() => create(shelfId)}>Add to {shelfName}</button>}
         </>
       }
     >
       <p className="hint">For things that aren't in bins: laptops, monitors, bags, boxes. Measure them the way they'll sit on the shelf: <b>width</b> across the front, <b>depth</b> front to back.</p>
       <TextField label="Label" value={item.label} onChange={(label) => set({ label })} placeholder="e.g. Dell 27in monitor" />
       <div className="dims">
-        <InchField label="Width" value={item.w} onCommit={(w) => set({ w })} />
-        <InchField label="Depth" value={item.d} onCommit={(d) => set({ d })} />
-        <InchField label="Height" value={item.h} onCommit={(h) => set({ h })} />
+        <InchField label="Width" value={item.w} onCommit={(w) => set({ w })} onValidity={form.field('w')} />
+        <InchField label="Depth" value={item.d} onCommit={(d) => set({ d })} onValidity={form.field('d')} />
+        <InchField label="Height" value={item.h} onCommit={(h) => set({ h })} onValidity={form.field('h')} />
       </div>
       <div className="presets">
         <span className="muted small">Rough starting points (measure yours):</span>

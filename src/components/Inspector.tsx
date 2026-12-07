@@ -98,8 +98,9 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
       const stackH = columnDims(layout, col).h;
       const max = f.ref.shelf ? usableHeight(layout, f.ref.shelf) : null;
       const set = (patch: Parameters<typeof updateBin>[2], key: string) => api.commit(updateBin(layout, b.id, patch), `${b.id}:${key}`);
+      // Keyed by what is selected: a half-typed field never carries over to the next bin.
       return (
-        <div className="panel">
+        <div className="panel" key={`bin:${b.id}`}>
           <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
           <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
             onChange={(e) => set({ label: e.target.value }, 'label')}
@@ -159,7 +160,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
           else api.toast(r.reason ?? 'That size does not fit here.', 'error');
         };
         return (
-          <div className="panel">
+          <div className="panel" key={`item:${c.id}`}>
             <Head glyph={<BinGlyph color={it.color} w={it.w} h={it.h} maxW={Math.max(it.w, maxW)} maxH={Math.max(it.h, maxH)} item />} eyebrow="Custom item" code={locationCode(layout, c.id)} onClose={close} />
             <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item…" aria-label="Label"
               onChange={(e) => api.commit(updateItem(layout, c.id, { label: e.target.value }).layout, `${c.id}:label`)} />
@@ -196,7 +197,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
       const t = typeOf(layout, c);
       const h = columnDims(layout, c).h;
       return (
-        <div className="panel">
+        <div className="panel" key={`stack:${c.id}`}>
           <Head glyph={<BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} stack · ${c.bins.length} bin${c.bins.length === 1 ? '' : 's'} · ${fmt(h)}″ tall`} code={locationCode(layout, c.id)} onClose={close} />
           <ol className="levels">
             {[...c.bins].reverse().map((x, i) => (
@@ -225,7 +226,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
   const errors = problems.filter((p) => p.level === 'error');
   const warnings = problems.filter((p) => p.level === 'warning');
   return (
-    <div className="panel">
+    <div className="panel" key={`shelf:${f?.shelf.id ?? ''}`}>
       {f && (() => {
         const s = f.shelf;
         const free = freeWidth(layout, s);

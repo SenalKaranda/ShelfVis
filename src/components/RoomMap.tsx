@@ -23,7 +23,7 @@ interface Props {
   onOpen: (shelfId: string) => void;
 }
 
-/** Live mini drawings of every unit. Each shelf is clickable and a drop target ([data-mini-shelf]). */
+/** Live mini drawings of every unit. Each shelf is a button (click, Enter or Space opens it) and a drop target ([data-mini-shelf]). */
 export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId, errorShelfIds, drop, onOpen }: Props) {
   return (
     <div className="room-grid">
@@ -50,7 +50,20 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                 const x0 = GUT + POST;
                 const n = s.columns.reduce((a, c) => a + (c.kind === 'stack' ? c.bins.length : 1), 0);
                 return (
-                  <g key={s.id} data-mini-shelf={s.id} onClick={() => onOpen(s.id)} style={{ cursor: 'pointer' }}>
+                  <g key={s.id} data-mini-shelf={s.id} style={{ cursor: 'pointer' }}
+                    role="button" tabIndex={0} aria-current={cur ? 'true' : undefined}
+                    aria-label={`${u.name}, ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${fmt(free)} inches free${errorShelfIds.has(s.id) ? ', has problems' : ''}`}
+                    onClick={(e) => {
+                      // A mouse click should not leave focus parked here: the shelf shortcuts stay live.
+                      if (e.detail > 0) e.currentTarget.blur();
+                      onOpen(s.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpen(s.id);
+                      }
+                    }}>
                     <title>{`${u.name} › ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${fmt(free)}″ free`}</title>
                     <rect x={0} y={top} width={W} height={s.h + BOARD} fill="transparent" />
                     <rect x={x0} y={top} width={s.w} height={s.h}
@@ -76,6 +89,8 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                       <rect x={x0 - 0.6} y={top - 0.6} width={s.w + 1.2} height={s.h + 1.2} rx={1} fill="none"
                         stroke={hot ? (hot.ok ? th.ok : th.error) : th.select} strokeWidth={hot ? 1.6 : 1.3} />
                     )}
+                    {/* keyboard focus outline (styled in CSS) */}
+                    <rect className="mini-focus" x={1} y={top - 1} width={W - 2} height={s.h + BOARD + 1} rx={1.5} />
                   </g>
                 );
               })}

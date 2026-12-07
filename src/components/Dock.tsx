@@ -14,6 +14,9 @@ interface Props {
   onSelect: (s: Selection) => void;
 }
 
+/** Clicks on tray cards are handled by onClick, not by the drag controller. */
+const NO_CLICK = () => {};
+
 export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, onAddItem, onSelect }: Props) {
   const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
   const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
@@ -32,14 +35,11 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   e.preventDefault();
-                  onStartDrag(e, { kind: 'new-bin', typeId: t.id }, t.w / 2, () => onAdd(t.id));
+                  onStartDrag(e, { kind: 'new-bin', typeId: t.id }, t.w / 2, NO_CLICK);
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onAdd(t.id);
-                  }
-                }}
+                // A real click handler, so mouse, Enter/Space and assistive tech all add the same way.
+                onClick={() => onAdd(t.id)}
+                aria-label={`Add ${t.code} bin, ${fmt(t.w)} by ${fmt(t.d)} by ${fmt(t.h)} inches`}
                 title={`${t.name}\n${fmt(t.w)}″ wide × ${fmt(t.d)}″ deep × ${fmt(t.h)}″ tall\nDrag onto the shelf, or click to add it to this shelf.`}
               >
                 <BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />
@@ -74,6 +74,9 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
             const color = c.kind === 'item' ? c.item.color : (c.bins[0].color ?? typeOf(layout, c).color);
             const title = c.kind === 'item' ? c.item.label : c.bins[0].label || typeOf(layout, c).code;
             const sub = c.kind === 'item' ? 'item' : `${typeOf(layout, c).code}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}`;
+            // A lone bin is picked as a bin; Shift (or a taller stack / an item) picks the whole column.
+            const target = (shift: boolean) =>
+              c.kind === 'stack' && c.bins.length === 1 && !shift ? ({ kind: 'bin', binId: c.bins[0].id } as const) : ({ kind: 'column', columnId: c.id } as const);
             return (
               <button
                 key={c.id}
@@ -81,11 +84,10 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   e.preventDefault();
-                  const single = c.kind === 'stack' && c.bins.length === 1 && !e.shiftKey;
-                  onStartDrag(e, single ? { kind: 'bin', binId: (c as { bins: { id: string }[] }).bins[0].id } : { kind: 'column', columnId: c.id }, d.w / 2, () =>
-                    onSelect(single ? { kind: 'bin', binId: (c as { bins: { id: string }[] }).bins[0].id } : { kind: 'column', columnId: c.id }),
-                  );
+                  onStartDrag(e, target(e.shiftKey), d.w / 2, NO_CLICK);
                 }}
+                onClick={(e) => onSelect(target(e.shiftKey))}
+                aria-pressed={isSel}
                 title={`${title} (${sub}) — drag onto a shelf`}
               >
                 <BinGlyph color={color} w={d.w} h={Math.min(d.h, 8)} maxW={Math.max(d.w, 16.5)} maxH={8} item={c.kind === 'item'} />

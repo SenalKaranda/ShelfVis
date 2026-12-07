@@ -45,6 +45,38 @@ const HELP_KEY = 'shelfvis.help-seen';
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
+/**
+ * Plain-key shortcuts (arrows, Delete, V, +/− …) belong to the shelf drawing.
+ * They only apply while focus is on the page itself or the stage, never while
+ * a button, menu, radio group, tab list or field has it (those use the same keys).
+ */
+const CONTROLS = 'button, a[href], input, select, textarea, [contenteditable], [role="button"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="listbox"], [role="dialog"]';
+function focusOnStage(t: EventTarget | null): boolean {
+  if (!(t instanceof Element) || t === document.body || t === document.documentElement) return true;
+  return !!t.closest('[data-shortcut-scope]') && !t.closest(CONTROLS);
+}
+
+/** Take focus off whatever has it. A field that is being edited commits on blur. */
+function blurActive(onlyFields = false) {
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el !== document.body && (!onlyFields || isTyping(el))) el.blur();
+}
+
+/** After a drag, the browser still sends a click to whatever is under the pointer: drop it. */
+function swallowNextClick() {
+  const off = () => {
+    window.removeEventListener('click', stop, true);
+    window.removeEventListener('pointerdown', off, true);
+  };
+  const stop = (e: Event) => {
+    e.stopPropagation();
+    e.preventDefault();
+    off();
+  };
+  window.addEventListener('click', stop, true);
+  window.addEventListener('pointerdown', off, true);
+}
+
 function helpSeen(): boolean {
   try {
     return localStorage.getItem(HELP_KEY) === '1';
@@ -70,7 +102,7 @@ function firstShelfId(l: Layout): string | null {
 export default function App() {
   const st = useStore();
   const theme = useTheme();
-  const { layout, commit } = st;
+  const { layout } = st;
   const [selection, setSelection] = useState<Selection>(null);
   const [shelfId, setShelfId] = useState<string | null>(() => {
     const v = readView().shelfId;
@@ -89,8 +121,13 @@ export default function App() {
   const [focusLabel, setFocusLabel] = useState(0);
   const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Always the newest layout, including one committed earlier in the same event.
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const commit = (l: Layout, key?: string) => {
+    layoutRef.current = l;
+    st.commit(l, key);
+  };
   const shelfIdRef = useRef(shelfId);
   shelfIdRef.current = shelfId;
 
@@ -137,14 +174,22 @@ export default function App() {
     return findColumn(L, sel.columnId)?.shelf?.id ?? null;
   }
 
+  /** Change the selection. A field still being edited is committed first, to the thing it belongs to. */
+  function pick(sel: Selection) {
+    blurActive(true);
+    setSelection(sel);
+  }
+
   /** Open a shelf; drop a selection that lives on another shelf. */
   function goTo(id: string) {
+    blurActive(true);
     setShelfId(id);
     const s = shelfOf(selection);
     if (s && s !== id) setSelection(null);
   }
 
   function select(sel: Selection, L: Layout = layout) {
+    blurActive(true);
     setSelection(sel);
     const s = shelfOf(sel, L);
     if (s) setShelfId(s);
@@ -187,6 +232,9 @@ export default function App() {
 
   // ------------------------------------------------------------------ drag
   function startDrag(e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) {
+    // The stage and the tray never take focus: clear it, so a field being edited commits now
+    // (to what it belongs to) and keyboard shortcuts apply to the shelf again.
+    blurActive();
     const info = payloadInfo(layoutRef.current, payload);
     if (!info) return;
     const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'column' ? [payload.columnId] : []);
@@ -241,6 +289,7 @@ export default function App() {
         if (dropIt) click();
         return;
       }
+      swallowNextClick();
       if (!dropIt || !s.result) return;
       if (!s.result.ok) return toast(s.result.reason ?? 'That won’t fit there.', 'error');
       const r = applyDrop(layoutRef.current, payload, s.result);
@@ -273,7 +322,8 @@ export default function App() {
 
   function addHere(typeId: string) {
     if (!shelfId) return;
-    const r = addBin(layout, typeId, shelfId);
+    blurActive(true);
+    const r = addBin(layoutRef.current, typeId, shelfId);
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
     run(r);
     setFocusLabel((n) => n + 1);
@@ -325,6 +375,7 @@ export default function App() {
       }
       return;
     }
+    if (!focusOnStage(e.target)) return;
     if (e.key === '/') {
       e.preventDefault();
       searchRef.current?.focus();
@@ -502,7 +553,7 @@ export default function App() {
           <div className="rail-head">
             <span>Room</span>
             {errorCount > 0 && (
-              <button className="pill pill-err" onClick={() => setSelection(null)} title="See problems in the right panel">
+              <button className="pill pill-err" onClick={() => pick(null)} title="See problems in the right panel">
                 <CircleAlert size={12} /> {errorCount}
               </button>
             )}
@@ -561,9 +612,12 @@ export default function App() {
                 fadedIds={dragUI?.faded ?? EMPTY}
                 preview={dragUI?.result && dragUI.where === 'stage' ? { result: dragUI.result, label: dragUI.label, d: dragUI.d } : null}
                 onStartDrag={startDrag}
-                onSelect={setSelection}
-                onOpen={(s) => {
+                onSelect={(s) => {
+                  blurActive();
                   setSelection(s);
+                }}
+                onOpen={(s) => {
+                  pick(s);
                   setFocusLabel((n) => n + 1);
                 }}
               />
@@ -579,7 +633,7 @@ export default function App() {
             onStartDrag={startDrag}
             onAdd={addHere}
             onAddItem={() => setModal('item')}
-            onSelect={setSelection}
+            onSelect={pick}
           />
         </main>
 
