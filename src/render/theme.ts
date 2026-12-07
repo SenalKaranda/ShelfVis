@@ -88,14 +88,3 @@ export function binColors(color: string, th: DrawTheme) {
     ? { body: mix(color, '#11141b', 0.72), stroke: mix(color, '#ffffff', 0.1), mouth: color, text: '#f3f4f6', textDim: '#cbd5e1' }
     : { body: mix(color, '#ffffff', 0.84), stroke: mix(color, '#000000', 0.08), mouth: color, text: '#0f172a', textDim: '#475569' };
 }
-
-/** Pick black or white text for a solid background. */
-export function onColor(color: string): string {
-  const c = parse(color);
-  if (!c) return '#fff';
-  const [r, g, b] = c.map((v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? '#0f172a' : '#ffffff';
-}

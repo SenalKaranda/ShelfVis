@@ -42,7 +42,7 @@ export function HatchDefs({ theme, id = 'hatch' }: { theme: DrawTheme; id?: stri
 }
 
 /** One column (bin stack or custom item) drawn in front view, bottom at floorY. */
-export function ColumnFront({ layout, c, x, floorY, shelfId, st }: { layout: Layout; c: Column; x: number; floorY: number; shelfId: string | null; st: ColumnStyle }) {
+export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: Column; x: number; floorY: number; st: ColumnStyle }) {
   const th = st.theme;
   const sel = st.selection;
   const minIn = st.minIn ?? 0;
@@ -56,7 +56,7 @@ export function ColumnFront({ layout, c, x, floorY, shelfId, st }: { layout: Lay
     const k = binColors(it.color, th);
     const showDims = it.h > font * 3;
     return (
-      <g data-col-id={c.id} data-shelf-id={shelfId ?? undefined} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
+      <g data-col-id={c.id} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
         <title>{`${it.label} — custom item ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)} in`}</title>
         <rect x={x} y={y} width={it.w} height={it.h} rx={0.45} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
         <rect x={x} y={y} width={it.w} height={it.h} rx={0.45} fill="url(#hatch)" />
@@ -75,7 +75,7 @@ export function ColumnFront({ layout, c, x, floorY, shelfId, st }: { layout: Lay
   const stackSel = sel?.kind === 'column' && sel.columnId === c.id;
   const totalH = columnDims(layout, c).h;
   return (
-    <g data-col-id={c.id} data-shelf-id={shelfId ?? undefined} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
+    <g data-col-id={c.id} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
       {c.bins.map((b, i) => {
         const y = floorY - i * pitch - t.h;
         const k = binColors(b.color ?? t.color, th);
@@ -172,7 +172,7 @@ export function RackDrawing(p: DrawingProps) {
                   <rect x={u.frameX} y={sg.floorY} width={fw} height={G.BOARD} fill={th.board} />
                   <Txt x={sg.x0 + 0.4} y={sg.floorY + G.BOARD / 2} s={`${fmt(s.w)} × ${fmt(s.d)} × ${fmt(s.h)} in`} size={0.8} fill={th.boardTextDim} />
                   <Txt x={sg.x0 + s.w - 0.4} y={sg.floorY + G.BOARD / 2} s={`${fmt(free)}" free`} size={0.85} anchor="end" weight={700} fill={th.boardText} />
-                  {s.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={sg.x0 + c.x} floorY={sg.floorY} shelfId={s.id} st={st} />)}
+                  {s.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={sg.x0 + c.x} floorY={sg.floorY} st={st} />)}
                 </g>
               );
             })}
@@ -186,7 +186,7 @@ export function RackDrawing(p: DrawingProps) {
         <g>
           <rect x={geo.holding.x} y={geo.holding.y} width={geo.holding.w} height={geo.holding.h} rx={0.8} fill={th.hold} stroke={th.holdStroke} strokeWidth={0.12} strokeDasharray="1 0.6" />
           <Txt x={geo.holding.x + 1} y={geo.holding.y + 1.7} s={`Holding area — not on a shelf (${layout.holding.length})`} size={1} weight={700} fill={th.inkDim} />
-          {geo.holding.items.map((it) => <ColumnFront key={it.column.id} layout={layout} c={it.column} x={it.x} floorY={it.floorY} shelfId={null} st={st} />)}
+          {geo.holding.items.map((it) => <ColumnFront key={it.column.id} layout={layout} c={it.column} x={it.x} floorY={it.floorY} st={st} />)}
         </g>
       )}
     </svg>

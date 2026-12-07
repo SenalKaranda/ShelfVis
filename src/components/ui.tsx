@@ -168,7 +168,6 @@ export function TextField(p: {
   onChange: (v: string) => void;
   multiline?: boolean;
   placeholder?: string;
-  inputRef?: React.Ref<HTMLInputElement>;
   rows?: number;
 }) {
   const id = useId();
@@ -178,7 +177,7 @@ export function TextField(p: {
       {p.multiline ? (
         <textarea id={id} value={p.value} placeholder={p.placeholder} rows={p.rows ?? 4} onChange={(e) => p.onChange(e.target.value)} />
       ) : (
-        <input id={id} ref={p.inputRef} value={p.value} placeholder={p.placeholder} onChange={(e) => p.onChange(e.target.value)} />
+        <input id={id} value={p.value} placeholder={p.placeholder} onChange={(e) => p.onChange(e.target.value)} />
       )}
     </label>
   );
@@ -246,8 +245,6 @@ export interface MenuItem {
   label: string;
   icon?: ReactNode;
   onClick: () => void;
-  hint?: string;
-  danger?: boolean;
   checked?: boolean;
 }
 
@@ -287,7 +284,6 @@ export function Menu({ trigger, items, align = 'end', label }: { trigger: ReactN
               <span className="menu-icon">{it.icon}</span>
               <span className="menu-label">{it.label}</span>
               {it.checked && <span className="menu-check">✓</span>}
-              {it.hint && <kbd>{it.hint}</kbd>}
             </button>
           ))}
         </div>
@@ -296,12 +292,11 @@ export function Menu({ trigger, items, align = 'end', label }: { trigger: ReactN
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Array<{ value: T; label: string; icon?: ReactNode; title?: string }>; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Array<{ value: T; label: string; title?: string }>; onChange: (v: T) => void; label: string }) {
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} role="radio" aria-checked={value === o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)} title={o.title}>
-          {o.icon}
           {o.label}
         </button>
       ))}

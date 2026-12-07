@@ -5,7 +5,7 @@
  */
 import { makeShelf, uid } from './defaults';
 import {
-  autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, findShelf, inch, sortedColumns, stackHeight, typeOf, usableHeight,
+  autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, inch, sortedColumns, stackHeight, typeOf, usableHeight,
   type DragPayload, type DropResult,
 } from './rules';
 import type { Bin, Column, CustomItem, ItemColumn, Layout, Selection, Shelf, StackColumn, Unit } from './types';
@@ -356,11 +356,4 @@ export function moveShelf(layout: Layout, shelfId: string, dir: -1 | 1): Layout 
     }
   }
   return layout;
-}
-
-export function findShelfId(layout: Layout, sel: Selection): string | null {
-  if (!sel) return null;
-  if (sel.kind === 'shelf') return findShelf(layout, sel.shelfId) ? sel.shelfId : null;
-  if (sel.kind === 'bin') return findBin(layout, sel.binId)?.ref.shelf?.id ?? null;
-  return findColumn(layout, sel.columnId)?.shelf?.id ?? null;
 }

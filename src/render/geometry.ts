@@ -1,6 +1,7 @@
 /**
- * Drawing geometry, in inches (SVG user units = inches).
- * Shared by the interactive canvas and the exports so they always match.
+ * Geometry of the whole-rack drawing used by the image/SVG export and the
+ * print sheets, in inches (SVG user units = inches). The on-screen shelf
+ * stage (ShelfStage) and the room map (RoomMap) lay themselves out separately.
  */
 import { columnDims } from '../model/rules';
 import type { Column, Layout, Shelf, Unit } from '../model/types';
@@ -135,36 +136,6 @@ export function computeGeometry(layout: Layout, unitIds: string[] | 'all', showH
     width = Math.max(width, hw + 2 * G.MARGIN);
   }
   return { width, height, units: out, holding };
-}
-
-/** Which shelf / holding zone contains an SVG point (inches)? */
-export function hitZone(geo: Geo, x: number, y: number): { kind: 'shelf'; sg: ShelfGeo } | { kind: 'holding' } | null {
-  for (const u of geo.units) {
-    if (x < u.x - 0.5 || x > u.x + u.w + 0.5) continue;
-    for (const sg of u.shelves) {
-      if (y >= sg.topY - 0.25 && y <= sg.floorY + G.BOARD && x >= sg.x0 - G.POST && x <= sg.x0 + sg.shelf.w + G.POST) return { kind: 'shelf', sg };
-    }
-  }
-  const h = geo.holding;
-  if (h && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return { kind: 'holding' };
-  return null;
-}
-
-/** Lighten a #rrggbb colour towards white by `amount` (0..1). */
-export function tint(hex: string, amount: number): string {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) return hex;
-  const c = [1, 2, 3].map((i) => parseInt(m[i], 16));
-  const mix = c.map((v) => Math.round(v + (255 - v) * amount));
-  return '#' + mix.map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-
-/** Darken a #rrggbb colour towards black by `amount`. */
-export function shade(hex: string, amount: number): string {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) return hex;
-  const c = [1, 2, 3].map((i) => Math.round(parseInt(m[i], 16) * (1 - amount)));
-  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
 /** Truncate text to roughly fit a width (inches) at a font size (inches). */

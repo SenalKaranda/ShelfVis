@@ -254,7 +254,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
           <rect x={frameL} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 2 : 3)} rx={0.3} fill={th.frame} />
           <rect x={frameR} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 2 : 3)} rx={0.3} fill={th.frame} />
           {!shelf.open && <rect x={frameL} y={g.topY - BOARD} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />}
-          <rect x={g.x0} y={g.topY} width={shelf.w} height={shelf.h} data-stage-zone=""
+          <rect x={g.x0} y={g.topY} width={shelf.w} height={shelf.h}
             fill={shelf.open ? th.shelfOpen : th.shelf} stroke={shelf.open ? th.shelfOpenStroke : 'none'} strokeWidth={0.12} strokeDasharray={shelf.open ? '0.8 0.5' : undefined} />
           {shelf.open && <Txt x={g.x0 + 0.7} y={g.topY + 1.1} s="OPEN TOP" size={0.8} weight={700} fill={th.inkDim} />}
           {layout.settings.headroom > 0 && (
@@ -266,7 +266,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
           {shelf.columns.length === 0 && !prev && (
             <Txt x={g.x0 + shelf.w / 2} y={g.floorY - shelf.h / 2} s="Empty shelf — drag a bin here from the tray below" size={1.2} anchor="middle" fill={th.inkDim} weight={500} />
           )}
-          {shelf.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} shelfId={shelf.id} st={st} />)}
+          {shelf.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} />)}
           <rect x={frameL} y={g.floorY} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />
 
           {/* ruler */}

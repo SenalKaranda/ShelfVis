@@ -39,7 +39,6 @@ export function useTheme() {
       /* ignore */
     }
   };
-  const cycle = () => set(mode === 'system' ? (systemDark ? 'light' : 'dark') : mode === 'light' ? 'dark' : 'light');
   const draw: DrawTheme = dark ? DARK : LIGHT;
-  return { mode, dark, draw, set, cycle };
+  return { mode, dark, draw, set };
 }

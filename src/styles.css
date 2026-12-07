@@ -310,7 +310,6 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
   font-size: 13.5px;
 }
 .menu-item:hover { background: var(--surface-3); }
-.menu-item.danger { color: var(--danger-text); }
 .menu-icon { display: inline-grid; place-items: center; width: 18px; color: var(--ink-3); }
 .menu-label { flex: 1; }
 .menu-check { color: var(--accent-text); font-weight: 700; }
