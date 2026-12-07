@@ -10,7 +10,7 @@ import type { VisualScope } from './download';
 export function buildSVG(layout: Layout, scope: VisualScope, scale: number): { svg: string; width: number; height: number } {
   const geo = computeGeometry(layout, scope.unitIds, scope.holding);
   const title = `${layout.name} — ${new Date().toLocaleDateString()}`;
-  const markup = renderToStaticMarkup(createElement(RackDrawing, { layout, geo, scale, title, minFontPx: 0 }));
+  const markup = renderToStaticMarkup(createElement(RackDrawing, { layout, geo, scale, title }));
   const titleH = 4;
   return {
     svg: '<?xml version="1.0" encoding="UTF-8"?>\n' + markup,

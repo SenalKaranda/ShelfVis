@@ -1,14 +1,15 @@
+import { AlignStartVertical, ArrowRightLeft, CircleAlert, CircleCheck, Copy, Eraser, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {
-  addBin, clearShelf, compactShelf, duplicate, moveToHolding, moveToShelf, newBin, removeSelection, updateBin, updateItem, updateShelf,
+  clearShelf, compactShelf, duplicate, moveToHolding, moveToShelf, removeSelection, updateBin, updateItem, updateShelf,
   type OpResult,
 } from '../model/ops';
 import {
-  columnDims, countBins, findBin, findColumn, findShelf, fmt, freeIntervals, largestFree, locationCode, shelfLabel, sortedColumns, typeOf,
-  usableHeight, usedWidth, type DragPayload, type Problem,
+  columnDims, countBins, findBin, findColumn, findShelf, fmt, largestFree, locationCode, shelfLabel, typeOf, usableHeight, usedWidth,
+  type DragPayload, type Problem,
 } from '../model/rules';
 import type { Layout, Selection, StackColumn } from '../model/types';
-import { InchField, MiniBin, Swatches, TextField } from './ui';
+import { BinGlyph, ChipsInput, InchField, Swatches } from './ui';
 
 export interface Api {
   layout: Layout;
@@ -22,23 +23,24 @@ export interface Api {
 function MoveTo({ api, payload, here }: { api: Api; payload: DragPayload; here: string | null }) {
   const { layout } = api;
   return (
-    <label className="field">
-      <span className="field-label">Move to…</span>
+    <label className="move-to" title="Move to another shelf (placed at the first spot that fits)">
+      <ArrowRightLeft size={15} />
       <select
         value=""
+        aria-label="Move to shelf"
         onChange={(e) => {
           const v = e.target.value;
           if (!v) return;
-          if (v === 'hold') api.run(moveToHolding(layout, payload), 'Moved to the holding area.');
+          if (v === 'hold') api.run(moveToHolding(layout, payload), 'Moved to holding.');
           else api.run(moveToShelf(layout, payload, v), 'Moved.');
         }}
       >
-        <option value="">Choose a shelf…</option>
+        <option value="">Move to…</option>
         {layout.units.map((u) => (
           <optgroup key={u.id} label={u.name}>
             {u.shelves.map((s) => (
               <option key={s.id} value={s.id} disabled={s.id === here}>
-                {u.name} › {s.name}
+                {u.name} › {s.code} {s.name !== s.code ? `· ${s.name}` : ''}
                 {s.id === here ? ' (here)' : ''}
               </option>
             ))}
@@ -50,7 +52,30 @@ function MoveTo({ api, payload, here }: { api: Api; payload: DragPayload; here: 
   );
 }
 
-export function Inspector({ api, selection, problems, focusLabel }: { api: Api; selection: Selection; problems: Problem[]; focusLabel: number }) {
+function Head({ glyph, eyebrow, code, onClose }: { glyph: React.ReactNode; eyebrow: string; code?: string; onClose?: () => void }) {
+  return (
+    <div className="panel-head">
+      {glyph}
+      <div className="panel-head-text">
+        <div className="eyebrow">{eyebrow}</div>
+        {code && <div className="loc-code" title="Location code: Unit-Shelf-Column-Level (level 1 = bottom)">{code}</div>}
+      </div>
+      {onClose && (
+        <button className="btn-icon" onClick={onClose} aria-label="Close" title="Deselect (Esc)">
+          <X size={16} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Inspector({ api, selection, problems, focusLabel, currentShelfId }: {
+  api: Api;
+  selection: Selection;
+  problems: Problem[];
+  focusLabel: number;
+  currentShelfId: string | null;
+}) {
   const { layout } = api;
   const labelRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -59,6 +84,9 @@ export function Inspector({ api, selection, problems, focusLabel }: { api: Api; 
       labelRef.current?.select();
     }
   }, [focusLabel]);
+  const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
+  const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
+  const close = () => api.select(null);
 
   if (selection?.kind === 'bin') {
     const f = findBin(layout, selection.binId);
@@ -70,46 +98,48 @@ export function Inspector({ api, selection, problems, focusLabel }: { api: Api; 
       const max = f.ref.shelf ? usableHeight(layout, f.ref.shelf) : null;
       const set = (patch: Parameters<typeof updateBin>[2], key: string) => api.commit(updateBin(layout, b.id, patch), `${b.id}:${key}`);
       return (
-        <div className="inspector">
-          <div className="insp-head">
-            <MiniBin color={b.color ?? t.color} w={t.w} h={t.h} />
-            <div>
-              <h3>{t.name}</h3>
-              <div className="muted mono">{locationCode(layout, col.id, f.binIndex + 1)}</div>
-            </div>
+        <div className="panel">
+          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
+          <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
+            onChange={(e) => set({ label: e.target.value }, 'label')}
+            onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.closest('.panel')?.querySelector<HTMLInputElement>('.chips input')?.focus())} />
+          <div className="field">
+            <span className="field-label">Contents</span>
+            <ChipsInput value={b.contents} onChange={(v) => set({ contents: v }, 'contents')} placeholder="Type an item, press Enter" />
           </div>
-          <div className="muted small">
-            {shelfLabel(f.ref.unit, f.ref.shelf)} · level {f.binIndex + 1} of {col.bins.length} (1 = bottom) · {fmt(t.w)}×{fmt(t.d)}×{fmt(t.h)} in
+          <div className="field">
+            <span className="field-label">Notes</span>
+            <textarea className="soft" rows={2} value={b.notes} placeholder="Optional" onChange={(e) => set({ notes: e.target.value }, 'notes')} />
           </div>
-          <TextField label="Label" value={b.label} onChange={(v) => set({ label: v }, 'label')} placeholder="e.g. HDMI cables" inputRef={labelRef} />
-          <TextField label="Contents (one per line)" value={b.contents} onChange={(v) => set({ contents: v }, 'contents')} multiline placeholder="e.g. USB-C cables (one item per line)" />
-          <TextField label="Notes" value={b.notes} onChange={(v) => set({ notes: v }, 'notes')} multiline rows={2} />
           <div className="field">
             <span className="field-label">Colour</span>
             <Swatches value={b.color} typeColor={t.color} onChange={(c) => api.commit(updateBin(layout, b.id, { color: c }))} />
           </div>
-          <div className="btn-row">
-            <button onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')} title="Ctrl+D">Duplicate</button>
-            {f.ref.shelf && <button onClick={() => api.run(moveToHolding(layout, { kind: 'bin', binId: b.id }), 'Moved to the holding area.')}>To holding</button>}
-            <button className="danger" onClick={() => api.run(removeSelection(layout, selection))} title="Delete">Delete bin</button>
+          <div className="actions">
+            <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')} title="Duplicate (Ctrl+D)"><Copy size={15} /> Duplicate</button>
+            {f.ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'bin', binId: b.id }), 'Moved to holding.')} title="Take off the shelf"><Inbox size={15} /> Holding</button>}
+            <button className="btn btn-danger" onClick={() => api.run(removeSelection(layout, selection))} title="Delete (Del)"><Trash2 size={15} /> Delete</button>
           </div>
           <MoveTo api={api} payload={{ kind: 'bin', binId: b.id }} here={f.ref.shelf?.id ?? null} />
-          <section className="insp-section">
-            <h4>Stack</h4>
-            <div className="small">
-              {col.bins.length} × {t.code} = {fmt(stackH)}" tall{max !== null && <> · max {fmt(max)}" here</>}
-            </div>
-            <ol className="stack-list" reversed>
-              {[...col.bins].reverse().map((x) => (
-                <li key={x.id} className={x.id === b.id ? 'on' : ''}>
-                  <button className="linkish" onClick={() => api.select({ kind: 'bin', binId: x.id })}>{x.label || '(no label)'}</button>
-                </li>
-              ))}
-            </ol>
-            <div className="btn-row">
-              <button onClick={() => api.select({ kind: 'column', columnId: col.id })}>Select whole stack</button>
-            </div>
-          </section>
+          {col.bins.length > 1 && (
+            <section className="sub">
+              <div className="sub-head">
+                <span><Layers size={14} /> Stack of {col.bins.length}</span>
+                <span className="muted">{fmt(stackH)}″{max !== null && ` / ${fmt(max)}″ max`}</span>
+              </div>
+              <ol className="levels">
+                {[...col.bins].reverse().map((x, i) => (
+                  <li key={x.id}>
+                    <button className={'level' + (x.id === b.id ? ' on' : '')} onClick={() => api.select({ kind: 'bin', binId: x.id })}>
+                      <span className="level-no">L{col.bins.length - i}</span>
+                      <span className="level-label">{x.label || <span className="muted">no label</span>}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <button className="btn btn-ghost btn-sm" onClick={() => api.select({ kind: 'column', columnId: col.id })}>Select whole stack</button>
+            </section>
+          )}
         </div>
       );
     }
@@ -128,204 +158,157 @@ export function Inspector({ api, selection, problems, focusLabel }: { api: Api; 
           else api.toast(r.reason ?? 'That size does not fit here.', 'error');
         };
         return (
-          <div className="inspector">
-            <div className="insp-head">
-              <span className="item-chip" style={{ background: it.color }} />
-              <div>
-                <h3>Custom item</h3>
-                <div className="muted mono">{locationCode(layout, c.id)}</div>
-              </div>
-            </div>
-            <div className="muted small">{shelfLabel(ref.unit, ref.shelf)}{ref.shelf && <> · {fmt(c.x)}" from left</>}</div>
-            <TextField label="Label" value={it.label} onChange={(v) => api.commit(updateItem(layout, c.id, { label: v }).layout, `${c.id}:label`)} inputRef={labelRef} />
+          <div className="panel">
+            <Head glyph={<BinGlyph color={it.color} w={it.w} h={it.h} maxW={Math.max(it.w, maxW)} maxH={Math.max(it.h, maxH)} item />} eyebrow="Custom item" code={locationCode(layout, c.id)} onClose={close} />
+            <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item…" aria-label="Label"
+              onChange={(e) => api.commit(updateItem(layout, c.id, { label: e.target.value }).layout, `${c.id}:label`)} />
             <div className="dims">
               <InchField label="Width" value={it.w} onCommit={(w) => setDim({ w })} />
               <InchField label="Depth" value={it.d} onCommit={(d) => setDim({ d })} />
               <InchField label="Height" value={it.h} onCommit={(h) => setDim({ h })} />
             </div>
-            <div className="btn-row">
-              <button onClick={() => setDim({ w: it.d, d: it.w })} title="Swap width and depth">Rotate (W↔D)</button>
-              <button onClick={() => setDim({ h: it.d, d: it.h })} title="Swap height and depth">Stand / lay flat (H↔D)</button>
+            <div className="actions">
+              <button className="btn btn-sm" onClick={() => setDim({ w: it.d, d: it.w })} title="Swap width and depth"><RotateCw size={14} /> Turn</button>
+              <button className="btn btn-sm" onClick={() => setDim({ h: it.d, d: it.h })} title="Swap height and depth">Stand / lay flat</button>
             </div>
-            <TextField label="Contents / description" value={it.contents} onChange={(v) => api.commit(updateItem(layout, c.id, { contents: v }).layout, `${c.id}:contents`)} multiline rows={3} />
-            <TextField label="Notes" value={it.notes} onChange={(v) => api.commit(updateItem(layout, c.id, { notes: v }).layout, `${c.id}:notes`)} multiline rows={2} />
+            <div className="field">
+              <span className="field-label">Contents</span>
+              <ChipsInput value={it.contents} onChange={(v) => api.commit(updateItem(layout, c.id, { contents: v }).layout, `${c.id}:contents`)} placeholder="Type an item, press Enter" />
+            </div>
+            <div className="field">
+              <span className="field-label">Notes</span>
+              <textarea className="soft" rows={2} value={it.notes} placeholder="Optional" onChange={(e) => api.commit(updateItem(layout, c.id, { notes: e.target.value }).layout, `${c.id}:notes`)} />
+            </div>
             <div className="field">
               <span className="field-label">Colour</span>
               <Swatches value={it.color} onChange={(col) => api.commit(updateItem(layout, c.id, { color: col ?? '#475569' }).layout)} />
             </div>
-            <div className="btn-row">
-              <button onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')}>Duplicate</button>
-              {here && <button onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Moved to the holding area.')}>To holding</button>}
-              <button className="danger" onClick={() => api.run(removeSelection(layout, selection))}>Delete item</button>
+            <div className="actions">
+              <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')}><Copy size={15} /> Duplicate</button>
+              {here && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Moved to holding.')}><Inbox size={15} /> Holding</button>}
+              <button className="btn btn-danger" onClick={() => api.run(removeSelection(layout, selection))}><Trash2 size={15} /> Delete</button>
             </div>
             <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
-            <p className="hint">Custom items sit directly on a shelf. Nothing can be stacked on them.</p>
           </div>
         );
       }
       const t = typeOf(layout, c);
       const h = columnDims(layout, c).h;
       return (
-        <div className="inspector">
-          <div className="insp-head">
-            <MiniBin color={t.color} w={t.w} h={t.h} />
-            <div>
-              <h3>{t.code} stack × {c.bins.length}</h3>
-              <div className="muted mono">{locationCode(layout, c.id)}</div>
-            </div>
-          </div>
-          <div className="muted small">
-            {shelfLabel(ref.unit, ref.shelf)} · {fmt(h)}" tall{ref.shelf && <> of {fmt(usableHeight(layout, ref.shelf))}" max · {fmt(c.x)}" from left</>}
-          </div>
-          <ol className="stack-list" reversed>
-            {[...c.bins].reverse().map((x) => (
+        <div className="panel">
+          <Head glyph={<BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} stack · ${c.bins.length} bin${c.bins.length === 1 ? '' : 's'} · ${fmt(h)}″ tall`} code={locationCode(layout, c.id)} onClose={close} />
+          <ol className="levels">
+            {[...c.bins].reverse().map((x, i) => (
               <li key={x.id}>
-                <button className="linkish" onClick={() => api.select({ kind: 'bin', binId: x.id })}>{x.label || '(no label)'}</button>
+                <button className="level" onClick={() => api.select({ kind: 'bin', binId: x.id })}>
+                  <span className="level-no">L{c.bins.length - i}</span>
+                  <span className="level-label">{x.label || <span className="muted">no label</span>}</span>
+                </button>
               </li>
             ))}
           </ol>
-          <div className="btn-row">
-            <button
-              onClick={() => {
-                if (!ref.shelf) {
-                  const draft = structuredClone(layout);
-                  const col = draft.holding.find((k) => k.id === c.id) as StackColumn;
-                  col.bins.push(newBin());
-                  api.commit(draft);
-                  return;
-                }
-                api.run(moveToShelf(layout, { kind: 'new-bin', typeId: c.typeId }, ref.shelf.id), 'Added.');
-              }}
-            >
-              Add {t.code} bin
-            </button>
-            {ref.shelf && <button onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Stack moved to the holding area.')}>To holding</button>}
-            <button className="danger" onClick={() => api.run(removeSelection(layout, selection))}>Delete stack</button>
+          <div className="actions">
+            {ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Stack moved to holding.')}><Inbox size={15} /> Holding</button>}
+            <button className="btn btn-danger" onClick={() => api.run(removeSelection(layout, selection))}><Trash2 size={15} /> Delete stack</button>
           </div>
           <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
-          <p className="hint">Tip: Shift+drag any bin to move its whole stack.</p>
+          <p className="tip">Shift+drag any bin to move its whole stack.</p>
         </div>
       );
     }
   }
 
-  if (selection?.kind === 'shelf') {
-    const f = findShelf(layout, selection.shelfId);
-    if (f) {
-      const s = f.shelf;
-      const set = (patch: Parameters<typeof updateShelf>[2], what: string) => api.commitChecked(updateShelf(layout, s.id, patch), what);
-      const free = freeIntervals(layout, s);
-      return (
-        <div className="inspector">
-          <h3>{shelfLabel(f.unit, s)}</h3>
-          <div className="dims">
-            <TextField label="Name" value={s.name} onChange={(v) => api.commit(updateShelf(layout, s.id, { name: v }), `${s.id}:name`)} />
-            <TextField label="Code" value={s.code} onChange={(v) => api.commit(updateShelf(layout, s.id, { code: v.toUpperCase().replace(/\s+/g, '') }), `${s.id}:code`)} />
-          </div>
-          <div className="dims">
-            <InchField label="Width" value={s.w} onCommit={(w) => set({ w }, 'shelf width')} />
-            <InchField label="Depth" value={s.d} onCommit={(d) => set({ d }, 'shelf depth')} />
-            <InchField label={s.open ? 'Max height' : 'Clear height'} value={s.h} onCommit={(h) => set({ h }, 'shelf height')} title="Shelf surface to the underside of the shelf above (or ceiling)" />
-          </div>
-          <label className="check">
-            <input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} /> Open top (nothing above it)
-          </label>
-          <dl className="stats">
-            <dt>Things on it</dt><dd>{s.columns.length}</dd>
-            <dt>Width used</dt><dd>{fmt(usedWidth(layout, s))}" of {fmt(s.w)}"</dd>
-            <dt>Largest free gap</dt><dd>{fmt(largestFree(layout, s))}"</dd>
-            <dt>Tallest stack allowed</dt><dd>{fmt(usableHeight(layout, s))}"</dd>
-          </dl>
-          {free.length > 0 && (
-            <div className="small muted">Free: {free.map(([a, b]) => `${fmt(a)}–${fmt(b)}"`).join(', ')}</div>
-          )}
-          <div className="btn-row">
-            <button onClick={() => api.commit(compactShelf(layout, s.id))} disabled={!s.columns.length}>Push all left</button>
-            <button onClick={() => api.commit(clearShelf(layout, s.id))} disabled={!s.columns.length}>Clear → holding</button>
-          </div>
-          <section className="insp-section">
-            <h4>Add a bin here</h4>
-            <div className="quick-add">
-              {layout.binTypes.map((t) => (
-                <button key={t.id} onClick={() => api.run({ ...addBin(layout, t.id, s.id), select: undefined })} title={`${t.name} ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)}`}>
-                  <MiniBin color={t.color} w={t.w} h={t.h} /> {t.code}
-                </button>
-              ))}
-            </div>
-            <p className="hint">Placed at the first free spot (or on an identical stack with room). Drag to fine-tune.</p>
-          </section>
-          {s.columns.length > 0 && (
-            <section className="insp-section">
-              <h4>On this shelf (left → right)</h4>
-              <ol className="stack-list">
-                {sortedColumns(s).map((c) => (
-                  <li key={c.id}>
-                    <button className="linkish" onClick={() => api.select({ kind: 'column', columnId: c.id })}>
-                      {c.kind === 'item' ? `"${c.item.label}"` : `${typeOf(layout, c).code} × ${c.bins.length}`}
-                    </button>{' '}
-                    <span className="muted">@ {fmt(c.x)}"</span>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
-        </div>
-      );
-    }
-  }
-
-  // Nothing selected: overview
+  // ---------------------------------------------------------------- shelf
+  const f = currentShelfId ? findShelf(layout, currentShelfId) : null;
   const counts = countBins(layout);
+  const errors = problems.filter((p) => p.level === 'error');
+  const warnings = problems.filter((p) => p.level === 'warning');
   return (
-    <div className="inspector">
-      <h3>Overview</h3>
-      <table className="totals">
-        <thead>
-          <tr><th>Bin</th><th>Shelves</th><th>Holding</th><th>Owned</th><th></th></tr>
-        </thead>
-        <tbody>
-          {layout.binTypes.map((t) => {
-            const n = counts.get(t.id) ?? { placed: 0, holding: 0, total: 0 };
-            const short = t.owned !== null && n.total > t.owned ? n.total - t.owned : 0;
-            return (
-              <tr key={t.id}>
-                <td><MiniBin color={t.color} w={t.w} h={t.h} /> {t.code}</td>
-                <td>{n.placed}</td>
-                <td>{n.holding}</td>
-                <td>{t.owned ?? '—'}</td>
-                <td>{short ? <span className="warn-text">buy {short}</span> : ''}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <section className="insp-section">
-        <h4>Problems {problems.length > 0 && <span className="badge-err">{problems.length}</span>}</h4>
-        {problems.length === 0 ? (
-          <p className="ok-text">Everything fits.</p>
+    <div className="panel">
+      {f && (() => {
+        const s = f.shelf;
+        const used = usedWidth(layout, s);
+        const pct = Math.min(100, (used / s.w) * 100);
+        const bins = s.columns.reduce((a, c) => a + (c.kind === 'stack' ? c.bins.length : 0), 0);
+        const items = s.columns.filter((c) => c.kind === 'item').length;
+        const set = (patch: Parameters<typeof updateShelf>[2], what: string) => api.commitChecked(updateShelf(layout, s.id, patch), what);
+        return (
+          <>
+            <div className="eyebrow">{shelfLabel(f.unit, s)}</div>
+            <div className="shelf-title-row">
+              <input className="title-input" value={s.name} aria-label="Shelf name" onChange={(e) => api.commit(updateShelf(layout, s.id, { name: e.target.value }), `${s.id}:name`)} />
+              <input className="code-input" value={s.code} aria-label="Shelf code" title="Short code used in location labels"
+                onChange={(e) => api.commit(updateShelf(layout, s.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }), `${s.id}:code`)} />
+            </div>
+            <div className="meter" title={`${fmt(used)}″ of ${fmt(s.w)}″ width used`}>
+              <div className="meter-bar"><span style={{ width: `${pct}%` }} /></div>
+              <div className="meter-text"><b>{fmt(s.w - used)}″</b> free across <span className="muted">· largest gap {fmt(largestFree(layout, s))}″</span></div>
+            </div>
+            <div className="stat-grid">
+              <div><b>{bins}</b><span>bins</span></div>
+              <div><b>{items}</b><span>items</span></div>
+              <div><b>{fmt(usableHeight(layout, s))}″</b><span>max stack</span></div>
+            </div>
+            <div className="dims">
+              <InchField label="Width" value={s.w} onCommit={(w) => set({ w }, 'shelf width')} />
+              <InchField label="Depth" value={s.d} onCommit={(d) => set({ d }, 'shelf depth')} />
+              <InchField label={s.open ? 'Max height' : 'Clear height'} value={s.h} onCommit={(h) => set({ h }, 'shelf height')} title="Shelf surface to the underside of the shelf above (or how high you'll stack on an open top)" />
+            </div>
+            <label className="switch">
+              <input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} />
+              <span>Open top (nothing above it)</span>
+            </label>
+            <div className="actions">
+              <button className="btn btn-sm" onClick={() => api.commit(compactShelf(layout, s.id))} disabled={!s.columns.length} title="Close the gaps, keeping the order"><AlignStartVertical size={14} /> Push all left</button>
+              <button className="btn btn-sm" onClick={() => api.commit(clearShelf(layout, s.id))} disabled={!s.columns.length} title="Move everything to the holding area"><Eraser size={14} /> Clear to holding</button>
+            </div>
+          </>
+        );
+      })()}
+
+      <section className="sub">
+        <div className="sub-head"><span>Room totals</span></div>
+        <table className="totals">
+          <thead>
+            <tr><th>Bin</th><th>Planned</th><th>Owned</th><th></th></tr>
+          </thead>
+          <tbody>
+            {layout.binTypes.map((t) => {
+              const n = counts.get(t.id) ?? { placed: 0, holding: 0, total: 0 };
+              const short = t.owned !== null && n.total > t.owned ? n.total - t.owned : 0;
+              return (
+                <tr key={t.id}>
+                  <td><span className="dot" style={{ background: t.color }} /> {t.code}</td>
+                  <td title={`${n.placed} on shelves, ${n.holding} in holding`}>{n.total}</td>
+                  <td>{t.owned ?? <span className="muted">—</span>}</td>
+                  <td>{short ? <span className="pill pill-warn">buy {short}</span> : ''}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="sub">
+        {errors.length === 0 ? (
+          <div className="all-good"><CircleCheck size={16} /> Everything fits</div>
         ) : (
+          <>
+            <div className="sub-head err"><span><CircleAlert size={14} /> {errors.length} problem{errors.length === 1 ? '' : 's'}</span></div>
+            <ul className="problems">
+              {errors.map((p, i) => (
+                <li key={i} className="error">
+                  {p.columnId ? <button className="linkish" onClick={() => api.select({ kind: 'column', columnId: p.columnId! })}>{p.message}</button> : p.message}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {warnings.length > 0 && (
           <ul className="problems">
-            {problems.map((pr, i) => (
-              <li key={i} className={pr.level}>
-                {pr.columnId ? (
-                  <button className="linkish" onClick={() => api.select({ kind: 'column', columnId: pr.columnId! })}>{pr.message}</button>
-                ) : (
-                  pr.message
-                )}
-              </li>
-            ))}
+            {warnings.map((p, i) => <li key={i} className="warning">{p.message}</li>)}
           </ul>
         )}
-      </section>
-      <section className="insp-section hint">
-        <h4>How to</h4>
-        <ul>
-          <li><b>Add:</b> drag a bin from the left onto a shelf, or click a shelf, then click a bin type.</li>
-          <li><b>Move:</b> drag a bin. <b>Shift+drag</b> moves its whole stack. Drop on an identical stack to stack it.</li>
-          <li><b>Other units:</b> while dragging, hover over a unit tab to switch to it, or use <i>Move to…</i>.</li>
-          <li><b>Edit:</b> double-click a bin to label it.</li>
-          <li>Green outline = fits. Red = it won’t, and the reason is shown.</li>
-        </ul>
       </section>
     </div>
   );

@@ -1,66 +1,102 @@
+import {
+  ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Monitor, Moon, Redo2, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2, Warehouse, ZoomIn, ZoomOut,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, type CanvasHandle } from './components/Canvas';
+import { Dock } from './components/Dock';
 import { Inspector, type Api } from './components/Inspector';
 import {
   BinTypesModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
 } from './components/Modals';
 import { PrintView } from './components/PrintView';
-import { MiniBin } from './components/ui';
+import { RoomMap, type MiniDrop } from './components/RoomMap';
+import { ShelfStage, type StageHandle } from './components/ShelfStage';
+import { Menu, Segmented } from './components/ui';
 import { search } from './model/io';
-import { addBin, applyDrop, duplicate, findShelfId, nudge, removeSelection, type OpResult } from './model/ops';
+import { addBin, applyDrop, duplicate, nudge, removeSelection, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, payloadInfo, resolveDrop, shelfLabel, validateLayout,
-  type DragPayload, type DropResult,
+  allShelves, autoPlace, countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, freeIntervals, payloadInfo, resolveDrop, shelfLabel,
+  validateLayout, type DragPayload, type DropResult,
 } from './model/rules';
 import type { Layout, Selection } from './model/types';
 import type { VisualScope } from './render/download';
 import { useStore } from './state/useStore';
+import { useTheme } from './state/useTheme';
 
 type ModalKind = 'bins' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
+type ViewMode = 'front' | 'plan';
 
-interface Toast {
-  id: number;
-  msg: string;
-  kind: 'info' | 'error';
-}
+interface Toast { id: number; msg: string; kind: 'info' | 'error' }
 
 interface DragUI {
   label: string;
   x: number;
   y: number;
   result: DropResult | null;
+  where: 'stage' | 'mini' | 'hold' | null;
+  miniShelfId: string | null;
   faded: Set<string>;
+  d: number;
 }
 
+const VIEW_KEY = 'shelfvis.view';
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
+function readView(): { shelfId?: string; mode?: ViewMode } {
+  try {
+    return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+function firstShelfId(l: Layout): string | null {
+  for (const r of allShelves(l)) if (r.shelf.columns.length) return r.shelf.id;
+  const u = l.units[0];
+  return u?.shelves.find((s) => !s.open)?.id ?? u?.shelves[0]?.id ?? null;
+}
+
 export default function App() {
   const st = useStore();
+  const theme = useTheme();
   const { layout, commit } = st;
   const [selection, setSelection] = useState<Selection>(null);
-  const [unitView, setUnitView] = useState<string>(() => layout.units[0]?.id ?? 'all');
-  const [zoom, setZoom] = useState<number | 'width' | 'all'>('all');
-  const [resolvedScale, setResolvedScale] = useState(10);
+  const [shelfId, setShelfId] = useState<string | null>(() => {
+    const v = readView().shelfId;
+    return v && findShelf(layout, v) ? v : firstShelfId(layout);
+  });
+  const [mode, setMode] = useState<ViewMode>(() => (readView().mode === 'front' ? 'front' : 'plan'));
+  const [zoom, setZoom] = useState(1);
+  const zoomBy = (dir: -1 | 1) => setZoom((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
   const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) ? 'help' : null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [dragUI, setDragUI] = useState<DragUI | null>(null);
   const [printScope, setPrintScope] = useState<VisualScope | null>(null);
   const [focusLabel, setFocusLabel] = useState(0);
-  const canvasRef = useRef<CanvasHandle>(null);
+  const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const shelfIdRef = useRef(shelfId);
+  shelfIdRef.current = shelfId;
 
-  // Keep the unit view valid when units change or layouts switch.
+  const current = shelfId ? findShelf(layout, shelfId) : null;
+
+  // keep the current shelf valid (layout switch, shelf removed, undo…)
   useEffect(() => {
-    if (unitView !== 'all' && !layout.units.some((u) => u.id === unitView)) setUnitView(layout.units[0]?.id ?? 'all');
-  }, [layout.units, unitView]);
+    if (!shelfId || !findShelf(layout, shelfId)) setShelfId(firstShelfId(layout));
+  }, [layout, shelfId]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_KEY, JSON.stringify({ shelfId, mode }));
+    } catch {
+      /* ignore */
+    }
+  }, [shelfId, mode]);
   useEffect(() => setSelection(null), [layout.id]);
-
-  // Drop a stale selection (e.g. after undo).
   useEffect(() => {
     if (!selection) return;
     const alive =
@@ -70,9 +106,11 @@ export default function App() {
 
   const problems = useMemo(() => validateLayout(layout), [layout]);
   const errorIds = useMemo(() => errorColumnIds(problems), [problems]);
+  const errorShelfIds = useMemo(() => new Set(problems.filter((p) => p.level === 'error' && p.shelfId).map((p) => p.shelfId!)), [problems]);
   const hits = useMemo(() => search(layout, query), [layout, query]);
   const highlightIds = useMemo(() => new Set(hits.map((h) => (h.select.kind === 'bin' ? h.select.binId : h.select.columnId))), [hits]);
   const counts = useMemo(() => countBins(layout), [layout]);
+  const order = useMemo(() => [...allShelves(layout)].map((r) => r.shelf.id), [layout]);
 
   const toastId = useRef(0);
   function toast(msg: string, kind: 'info' | 'error' = 'info') {
@@ -81,19 +119,24 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 5000 : 2500);
   }
 
-  /** Switch the view to the unit holding a selection (if a single unit is shown). */
-  function reveal(sel: Selection, L: Layout = layout) {
-    if (!sel || unitView === 'all') return;
-    let unitId: string | null = null;
-    if (sel.kind === 'bin') unitId = findBin(L, sel.binId)?.ref.unit?.id ?? null;
-    else if (sel.kind === 'column') unitId = findColumn(L, sel.columnId)?.unit?.id ?? null;
-    else unitId = findShelf(L, sel.shelfId)?.unit.id ?? null;
-    if (unitId && unitId !== unitView) setUnitView(unitId);
+  function shelfOf(sel: Selection, L: Layout = layout): string | null {
+    if (!sel) return null;
+    if (sel.kind === 'shelf') return sel.shelfId;
+    if (sel.kind === 'bin') return findBin(L, sel.binId)?.ref.shelf?.id ?? null;
+    return findColumn(L, sel.columnId)?.shelf?.id ?? null;
   }
 
-  function select(sel: Selection) {
+  /** Open a shelf; drop a selection that lives on another shelf. */
+  function goTo(id: string) {
+    setShelfId(id);
+    const s = shelfOf(selection);
+    if (s && s !== id) setSelection(null);
+  }
+
+  function select(sel: Selection, L: Layout = layout) {
     setSelection(sel);
-    reveal(sel);
+    const s = shelfOf(sel, L);
+    if (s) setShelfId(s);
   }
 
   function run(r: OpResult, okMsg?: string) {
@@ -102,10 +145,7 @@ export default function App() {
       return;
     }
     commit(r.layout);
-    if (r.select !== undefined) {
-      setSelection(r.select);
-      reveal(r.select, r.layout);
-    }
+    if (r.select !== undefined) select(r.select, r.layout);
     if (r.reason) toast(r.reason);
     else if (okMsg) toast(okMsg);
   }
@@ -120,7 +160,7 @@ export default function App() {
         <>
           <p>With this change, some things no longer physically fit:</p>
           <ProblemList problems={added} />
-          <p>Apply it anyway? (Do this if you re-measured and the new number is the real one.) The problems will be outlined in red until you move things.</p>
+          <p>Apply it anyway? Do this if you re-measured and the new number is the real one. The problems stay outlined in red until you move things.</p>
         </>
       ),
       confirm: 'Apply anyway',
@@ -128,14 +168,17 @@ export default function App() {
     });
   }
 
-  const api: Api = { layout, commit, commitChecked, run, select, toast };
+  const api: Api = { layout, commit, commitChecked, run, select: (s) => select(s), toast };
 
   // ------------------------------------------------------------------ drag
   function startDrag(e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) {
     const info = payloadInfo(layoutRef.current, payload);
     if (!info) return;
     const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'column' ? [payload.columnId] : []);
-    const s = { active: false, result: null as DropResult | null, springTab: null as string | null, springTimer: 0, sx: e.clientX, sy: e.clientY };
+    const s = {
+      active: false, result: null as DropResult | null, where: null as DragUI['where'], spring: null as string | null, springTimer: 0,
+      sx: e.clientX, sy: e.clientY,
+    };
 
     const move = (ev: PointerEvent) => {
       if (!s.active) {
@@ -143,25 +186,35 @@ export default function App() {
         s.active = true;
         document.body.classList.add('is-dragging');
       }
-      canvasRef.current?.edgeScroll(ev.clientX, ev.clientY);
-      const hit = canvasRef.current?.hitTest(ev.clientX, ev.clientY) ?? null;
+      stageRef.current?.edgeScroll(ev.clientX, ev.clientY);
       const L = layoutRef.current;
-      s.result =
-        hit?.kind === 'shelf'
-          ? resolveDrop(L, payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grabDX, y: hit.y })
-          : hit?.kind === 'holding'
-            ? resolveDrop(L, payload, { area: 'holding' })
-            : null;
-      const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-      const tab = el?.closest<HTMLElement>('[data-unit-tab]')?.dataset.unitTab ?? null;
-      if (tab !== s.springTab) {
-        clearTimeout(s.springTimer);
-        s.springTab = tab;
-        if (tab) s.springTimer = window.setTimeout(() => setUnitView(tab), 450);
+      let mini: string | null = null;
+      s.result = null;
+      s.where = null;
+      const hit = stageRef.current?.hitTest(ev.clientX, ev.clientY) ?? null;
+      if (hit) {
+        s.result = resolveDrop(L, payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grabDX, y: hit.y });
+        s.where = 'stage';
+      } else {
+        const el = document.elementFromPoint(ev.clientX, ev.clientY) as Element | null;
+        mini = el?.closest('[data-mini-shelf]')?.getAttribute('data-mini-shelf') ?? null;
+        if (mini) {
+          s.result = autoPlace(L, payload, mini);
+          s.where = 'mini';
+        } else if (el?.closest('[data-hold-zone]')) {
+          s.result = { ok: true, mode: 'holding' };
+          s.where = 'hold';
+        }
       }
-      setDragUI({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, faded });
+      // hover a mini shelf to open it
+      if (mini !== s.spring) {
+        clearTimeout(s.springTimer);
+        s.spring = mini;
+        if (mini) s.springTimer = window.setTimeout(() => setShelfId(mini), 650);
+      }
+      setDragUI({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: info.d });
     };
-    const finish = (drop: boolean) => {
+    const finish = (dropIt: boolean) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
@@ -170,12 +223,23 @@ export default function App() {
       document.body.classList.remove('is-dragging');
       setDragUI(null);
       if (!s.active) {
-        if (drop) click();
+        if (dropIt) click();
         return;
       }
-      if (!drop || !s.result) return;
+      if (!dropIt || !s.result) return;
       if (!s.result.ok) return toast(s.result.reason ?? 'That won’t fit there.', 'error');
-      run(applyDrop(layoutRef.current, payload, s.result));
+      const r = applyDrop(layoutRef.current, payload, s.result);
+      if (!r.ok) return toast(r.reason ?? 'That won’t fit there.', 'error');
+      commit(r.layout);
+      const target = s.result.shelfId ?? null;
+      if (s.where === 'mini' && target && target !== shelfIdRef.current) {
+        const f = findShelf(r.layout, target);
+        toast(`Moved to ${f ? shelfLabel(f.unit, f.shelf) : 'that shelf'}.`);
+        setSelection(null);
+      } else {
+        setSelection(r.select ?? null);
+        if (payload.kind === 'new-bin') setFocusLabel((n) => n + 1);
+      }
     };
     const up = () => finish(true);
     const cancel = () => finish(false);
@@ -192,12 +256,26 @@ export default function App() {
     window.addEventListener('keydown', key, true);
   }
 
-  const targetShelfId = findShelfId(layout, selection);
-  const targetShelf = targetShelfId ? findShelf(layout, targetShelfId) : null;
+  function addHere(typeId: string) {
+    if (!shelfId) return;
+    const r = addBin(layout, typeId, shelfId);
+    if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
+    run(r);
+    setFocusLabel((n) => n + 1);
+  }
 
-  function clickAdd(typeId: string) {
-    if (targetShelfId) run(addBin(layout, typeId, targetShelfId));
-    else run(addBin(layout, typeId, null), 'Added to the holding area. Drag it onto a shelf, or click a shelf first.');
+  function step(dir: -1 | 1) {
+    if (!shelfId) return;
+    const i = order.indexOf(shelfId);
+    const next = order[(i + dir + order.length) % order.length];
+    if (next) goTo(next);
+  }
+  function stepUnit(dir: -1 | 1) {
+    if (!current) return;
+    const ui = (current.unitIndex + dir + layout.units.length) % layout.units.length;
+    const u = layout.units[ui];
+    const target = u.shelves[Math.min(current.shelfIndex, u.shelves.length - 1)];
+    if (target) goTo(target.id);
   }
 
   // ------------------------------------------------------------- keyboard
@@ -205,21 +283,31 @@ export default function App() {
   keyRef.current = (e: KeyboardEvent) => {
     if (modal || confirmSpec || dragUI) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'z') {
-      if (isTyping(e.target)) return;
+    if (mod && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      searchRef.current?.focus();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'z' && !isTyping(e.target)) {
       e.preventDefault();
       if (e.shiftKey) st.redo();
       else st.undo();
       return;
     }
-    if (mod && e.key.toLowerCase() === 'y') {
-      if (isTyping(e.target)) return;
+    if (mod && e.key.toLowerCase() === 'y' && !isTyping(e.target)) {
       e.preventDefault();
       st.redo();
       return;
     }
     if (isTyping(e.target)) {
       if (e.key === 'Escape') (e.target as HTMLElement).blur();
+      return;
+    }
+    if (mod || e.altKey) {
+      if (mod && e.key.toLowerCase() === 'd' && selection) {
+        e.preventDefault();
+        run(duplicate(layout, selection), 'Duplicated.');
+      }
       return;
     }
     if (e.key === '/') {
@@ -229,24 +317,24 @@ export default function App() {
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'shelf') {
       e.preventDefault();
       run(removeSelection(layout, selection));
-    } else if (mod && e.key.toLowerCase() === 'd' && selection) {
-      e.preventDefault();
-      run(duplicate(layout, selection), 'Duplicated.');
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selection && selection.kind !== 'shelf') {
       e.preventDefault();
       const colId = selection.kind === 'column' ? selection.columnId : findBin(layout, selection.binId)?.ref.column.id;
       if (!colId) return;
-      const step = (e.shiftKey ? 1 : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);
-      const r = nudge(layout, colId, step);
+      const amount = (e.shiftKey ? 1 : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);
+      const r = nudge(layout, colId, amount);
       if (r.ok) commit(r.layout, `nudge:${colId}`);
       else if (r.reason) toast(r.reason, 'error');
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      step(e.key === 'ArrowUp' ? -1 : 1);
     } else if (e.key === '[' || e.key === ']') {
-      const ids = layout.units.map((u) => u.id);
-      if (!ids.length) return;
-      const i = unitView === 'all' ? -1 : ids.indexOf(unitView);
-      const next = e.key === ']' ? (i + 1) % ids.length : (i - 1 + ids.length) % ids.length;
-      setUnitView(ids[next]);
-    }
+      stepUnit(e.key === '[' ? -1 : 1);
+    } else if (e.key.toLowerCase() === 'v') {
+      setMode((m) => (m === 'plan' ? 'front' : 'plan'));
+    } else if (e.key === '+' || e.key === '=') zoomBy(1);
+    else if (e.key === '-' || e.key === '_') zoomBy(-1);
+    else if (e.key === '0') setZoom(1);
   };
   useEffect(() => {
     const h = (e: KeyboardEvent) => keyRef.current(e);
@@ -266,174 +354,217 @@ export default function App() {
     };
   }, [printScope]);
 
-  const unitErrors = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const p of problems) {
-      if (p.level !== 'error' || !p.shelfId) continue;
-      const u = findShelf(layout, p.shelfId)?.unit.id;
-      if (u) m.set(u, (m.get(u) ?? 0) + 1);
-    }
-    return m;
-  }, [problems, layout]);
-
   const errorCount = problems.filter((p) => p.level === 'error').length;
-  const unitIds = useMemo(() => (unitView === 'all' ? ('all' as const) : [unitView]), [unitView]);
+  const shelfErrors = current ? problems.filter((p) => p.level === 'error' && p.shelfId === current.shelf.id).length : 0;
+  const free = current ? freeIntervals(layout, current.shelf).reduce((a, [l, r]) => a + (r - l), 0) : 0;
+  const miniDrop: MiniDrop | null = dragUI?.where === 'mini' && dragUI.miniShelfId ? { shelfId: dragUI.miniShelfId, ok: !!dragUI.result?.ok } : null;
+  const ThemeIcon = theme.mode === 'system' ? Monitor : theme.dark ? Moon : Sun;
+  const ghostTarget = dragUI?.miniShelfId ? findShelf(layout, dragUI.miniShelfId) : null;
 
   return (
     <>
       <div className="app">
+        {/* ------------------------------------------------------ top bar */}
         <header className="topbar">
           <div className="brand">
-            <img src="/favicon.svg" alt="" width={22} height={22} />
+            <img src="/favicon.svg" alt="" width={24} height={24} />
             <span>ShelfVis</span>
           </div>
-          <button className="layout-name" onClick={() => setModal('layouts')} title="Switch, duplicate or rename layouts">
-            {layout.name} <span className="caret">▾</span>
+          <button className="layout-switch" onClick={() => setModal('layouts')} title="Switch, duplicate or rename layouts">
+            <span className="layout-switch-name">{layout.name}</span>
+            <ChevronDown size={14} />
           </button>
-          <div className="spacer" />
-          <div className="group">
-            <button onClick={st.undo} disabled={!st.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-            <button onClick={st.redo} disabled={!st.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+
+          <div className="search">
+            <Search size={15} className="search-icon" />
+            <input
+              ref={searchRef}
+              type="search"
+              placeholder="Find a bin or item…"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && hits[0]) {
+                  select(hits[0].select);
+                  setSearchOpen(false);
+                  (e.target as HTMLInputElement).blur();
+                }
+                if (e.key === 'Escape') {
+                  setQuery('');
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              aria-label="Search bins and items"
+            />
+            {!query && <kbd className="search-kbd">/</kbd>}
+            {searchOpen && query.trim() && (
+              <div className="search-pop" role="listbox">
+                {hits.length === 0 && <div className="search-empty">Nothing matches “{query}”.</div>}
+                {hits.slice(0, 40).map((h) => (
+                  <button key={h.key} className="search-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => { select(h.select); setSearchOpen(false); }}>
+                    <span className="search-hit-title">{h.title}</span>
+                    <span className="search-hit-where">{h.where} · <span className="mono">{h.code}</span></span>
+                    {h.snippet && <span className="search-hit-snip">{h.snippet}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="group">
-            <button onClick={() => setModal('bins')}>Bin sizes</button>
-            <button onClick={() => setModal('rack')}>Rack</button>
-            <button onClick={() => setModal('rules')}>Rules</button>
+
+          <div className="topbar-right">
+            <span className={'save-state' + (st.saveError ? ' bad' : '')} title={st.saveError ?? 'Everything is saved in this browser'}>
+              {st.saveError ? 'Not saved' : 'Saved'}
+            </span>
+            <div className="btn-group">
+              <button className="btn-icon" onClick={st.undo} disabled={!st.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={17} /></button>
+              <button className="btn-icon" onClick={st.redo} disabled={!st.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 size={17} /></button>
+            </div>
+            <Menu
+              label="Setup"
+              trigger={<><Settings2 size={16} /> Setup</>}
+              items={[
+                { label: 'Bin sizes', icon: <Ruler size={15} />, onClick: () => setModal('bins') },
+                { label: 'Rack & shelves', icon: <Warehouse size={15} />, onClick: () => setModal('rack') },
+                { label: 'Placement rules', icon: <SlidersHorizontal size={15} />, onClick: () => setModal('rules') },
+              ]}
+            />
+            <Menu
+              label="Theme"
+              trigger={<ThemeIcon size={16} />}
+              items={[
+                { label: 'System', icon: <Monitor size={15} />, onClick: () => theme.set('system'), checked: theme.mode === 'system' },
+                { label: 'Light', icon: <Sun size={15} />, onClick: () => theme.set('light'), checked: theme.mode === 'light' },
+                { label: 'Dark', icon: <Moon size={15} />, onClick: () => theme.set('dark'), checked: theme.mode === 'dark' },
+              ]}
+            />
+            <button className="btn-icon" onClick={() => setModal('help')} aria-label="Help" title="Help & shortcuts"><HelpCircle size={18} /></button>
+            <button className="btn btn-primary" onClick={() => setModal('export')}><Download size={16} /> Export</button>
           </div>
-          <button className="primary" onClick={() => setModal('export')}>Export / import</button>
-          <button className="icon" onClick={() => setModal('help')} aria-label="Help" title="Help">?</button>
         </header>
 
-        {(st.bootWarning || st.saveError) && <div className="banner warn">{st.saveError ?? st.bootWarning}</div>}
+        {(st.bootWarning || st.saveError) && <div className="banner">{st.saveError ?? st.bootWarning}</div>}
 
-        <aside className="sidebar">
-          <h2>Add</h2>
-          <p className="hint tight">Drag onto a shelf{targetShelf ? <>, or click to add to <b>{shelfLabel(targetShelf.unit, targetShelf.shelf)}</b></> : <>. Click a shelf first to add with one click</>}.</p>
-          <ul className="palette">
-            {layout.binTypes.map((t) => {
-              const n = counts.get(t.id)?.total ?? 0;
-              const over = t.owned !== null && n > t.owned;
-              return (
-                <li key={t.id}>
-                  <button
-                    className="palette-item"
-                    onPointerDown={(e) => {
-                      if (e.button !== 0) return;
-                      e.preventDefault();
-                      startDrag(e, { kind: 'new-bin', typeId: t.id }, t.w / 2, () => clickAdd(t.id));
-                    }}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), clickAdd(t.id))}
-                    title={`${t.name}: ${fmt(t.w)}" wide × ${fmt(t.d)}" deep × ${fmt(t.h)}" tall`}
-                  >
-                    <MiniBin color={t.color} w={t.w} h={t.h} />
-                    <span className="pi-code">{t.code}</span>
-                    <span className="pi-dims">{fmt(t.w)}×{fmt(t.d)}×{fmt(t.h)}</span>
-                    <span className={'pi-count' + (over ? ' over' : '')} title={t.owned !== null ? `${n} used of ${t.owned} owned` : `${n} in this layout`}>
-                      {n}{t.owned !== null ? `/${t.owned}` : ''}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <button className="full" onClick={() => setModal('item')}>+ Custom item (laptop, bag…)</button>
-
-          <h2>Find</h2>
-          <input ref={searchRef} className="search" type="search" placeholder="Search labels & contents  ( / )" value={query} onChange={(e) => setQuery(e.target.value)} />
-          {query.trim() && (
-            <ul className="results">
-              {hits.length === 0 && <li className="muted">Nothing matches “{query}”.</li>}
-              {hits.slice(0, 50).map((h) => (
-                <li key={h.key}>
-                  <button className="result" onClick={() => select(h.select)}>
-                    <b>{h.title}</b>
-                    <span className="mono small">{h.code}</span>
-                    <span className="small muted">{h.where}</span>
-                    {h.snippet && <span className="small">{h.snippet}</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+        {/* ------------------------------------------------------ room rail */}
+        <aside className="rail">
+          <div className="rail-head">
+            <span>Room</span>
+            {errorCount > 0 && (
+              <button className="pill pill-err" onClick={() => setSelection(null)} title="See problems in the right panel">
+                <CircleAlert size={12} /> {errorCount}
+              </button>
+            )}
+          </div>
+          <RoomMap layout={layout} theme={theme.draw} currentShelfId={shelfId} errorShelfIds={errorShelfIds} drop={miniDrop} onOpen={goTo} />
+          <p className="rail-tip">Click a shelf to open it. Drop a bin on one to send it there.</p>
         </aside>
 
-        <main className="main">
-          <div className="canvas-toolbar">
-            <div className="unit-tabs" role="tablist" aria-label="Shelving units">
-              {layout.units.map((u) => (
-                <button key={u.id} role="tab" data-unit-tab={u.id} aria-selected={unitView === u.id} className={unitView === u.id ? 'on' : ''} onClick={() => setUnitView(u.id)}>
-                  {u.name}
-                  {unitErrors.get(u.id) ? <span className="badge-err">{unitErrors.get(u.id)}</span> : null}
-                </button>
-              ))}
-              <button role="tab" data-unit-tab="all" aria-selected={unitView === 'all'} className={unitView === 'all' ? 'on' : ''} onClick={() => setUnitView('all')}>
-                All units
-              </button>
-            </div>
-            <div className="zoom">
-              <button onClick={() => setZoom(Math.max(1.5, resolvedScale / 1.25))} aria-label="Zoom out" title="Zoom out">−</button>
-              <span className="zoom-val" title="Pixels per inch">{Math.round(resolvedScale * 10) / 10} px/in</span>
-              <button onClick={() => setZoom(Math.min(40, resolvedScale * 1.25))} aria-label="Zoom in" title="Zoom in">+</button>
-              <button className={zoom === 'width' ? 'on' : ''} onClick={() => setZoom('width')}>Fit width</button>
-              <button className={zoom === 'all' ? 'on' : ''} onClick={() => setZoom('all')}>Fit all</button>
-            </div>
-          </div>
-          <Canvas
-            ref={canvasRef}
+        {/* ------------------------------------------------------ stage */}
+        <main className="stage">
+          {current ? (
+            <>
+              <div className="stage-head">
+                <div className="crumbs">
+                  <div className="crumb-nav">
+                    <button className="btn-icon btn-sm" onClick={() => step(-1)} title="Previous shelf (↑)" aria-label="Previous shelf"><ChevronUp size={17} /></button>
+                    <button className="btn-icon btn-sm" onClick={() => step(1)} title="Next shelf (↓)" aria-label="Next shelf"><ChevronDown size={17} /></button>
+                  </div>
+                  <div>
+                    <div className="crumb-unit">{current.unit.name}</div>
+                    <h1 className="crumb-shelf">
+                      <span className="code-badge">{current.shelf.code}</span> {current.shelf.name}
+                    </h1>
+                  </div>
+                </div>
+                <div className="stage-meta">
+                  <span className="chip-stat">{fmt(current.shelf.w)} × {fmt(current.shelf.d)} × {fmt(current.shelf.h)} in</span>
+                  <span className="chip-stat">{fmt(free)}″ free</span>
+                  {shelfErrors > 0 && <span className="chip-stat bad"><CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}</span>}
+                </div>
+                <div className="zoom" role="group" aria-label="Zoom">
+                  <button className="btn-icon btn-sm" onClick={() => zoomBy(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out" title="Zoom out (−)"><ZoomOut size={15} /></button>
+                  <button className="zoom-val" onClick={() => setZoom(1)} title="Fit the shelf to the window (0)">{zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}</button>
+                  <button className="btn-icon btn-sm" onClick={() => zoomBy(1)} disabled={zoom === ZOOMS[ZOOMS.length - 1]} aria-label="Zoom in" title="Zoom in (+)"><ZoomIn size={15} /></button>
+                </div>
+                <Segmented
+                  label="View"
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { value: 'front', label: 'Front', title: 'Front view only (V)' },
+                    { value: 'plan', label: 'Front + top-down', title: 'Front view plus a to-scale top-down view showing depth (V)' },
+                  ]}
+                />
+              </div>
+              <ShelfStage
+                ref={stageRef}
+                layout={layout}
+                shelf={current.shelf}
+                theme={theme.draw}
+                showPlan={mode === 'plan'}
+                zoom={zoom}
+                selection={selection}
+                errorIds={errorIds}
+                highlightIds={highlightIds}
+                fadedIds={dragUI?.faded ?? EMPTY}
+                preview={dragUI?.result && dragUI.where === 'stage' ? { result: dragUI.result, label: dragUI.label, d: dragUI.d } : null}
+                onStartDrag={startDrag}
+                onSelect={setSelection}
+                onOpen={(s) => {
+                  setSelection(s);
+                  setFocusLabel((n) => n + 1);
+                }}
+              />
+            </>
+          ) : (
+            <div className="stage-empty">No shelves yet. Open <b>Setup → Rack & shelves</b> to add a unit.</div>
+          )}
+          <Dock
             layout={layout}
-            unitIds={unitIds}
+            counts={counts}
             selection={selection}
-            errorIds={errorIds}
-            highlightIds={highlightIds}
-            fadedIds={dragUI?.faded ?? EMPTY}
-            preview={dragUI?.result ? { result: dragUI.result, label: dragUI.label } : null}
-            zoom={zoom}
-            onZoomResolved={setResolvedScale}
+            holdHot={dragUI ? dragUI.where === 'hold' : null}
             onStartDrag={startDrag}
+            onAdd={addHere}
+            onAddItem={() => setModal('item')}
             onSelect={setSelection}
-            onOpen={(s) => {
-              setSelection(s);
-              setFocusLabel((n) => n + 1);
-            }}
           />
-          <footer className="statusbar">
-            <span>Drag to move · <b>Shift+drag</b> = whole stack · Double-click to label · Del deletes · Ctrl+Z undoes</span>
-            <span className="spacer" />
-            {errorCount > 0 ? (
-              <button className="linkish err-text" onClick={() => setSelection(null)}>{errorCount} problem{errorCount === 1 ? '' : 's'}: see Overview</button>
-            ) : (
-              <span className="ok-text">✓ Everything fits</span>
-            )}
-            <span className="muted">· {st.saveError ? 'Not saved' : 'Saved in this browser'}</span>
-          </footer>
         </main>
 
+        {/* ------------------------------------------------------ inspector */}
         <aside className="inspector-pane">
-          <Inspector api={api} selection={selection} problems={problems} focusLabel={focusLabel} />
+          <Inspector api={api} selection={selection} problems={problems} focusLabel={focusLabel} currentShelfId={shelfId} />
         </aside>
       </div>
 
       {dragUI && (
-        <div className={'drag-ghost ' + (dragUI.result ? (dragUI.result.ok ? 'ok' : 'bad') : '')} style={{ left: dragUI.x + 16, top: dragUI.y + 16 }}>
+        <div className={'drag-ghost ' + (dragUI.result ? (dragUI.result.ok ? 'ok' : 'bad') : '')} style={{ left: dragUI.x + 16, top: dragUI.y + 18 }}>
           <b>{dragUI.label}</b>
-          <div>
+          <span>
             {!dragUI.result
-              ? 'Drop on a shelf or in the holding area'
-              : dragUI.result.ok
-                ? dragUI.result.mode === 'holding'
-                  ? '✓ Holding area'
-                  : dragUI.result.mode === 'stack'
-                    ? '✓ Stack it here'
-                    : `✓ Fits at ${fmt(dragUI.result.x ?? 0)}" from left`
-                : `✕ ${dragUI.result.reason}`}
-          </div>
+              ? 'Drop on the shelf, the room map, or Holding'
+              : !dragUI.result.ok
+                ? dragUI.result.reason
+                : dragUI.where === 'hold'
+                  ? 'Put in holding'
+                  : dragUI.where === 'mini'
+                    ? `Send to ${ghostTarget ? `${ghostTarget.unit.name} › ${ghostTarget.shelf.code}` : 'shelf'} · hold to open`
+                    : dragUI.result.mode === 'stack'
+                      ? 'Stack it here'
+                      : `${fmt(dragUI.result.x ?? 0)}″ from the left`}
+          </span>
         </div>
       )}
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={'toast ' + t.kind} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
-            {t.msg}
+            {t.kind === 'error' && <CircleAlert size={15} />}
+            <span>{t.msg}</span>
           </div>
         ))}
       </div>
@@ -442,7 +573,7 @@ export default function App() {
       {modal === 'rack' && <RackModal api={api} onClose={() => setModal(null)} confirm={setConfirmSpec} />}
       {modal === 'rules' && <SettingsModal api={api} onClose={() => setModal(null)} />}
       {modal === 'item' && (
-        <ItemModal api={api} shelfId={targetShelfId} shelfName={targetShelf ? shelfLabel(targetShelf.unit, targetShelf.shelf) : null} onClose={() => setModal(null)} />
+        <ItemModal api={api} shelfId={shelfId} shelfName={current ? shelfLabel(current.unit, current.shelf) : null} onClose={() => setModal(null)} />
       )}
       {modal === 'export' && (
         <ExportModal
@@ -453,8 +584,8 @@ export default function App() {
             setModal(null);
             setPrintScope(scope);
           }}
-          onImport={(l, mode) => {
-            if (mode === 'new') {
+          onImport={(l, how) => {
+            if (how === 'new') {
               st.addLayout(l);
               toast(`Imported "${l.name}" as a new layout.`);
             } else {
@@ -488,6 +619,7 @@ export default function App() {
 }
 
 const EMPTY = new Set<string>();
+const ZOOMS = [1, 1.5, 2, 3];
 
 function isPristine(l: Layout) {
   return l.holding.length === 0 && l.units.every((u) => u.shelves.every((s) => s.columns.length === 0));

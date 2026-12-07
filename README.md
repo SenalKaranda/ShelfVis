@@ -1,0 +1,68 @@
+# ShelfVis
+
+A planner for shelving units and front-opening stacking bins. You work on one shelf at a time:
+
+- See the shelf from the front, and optionally from the top to check depth.
+- Add bins from the tray at the bottom.
+- Send things to other shelves by dropping them on the room map.
+- Label each bin and list what's inside.
+
+The app refuses arrangements that can't exist physically, and tells you why. Examples:
+
+- A stack taller than the shelf's clear height.
+- A bin deeper than the shelf.
+- Two things overlapping.
+- A bin stacked on a different kind of bin, or anything stacked on a custom item.
+
+Everything is saved in the browser's `localStorage`. Each person who opens the app gets their own layouts. Use **Export → Backup** to move layouts between browsers.
+
+## Features
+
+- **Bin sizes:** an editable table, pre-filled with XL / L / MW / MT / M / S / XS. Accepts tape-measure fractions such as `14 3/4`.
+- **Custom items:** laptops, monitors, bags and so on, with your own dimensions. Nothing stacks on them.
+- **Rack setup:** any number of units, each with any number of shelves. An open top can go up to the ceiling.
+- **Room map:** click a shelf to open it. Drag a bin onto the map to send it to that shelf, or hover there to open the shelf.
+- **Holding area:** things that are off the shelves while you rearrange.
+- **Search:** find any label or contents (`/` or Ctrl/⌘+K).
+- **Undo / redo:** up to 150 steps.
+- **Light and dark themes:** follows the system setting, or set one yourself.
+- **Exports:**
+  - PNG, SVG, or print / PDF (one page per unit plus a summary).
+  - Plain text, or CSV for Excel / Sheets.
+  - JSON backup and import.
+
+## Develop
+
+Requires Node 20.19+.
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+```bash
+npm test
+```
+
+```bash
+npm run build
+```
+
+## Deploy to Vercel
+
+The app is fully static (no server, no API, no environment variables).
+
+1. Push this repo to GitHub.
+2. In Vercel, choose **Add New → Project** and import the repo.
+3. Vercel detects **Vite** on its own: build command `npm run build`, output directory `dist`. Leave the defaults and deploy.
+
+The app has no client-side routes, so no `vercel.json` rewrite is needed.
+
+## Caveats
+
+- **The checks are only as good as your measurements.** Use outside dimensions, including rims and lips.
+- **Data lives in one browser profile.** Clearing site data deletes it, and so can some browsers' storage eviction (Safari can clear script-written storage for sites you haven't visited in 7 days). Download a backup.
+- **Front-row only.** Nothing is planned behind anything else. The top-down view shows the depth each thing uses, but you can't place a second row.

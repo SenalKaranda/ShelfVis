@@ -45,7 +45,7 @@ export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScop
           <section className="print-page" key={u.id}>
             <h1>{u.name} <span className="muted">· {layout.name} · {new Date().toLocaleDateString()}</span></h1>
             <div className="print-drawing">
-              <RackDrawing layout={layout} geo={geo} minFontPx={0} pxPerInch={8} />
+              <RackDrawing layout={layout} geo={geo} />
             </div>
             <table className="print-table">
               <thead><tr><th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>

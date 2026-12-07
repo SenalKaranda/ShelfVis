@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { defaultLayout, uid } from '../model/defaults';
 import { exportCSV, exportJSON, exportText, ImportError, parseLayout } from '../model/io';
@@ -27,8 +28,8 @@ export function ConfirmModal({ spec, onClose }: { spec: ConfirmSpec; onClose: ()
       onClose={onClose}
       footer={
         <>
-          <button onClick={onClose}>Cancel</button>
-          <button className={spec.danger ? 'danger solid' : 'primary'} onClick={() => { spec.onConfirm(); onClose(); }}>{spec.confirm}</button>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className={spec.danger ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => { spec.onConfirm(); onClose(); }}>{spec.confirm}</button>
         </>
       }
     >
@@ -84,7 +85,7 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
   }
 
   return (
-    <Modal title="Bin sizes" onClose={onClose} wide footer={<button className="primary" onClick={onClose}>Done</button>}>
+    <Modal title="Bin sizes" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p className="hint">
         Use the <b>outside</b> size, including rims and lips. Width = across the front opening, depth = front to back. Fractions are fine (<code>14 3/4</code>).
         <b> Stack overlap</b>: how far each bin sinks into the one below when stacked (0 if they sit fully on top).
@@ -101,20 +102,20 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
                 <td><MiniBin color={t.color} w={t.w} h={t.h} /></td>
                 <td><input className="w-code" value={t.code} onChange={(e) => set(t.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }, 'code')} aria-label="Code" /></td>
                 <td><input value={t.name} onChange={(e) => set(t.id, { name: e.target.value }, 'name')} aria-label="Name" /></td>
-                <td><InchField value={t.w} onCommit={(w) => set(t.id, { w }, `${t.code} width`)} width={64} /></td>
-                <td><InchField value={t.d} onCommit={(d) => set(t.id, { d }, `${t.code} depth`)} width={64} /></td>
-                <td><InchField value={t.h} onCommit={(h) => set(t.id, { h }, `${t.code} height`)} width={64} /></td>
+                <td><InchField value={t.w} onCommit={(w) => set(t.id, { w }, `${t.code} width`)} width={78} /></td>
+                <td><InchField value={t.d} onCommit={(d) => set(t.id, { d }, `${t.code} depth`)} width={78} /></td>
+                <td><InchField value={t.h} onCommit={(h) => set(t.id, { h }, `${t.code} height`)} width={78} /></td>
                 <td><InchField value={t.overlap} allowZero onCommit={(overlap) => overlap >= t.h ? api.toast('Overlap must be less than the bin height.', 'error') : set(t.id, { overlap }, `${t.code} stack overlap`)} width={56} /></td>
                 <td><InchField value={t.owned} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => set(t.id, { owned: null }, 'owned')} onCommit={(owned) => set(t.id, { owned }, 'owned')} width={52} /></td>
                 <td><input type="color" value={t.color} onChange={(e) => set(t.id, { color: e.target.value }, 'colour')} aria-label="Colour" /></td>
                 <td className="num">{counts.get(t.id)?.total ?? 0}</td>
-                <td><button className="icon danger" onClick={() => remove(t)} title={`Delete ${t.code}`} aria-label={`Delete ${t.code}`}>🗑</button></td>
+                <td><button className="btn-icon btn-danger-icon" onClick={() => remove(t)} title={`Delete ${t.code}`} aria-label={`Delete ${t.code}`}><Trash2 size={16} /></button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <button onClick={add}>+ Add bin type</button>
+      <button className="btn" onClick={add}><Plus size={15} /> Add bin type</button>
     </Modal>
   );
 }
@@ -140,28 +141,28 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
   const things = (u: Layout['units'][number]) => u.shelves.reduce((n, s) => n + s.columns.length, 0);
 
   return (
-    <Modal title="Rack setup" onClose={onClose} wide footer={<button className="primary" onClick={onClose}>Done</button>}>
+    <Modal title="Rack setup" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p className="hint">Shelves are listed top → bottom. <b>Clear height</b> = from the shelf surface to the underside of the shelf above (for an open top, as high as you're willing to stack).</p>
       <fieldset className="bulk">
         <legend>Set every shelf at once</legend>
         <InchField label="Width" value={bulk.w} onCommit={(w) => setBulk({ ...bulk, w })} width={60} />
         <InchField label="Depth" value={bulk.d} onCommit={(d) => setBulk({ ...bulk, d })} width={60} />
         <InchField label="Tier clear height" value={bulk.h} onCommit={(h) => setBulk({ ...bulk, h })} width={60} />
-        <button onClick={() => bulkApply('tiers')}>Apply to all tiers</button>
+        <button className="btn" onClick={() => bulkApply('tiers')}>Apply to all tiers</button>
         <InchField label="Open-top height" value={bulk.topH} onCommit={(topH) => setBulk({ ...bulk, topH })} width={60} />
-        <button onClick={() => bulkApply('tops')}>Apply to all open tops</button>
+        <button className="btn" onClick={() => bulkApply('tops')}>Apply to all open tops</button>
       </fieldset>
       <div className="units-grid">
         {layout.units.map((u) => (
           <section className="unit-card" key={u.id}>
             <header>
               <input className="unit-name" value={u.name} onChange={(e) => api.commit(updateUnit(layout, u.id, { name: e.target.value }), `${u.id}:name`)} aria-label="Unit name" />
-              <button className="icon danger" title="Remove unit" aria-label={`Remove ${u.name}`}
+              <button className="btn-icon btn-danger-icon" title="Remove unit" aria-label={`Remove ${u.name}`}
                 onClick={() => {
                   const n = things(u);
                   if (!n) return api.commit(removeUnit(layout, u.id));
                   confirm({ title: `Remove ${u.name}?`, body: <p>The {n} thing{n === 1 ? '' : 's'} on it will move to the holding area.</p>, confirm: 'Remove unit', danger: true, onConfirm: () => api.commit(removeUnit(layout, u.id)) });
-                }}>🗑</button>
+                }}><Trash2 size={16} /></button>
             </header>
             <table className="edit-table compact">
               <thead><tr><th>Name</th><th>Code</th><th>W</th><th>D</th><th>Clear H</th><th title="Open top">Open</th><th></th></tr></thead>
@@ -175,23 +176,23 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
                     <td><InchField value={s.h} suffix="" onCommit={(h) => api.commitChecked(updateShelf(layout, s.id, { h }), 'shelf height')} width={46} /></td>
                     <td><input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} aria-label="Open top" /></td>
                     <td className="nowrap">
-                      <button className="icon" disabled={i === 0} onClick={() => api.commit(moveShelf(layout, s.id, -1))} aria-label="Move up">↑</button>
-                      <button className="icon" disabled={i === u.shelves.length - 1} onClick={() => api.commit(moveShelf(layout, s.id, 1))} aria-label="Move down">↓</button>
-                      <button className="icon danger" aria-label="Remove shelf"
+                      <button className="btn-icon" disabled={i === 0} onClick={() => api.commit(moveShelf(layout, s.id, -1))} aria-label="Move up"><ArrowUp size={15} /></button>
+                      <button className="btn-icon" disabled={i === u.shelves.length - 1} onClick={() => api.commit(moveShelf(layout, s.id, 1))} aria-label="Move down"><ArrowDown size={15} /></button>
+                      <button className="btn-icon btn-danger-icon" aria-label="Remove shelf"
                         onClick={() => {
                           if (!s.columns.length) return api.commit(removeShelf(layout, s.id));
                           confirm({ title: `Remove ${s.name}?`, body: <p>The {s.columns.length} thing{s.columns.length === 1 ? '' : 's'} on it will move to the holding area.</p>, confirm: 'Remove shelf', danger: true, onConfirm: () => api.commit(removeShelf(layout, s.id)) });
-                        }}>×</button>
+                        }}><X size={15} /></button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <button onClick={() => api.commit(addShelf(layout, u.id))}>+ Shelf at bottom</button>
+            <button className="btn" onClick={() => api.commit(addShelf(layout, u.id))}><Plus size={15} /> Shelf at bottom</button>
           </section>
         ))}
       </div>
-      <button onClick={() => api.commit(addUnit(layout))}>+ Add unit (copies the last unit's shelves)</button>
+      <button className="btn" onClick={() => api.commit(addUnit(layout))}><Plus size={15} /> Add unit <span className="muted">(copies the last unit’s shelves)</span></button>
     </Modal>
   );
 }
@@ -204,7 +205,7 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
   const s = api.layout.settings;
   const set = (patch: Partial<Settings>, what: string) => api.commitChecked(touch({ ...structuredClone(api.layout), settings: { ...s, ...patch } }), what);
   return (
-    <Modal title="Placement rules" onClose={onClose} footer={<button className="primary" onClick={onClose}>Done</button>}>
+    <Modal title="Placement rules" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <div className="settings-grid">
         <InchField label="Gap between neighbours" value={s.gap} allowZero onCommit={(gap) => set({ gap }, 'gap')} />
         <p className="hint">Side-to-side space kept between stacks and items so you can grab them. 0 = they can touch.</p>
@@ -251,8 +252,8 @@ export function ItemModal({ api, shelfId, shelfName, onClose }: { api: Api; shel
       onClose={onClose}
       footer={
         <>
-          <button onClick={() => create(null)}>Add to holding area</button>
-          {shelfId && <button className="primary" onClick={() => create(shelfId)}>Add to {shelfName}</button>}
+          <button className="btn" onClick={() => create(null)}>Add to holding area</button>
+          {shelfId && <button className="btn btn-primary" onClick={() => create(shelfId)}>Add to {shelfName}</button>}
         </>
       }
     >
@@ -266,7 +267,7 @@ export function ItemModal({ api, shelfId, shelfName, onClose }: { api: Api; shel
       <div className="presets">
         <span className="muted small">Rough starting points (measure yours):</span>
         {PRESETS.map((p) => (
-          <button key={p.label} className="chip" onClick={() => set({ ...p, label: item.label || p.label })}>{p.label} {p.w}×{p.d}×{p.h}</button>
+          <button key={p.label} className="btn btn-sm btn-ghost preset" onClick={() => set({ ...p, label: item.label || p.label })}>{p.label} {p.w}×{p.d}×{p.h}</button>
         ))}
       </div>
       <TextField label="Contents / description" value={item.contents} onChange={(contents) => set({ contents })} multiline rows={2} />
@@ -347,12 +348,12 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
             </select>
           </label>
           <div className="btn-row">
-            <button className="primary" disabled={busy} onClick={png}>{busy ? 'Rendering…' : 'Download PNG image'}</button>
-            <button onClick={async () => {
+            <button className="btn btn-primary" disabled={busy} onClick={png}>{busy ? 'Rendering…' : 'Download PNG image'}</button>
+            <button className="btn" onClick={async () => {
               const { buildSVG } = await import('../render/exporters');
               download(`${base}-${scopeName}.svg`, buildSVG(layout, scope, 10).svg, 'image/svg+xml');
             }}>Download SVG (scalable)</button>
-            <button onClick={() => onPrint(scope)}>Print / save as PDF</button>
+            <button className="btn" onClick={() => onPrint(scope)}>Print / save as PDF</button>
           </div>
           <p className="hint">Print gives one page per unit: the drawing plus a list of every bin and its contents. Tape a copy to each unit. In the print dialog, choose "Save as PDF" to get a file.</p>
         </div>
@@ -362,11 +363,11 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
         <div className="export-pane">
           <textarea className="mono export-text" readOnly value={text} aria-label="Text export" />
           <div className="btn-row">
-            <button className="primary" onClick={async () => {
+            <button className="btn btn-primary" onClick={async () => {
               try { await navigator.clipboard.writeText(text); api.toast('Copied to clipboard.'); } catch { api.toast('Copy failed. Select the text and copy it manually.', 'error'); }
             }}>Copy text</button>
-            <button onClick={() => download(`${base}.txt`, text)}>Download .txt</button>
-            <button onClick={() => download(`${base}.csv`, exportCSV(layout), 'text/csv;charset=utf-8')}>Download CSV (Excel / Sheets)</button>
+            <button className="btn" onClick={() => download(`${base}.txt`, text)}>Download .txt</button>
+            <button className="btn" onClick={() => download(`${base}.csv`, exportCSV(layout), 'text/csv;charset=utf-8')}>Download CSV (Excel / Sheets)</button>
           </div>
           <p className="hint">Location codes read <code>U2-T1-C3-L2</code>: Unit 2, shelf T1, 3rd column from the left, 2nd bin from the bottom.</p>
         </div>
@@ -376,7 +377,7 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
         <div className="export-pane">
           <h4>Backup</h4>
           <p className="hint">Your layouts are saved in <b>this browser only</b>. Download a backup to move them to another computer or browser, or before clearing browser data.</p>
-          <button className="primary" onClick={() => download(`${base}.shelfvis.json`, exportJSON(layout), 'application/json')}>Download backup (.json)</button>
+          <button className="btn btn-primary" onClick={() => download(`${base}.shelfvis.json`, exportJSON(layout), 'application/json')}>Download backup (.json)</button>
           <h4>Import</h4>
           <input ref={fileRef} type="file" accept=".json,application/json" onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
           {importErr && <p className="err-box">{importErr}</p>}
@@ -384,8 +385,8 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
             <div className="import-ok">
               <p>Ready to import <b>{pending.name}</b>: {pending.units.length} units, {pending.binTypes.length} bin types, last changed {new Date(pending.updatedAt).toLocaleString()}.</p>
               <div className="btn-row">
-                <button className="primary" onClick={() => { onImport(pending, 'new'); onClose(); }}>Import as a new layout</button>
-                <button className="danger" onClick={() => { onImport(pending, 'replace'); onClose(); }}>Replace "{layout.name}"</button>
+                <button className="btn btn-primary" onClick={() => { onImport(pending, 'new'); onClose(); }}>Import as a new layout</button>
+                <button className="btn btn-danger" onClick={() => { onImport(pending, 'replace'); onClose(); }}>Replace "{layout.name}"</button>
               </div>
             </div>
           )}
@@ -411,7 +412,7 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
 }) {
   const active = layouts.find((l) => l.id === activeId)!;
   return (
-    <Modal title="Layouts" onClose={onClose} footer={<button className="primary" onClick={onClose}>Done</button>}>
+    <Modal title="Layouts" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser.</p>
       <TextField label="Name of current layout" value={active.name} onChange={onRename} />
       <ul className="layout-list">
@@ -423,15 +424,15 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
                 <b>{l.name}</b>
               </button>
               <span className="muted small"> · {l.units.length} units · {bins} bins · {new Date(l.updatedAt).toLocaleString()}</span>
-              <button className="icon danger" aria-label={`Delete ${l.name}`} title="Delete"
-                onClick={() => confirm({ title: `Delete "${l.name}"?`, body: <p>This can't be undone. Download a backup first if you might want it back.</p>, confirm: 'Delete layout', danger: true, onConfirm: () => onDelete(l.id) })}>🗑</button>
+              <button className="btn-icon btn-danger-icon" aria-label={`Delete ${l.name}`} title="Delete"
+                onClick={() => confirm({ title: `Delete "${l.name}"?`, body: <p>This can't be undone. Download a backup first if you might want it back.</p>, confirm: 'Delete layout', danger: true, onConfirm: () => onDelete(l.id) })}><Trash2 size={16} /></button>
             </li>
           );
         })}
       </ul>
       <div className="btn-row">
-        <button onClick={() => onAdd({ ...structuredClone(active), id: uid('l-'), name: `${active.name} (copy)`, updatedAt: new Date().toISOString() })}>Duplicate current</button>
-        <button onClick={() => onAdd(defaultLayout(`Layout ${layouts.length + 1}`))}>New blank layout</button>
+        <button className="btn" onClick={() => onAdd({ ...structuredClone(active), id: uid('l-'), name: `${active.name} (copy)`, updatedAt: new Date().toISOString() })}>Duplicate current</button>
+        <button className="btn" onClick={() => onAdd(defaultLayout(`Layout ${layouts.length + 1}`))}>New blank layout</button>
       </div>
     </Modal>
   );
@@ -443,22 +444,26 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const keys: Array<[string, string]> = [
-    ['Drag', 'Move a bin (or drag a bin type from the left to add one)'],
+    ['Drag', 'Move a bin. Drop on the room map to send it to another shelf'],
     ['Shift + drag', 'Move a whole stack'],
     ['Double-click', 'Edit a bin’s label'],
-    ['Delete / Backspace', 'Delete what’s selected'],
+    ['↑ / ↓', 'Previous / next shelf'],
+    ['[ / ]', 'Same shelf on the previous / next unit'],
+    ['V', 'Toggle the top-down view'],
+    ['+ / − / 0', 'Zoom in / out / fit'],
+    ['← / →', `Nudge the selection by the snap step (Shift = 1")`],
+    ['Delete', 'Delete what’s selected'],
     ['Ctrl/⌘ + D', 'Duplicate'],
-    ['← / →', `Nudge the selected stack/item by the snap step (Shift = 1")`],
-    ['[ / ]', 'Previous / next unit'],
-    ['Ctrl/⌘ + Z, Ctrl/⌘ + Shift + Z', 'Undo / redo'],
-    ['/', 'Search'],
+    ['Ctrl/⌘ + Z / Shift + Z', 'Undo / redo'],
+    ['/ or Ctrl/⌘ + K', 'Search'],
     ['Esc', 'Cancel a drag / clear selection'],
   ];
   return (
-    <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="primary" onClick={onClose}>Got it</button>}>
+    <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
-        <li><b>Measure first.</b> Open <i>Bin sizes</i> and <i>Rack</i>, and enter real outside dimensions. The checks are only as good as those numbers.</li>
-        <li><b>Add bins.</b> Drag a bin type onto a shelf. While you drag, a green outline means it fits and red means it doesn't, with the reason shown.</li>
+        <li><b>Measure first.</b> Open <i>Setup → Bin sizes</i> and <i>Rack & shelves</i> and enter real outside dimensions. The checks are only as good as those numbers.</li>
+        <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
+        <li><b>Add bins</b> from the tray at the bottom: click a size to drop it on this shelf, or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
       </ol>
