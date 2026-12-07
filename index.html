@@ -5,6 +5,23 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Plan shelving units and stacking bins visually." />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Pick the theme before the first paint, so a dark-theme visitor never sees a light flash.
+      // Mirrors src/state/useTheme.ts: the saved choice, else the system setting.
+      (function () {
+        var dark = false;
+        try {
+          var saved = localStorage.getItem('shelfvis.theme');
+          dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        } catch (e) {
+          try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e2) {}
+        }
+        var root = document.documentElement;
+        root.dataset.theme = dark ? 'dark' : 'light';
+        root.style.colorScheme = dark ? 'dark' : 'light';
+      })();
+    </script>
     <title>ShelfVis — shelf &amp; bin planner</title>
   </head>
   <body>

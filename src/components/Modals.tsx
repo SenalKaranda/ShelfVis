@@ -194,9 +194,9 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
                   <tr key={s.id}>
                     <td><input value={s.name} onChange={(e) => api.commit(updateShelf(layout, s.id, { name: e.target.value }), `${s.id}:name`)} aria-label="Shelf name" /></td>
                     <td><input className="w-code" value={s.code} onChange={(e) => api.commit(updateShelf(layout, s.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }), `${s.id}:code`)} aria-label="Shelf code" /></td>
-                    <td><InchField value={s.w} suffix="" onCommit={(w) => api.commitChecked(updateShelf(layout, s.id, { w }), 'shelf width')} width={46} /></td>
-                    <td><InchField value={s.d} suffix="" onCommit={(d) => api.commitChecked(updateShelf(layout, s.id, { d }), 'shelf depth')} width={46} /></td>
-                    <td><InchField value={s.h} suffix="" onCommit={(h) => api.commitChecked(updateShelf(layout, s.id, { h }), 'shelf height')} width={46} /></td>
+                    <td><InchField value={s.w} suffix="" onCommit={(w) => api.commitChecked(updateShelf(layout, s.id, { w }), 'shelf width')} width={62} /></td>
+                    <td><InchField value={s.d} suffix="" onCommit={(d) => api.commitChecked(updateShelf(layout, s.id, { d }), 'shelf depth')} width={62} /></td>
+                    <td><InchField value={s.h} suffix="" onCommit={(h) => api.commitChecked(updateShelf(layout, s.id, { h }), 'shelf height')} width={62} /></td>
                     <td><input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} aria-label="Open top" /></td>
                     <td className="nowrap">
                       <button className="btn-icon" disabled={i === 0} onClick={() => api.commit(moveShelf(layout, s.id, -1))} aria-label="Move up"><ArrowUp size={15} /></button>

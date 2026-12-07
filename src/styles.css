@@ -100,6 +100,49 @@
   color-scheme: dark;
 }
 
+/* Same values as the block above. index.html sets data-theme before first paint;
+   this only covers the case where that script could not run. Keep the two in sync. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --bg: #0b0d12;
+    --surface: #14161d;
+    --surface-2: #191c24;
+    --surface-3: #20242e;
+    --line: #262a35;
+    --line-strong: #343a47;
+    --ink: #e8eaf0;
+    --ink-2: #bcc2cd;
+    --ink-3: #a0a7b5;
+    --ink-4: #848c9b;
+
+    --accent: #5f5aee;
+    --accent-hover: #6661f0;
+    --accent-soft: rgb(109 104 245 / 0.16);
+    --accent-ink: #ffffff;
+    --accent-text: #a5a2ff;
+
+    --danger: #f05252;
+    --danger-solid: #dc2626;
+    --danger-soft: rgb(240 82 82 / 0.12);
+    --danger-line: rgb(240 82 82 / 0.35);
+    --danger-text: #ff8a8a;
+    --ok: #34d399;
+    --ok-text: #34d399;
+    --ok-soft: rgb(52 211 153 / 0.1);
+    --ok-line: rgb(52 211 153 / 0.3);
+    --warn: #fbbf24;
+    --warn-soft: rgb(251 191 36 / 0.1);
+    --warn-line: rgb(251 191 36 / 0.3);
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 6px 16px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 20px 56px rgb(0 0 0 / 0.6);
+    --ring: 0 0 0 3px rgb(109 104 245 / 0.4);
+    --focus: #a5a2ff;
+    color-scheme: dark;
+  }
+}
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); }
@@ -209,9 +252,11 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .field-label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .field-err { font-size: 11.5px; color: var(--danger-text); }
 .field.has-err input { border-color: var(--danger); }
-.inch-wrap { position: relative; display: flex; align-items: center; }
-.inch-wrap input { width: 100%; padding-right: 26px; font-variant-numeric: tabular-nums; }
-.inch-wrap .unit { position: absolute; right: 9px; font-size: 12px; color: var(--ink-4); pointer-events: none; }
+/* The wrap is exactly as wide as the input, so the unit always sits inside the border. */
+.inch-wrap { position: relative; display: flex; align-items: center; max-width: 100%; }
+.inch-wrap input { width: 100%; padding-left: 8px; padding-right: 24px; font-variant-numeric: tabular-nums; }
+.inch-wrap.no-unit input { padding-right: 8px; }
+.inch-wrap .unit { position: absolute; right: 8px; font-size: 12px; color: var(--ink-4); pointer-events: none; }
 .dims { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 
 /* segmented control */
@@ -522,6 +567,11 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
   font-variant-numeric: tabular-nums;
 }
 .chip-stat.bad { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger-text); }
+/* One slot, two chips stacked in it: the size chip, or the problem count while this
+   shelf has problems. The slot is as wide as the wider one, so the header never reflows. */
+.chip-slot { display: inline-grid; }
+.chip-slot > * { grid-area: 1 / 1; justify-content: center; white-space: nowrap; }
+.chip-slot > .is-off { visibility: hidden; }
 
 .stage-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 8px 12px; }
 .stage-host { margin: auto; flex: none; touch-action: none; user-select: none; }
@@ -549,9 +599,10 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
   justify-items: center;
   align-content: end;
   gap: 1px;
-  width: 68px;
+  /* grows for a long size line (XL: 16.5×14.75×7) instead of letting it spill out */
+  min-width: 68px;
   height: 80px;
-  padding: 7px 3px 6px;
+  padding: 7px 5px 6px;
   border-radius: var(--r);
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -580,11 +631,13 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
   font-variant-numeric: tabular-nums;
 }
 .bin-card-count.over { background: var(--warn-soft); color: var(--warn); }
-.bin-card-item { cursor: pointer; border-style: dashed; background: transparent; }
+/* the only way to add a custom item: stays in view when the row has to scroll */
+.bin-card-item { cursor: pointer; border-style: dashed; background: var(--surface); position: sticky; right: 0; z-index: 1; }
 .item-plus { display: grid; place-items: center; width: 30px; height: 26px; margin-bottom: 3px; border-radius: 7px; background: var(--surface-3); color: var(--ink-2); }
 
 .dock-hold {
-  flex: 1 1 180px;
+  /* takes what the bin cards leave over, never squeezes them */
+  flex: 1 1 0;
   min-width: 150px;
   padding: 0 0 0 12px;
   border-left: 1px solid var(--line);
@@ -644,14 +697,15 @@ textarea.soft { background: var(--surface-2); }
 .move-to { display: flex; align-items: center; gap: 8px; color: var(--ink-3); }
 .move-to select { flex: 1; min-width: 0; }
 
-.sub { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.sub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.sub > .btn { justify-self: start; }
 .inspector-pane .panel > .sub:first-of-type { margin-top: 2px; }
 .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em; }
 .sub-head .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .sub-head.err { color: var(--danger-text); }
 .sub-head.err span { display: inline-flex; align-items: center; gap: 5px; }
 
-.levels { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.levels { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .level {
   display: flex;
   align-items: center;
@@ -668,7 +722,7 @@ textarea.soft { background: var(--surface-2); }
 .level:hover { border-color: var(--ink-4); }
 .level.on { border-color: var(--accent); background: var(--accent-soft); }
 .level-no { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--ink-3); width: 22px; }
-.level-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .meter { display: grid; gap: 6px; }
 .meter-bar { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
@@ -782,7 +836,8 @@ textarea.soft { background: var(--surface-2); }
 .edit-table tbody tr:hover td { background: var(--surface-2); }
 .edit-table td.num { text-align: center; padding-top: 9px; font-variant-numeric: tabular-nums; }
 .edit-table input:not([type='checkbox']):not([type='color']):not(.w-code) { width: 100%; }
-.edit-table .inch-wrap input { padding-right: 22px; }
+.edit-table .inch-wrap input { padding-left: 7px; padding-right: 22px; }
+.edit-table .inch-wrap.no-unit input { padding-right: 7px; }
 .edit-table .inch-wrap .unit { right: 7px; }
 .edit-table input.w-code { width: 64px; font-weight: 700; font-family: var(--mono); }
 .edit-table .field-err { display: block; max-width: 120px; }
@@ -834,7 +889,7 @@ textarea.soft { background: var(--surface-2); }
 @media (max-width: 1280px) {
   :root { --rail: 220px; --insp: 300px; }
   .save-state { display: none; }
-  .bin-card { width: 62px; }
+  .bin-card { min-width: 62px; padding-inline: 4px; }
   .dock-hold { min-width: 120px; }
   .dock { gap: 10px; padding-inline: 12px; }
 }

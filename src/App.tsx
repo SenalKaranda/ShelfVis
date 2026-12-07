@@ -15,7 +15,7 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { addBin, applyDrop, duplicate, nudge, removeSelection, touch, type OpResult } from './model/ops';
 import {
-  allShelves, autoPlace, countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, freeWidth, payloadInfo, problemKey, resolveDrop, shelfLabel,
+  allShelves, autoPlace, countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, freeWidth, inch, payloadInfo, problemKey, resolveDrop, shelfLabel,
   structuralProblems, validateLayout, type DragPayload, type DropResult,
 } from './model/rules';
 import { readSkipped } from './model/storage';
@@ -580,9 +580,17 @@ export default function App() {
                   </div>
                 </div>
                 <div className="stage-meta">
-                  <span className="chip-stat">{fmt(current.shelf.w)} × {fmt(current.shelf.d)} × {fmt(current.shelf.h)} in</span>
-                  <span className="chip-stat">{fmt(free)}″ free</span>
-                  {shelfErrors > 0 && <span className="chip-stat bad"><CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}</span>}
+                  {/* The problem count takes the place of the size chip, so the header never reflows. */}
+                  <span className="chip-slot">
+                    <span className={'chip-stat' + (shelfErrors > 0 ? ' is-off' : '')} aria-hidden={shelfErrors > 0} title="Width × depth × clear height">
+                      {fmt(current.shelf.w)} × {fmt(current.shelf.d)} × {fmt(current.shelf.h)} in
+                    </span>
+                    <span className={'chip-stat bad' + (shelfErrors > 0 ? '' : ' is-off')} aria-hidden={shelfErrors === 0}
+                      title={`This shelf is ${fmt(current.shelf.w)} × ${fmt(current.shelf.d)} × ${fmt(current.shelf.h)} in. See the list in the right panel.`}>
+                      <CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}
+                    </span>
+                  </span>
+                  <span className="chip-stat" title={`Width you can still use on this shelf, after keeping the ${inch(layout.settings.gap)} gap between neighbours`}>{fmt(free)}″ free</span>
                 </div>
                 <div className="zoom" role="group" aria-label="Zoom">
                   <button className="btn-icon btn-sm" onClick={() => zoomBy(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out" title="Zoom out (−)"><ZoomOut size={15} /></button>

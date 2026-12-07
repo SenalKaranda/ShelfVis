@@ -127,15 +127,15 @@ export function InchField(p: {
     }
   }
 
+  const unit = p.suffix ?? 'in';
   return (
     <label className={'field inch' + (err ? ' has-err' : '')} htmlFor={id} title={p.title}>
       {p.label && <span className="field-label">{p.label}</span>}
-      <span className="inch-wrap">
+      <span className={'inch-wrap' + (unit ? '' : ' no-unit')} style={p.width ? { width: p.width } : undefined}>
         <input
           id={id}
           value={text}
           placeholder={p.placeholder}
-          style={p.width ? { width: p.width } : undefined}
           inputMode="decimal"
           onChange={(e) => setText(e.target.value)}
           onBlur={commit}
@@ -155,7 +155,7 @@ export function InchField(p: {
           }}
           aria-invalid={!!err}
         />
-        {p.suffix !== '' && <span className="unit">{p.suffix ?? 'in'}</span>}
+        {unit && <span className="unit">{unit}</span>}
       </span>
       {err && <span className="field-err">{err}</span>}
     </label>

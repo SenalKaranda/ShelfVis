@@ -43,12 +43,25 @@ const RULER = 2.4;
 const PLAN_LABEL = 2.2;
 const GAP = 2.6;
 
-function stageGeo(shelf: Shelf, showPlan: boolean) {
-  const x0 = M + POST;
-  const W = x0 + shelf.w + POST + M;
+function stageGeo(layout: Layout, shelf: Shelf, showPlan: boolean) {
+  // Things that no longer fit (too tall, or past either end) still have to be
+  // visible, so the drawing grows to hold them instead of cropping them.
+  let over = 0;
+  let left = 0;
+  let right = 0;
+  for (const c of shelf.columns) {
+    const d = columnDims(layout, c);
+    over = Math.max(over, d.h - shelf.h);
+    left = Math.max(left, -c.x);
+    right = Math.max(right, c.x + d.w - shelf.w);
+  }
+  const SIDE = M + POST;
+  const extra = (n: number, room: number) => (n > 0 ? Math.max(0, n + 0.6 - room) : 0);
+  const x0 = SIDE + extra(left, SIDE);
+  const W = x0 + shelf.w + SIDE + extra(right, SIDE);
   const planTop = M + PLAN_LABEL;
   const planBottom = planTop + shelf.d;
-  const topY = showPlan ? planBottom + GAP + (shelf.open ? 0 : BOARD) : M + (shelf.open ? 1.5 : BOARD);
+  const topY = (showPlan ? planBottom + GAP + (shelf.open ? 0 : BOARD) : M + (shelf.open ? 1.5 : BOARD)) + (over > 0 ? over + 0.6 : 0);
   const floorY = topY + shelf.h;
   const H = floorY + BOARD + RULER + M * 0.6;
   return { x0, W, H, planTop, planBottom, topY, floorY };
@@ -59,7 +72,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   const scrollRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 900, h: 600 });
-  const g = useMemo(() => stageGeo(shelf, p.showPlan), [shelf, p.showPlan]);
+  const g = useMemo(() => stageGeo(layout, shelf, p.showPlan), [layout, shelf, p.showPlan]);
   const gRef = useRef(g);
   gRef.current = g;
   const shelfRef = useRef(shelf);
@@ -173,7 +186,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds: p.fadedIds, minIn: 6 / scale,
   };
   const usable = usableHeight(layout, shelf);
-  const frameL = M;
+  const frameL = g.x0 - POST;
   const frameR = g.x0 + shelf.w;
   const prev = p.preview?.result.shelfId === shelf.id && p.preview.result.mode !== 'holding' ? p.preview : null;
 
