@@ -1,0 +1,111 @@
+import { useEffect } from 'react';
+import { duplicate, nudge, removeSelection, type OpResult } from '../model/ops';
+import { findBin } from '../model/rules';
+import type { Layout, Selection } from '../model/types';
+import { useLatest } from '../state/useLatest';
+import { focusOnStage, isTyping } from './focus';
+import type { Navigation } from './useNavigation';
+import type { ShowToast } from './useToasts';
+
+interface Shortcuts {
+  /** While a dialog is open or something is being dragged, no shortcut applies. */
+  suspended: boolean;
+  layout: Layout;
+  selection: Selection | null;
+  nav: Pick<Navigation, 'clear' | 'step' | 'stepUnit'>;
+  /** Apply the result of an operation, or explain why it was refused. */
+  run: (r: OpResult, okMsg?: string) => void;
+  commit: (layout: Layout, key?: string) => void;
+  toast: ShowToast;
+  undo: () => void;
+  redo: () => void;
+  focusSearch: () => void;
+  toggleView: () => void;
+  zoomBy: (dir: -1 | 1) => void;
+  zoomToFit: () => void;
+}
+
+/**
+ * The app's keyboard shortcuts, on one window listener.
+ *
+ * The listener is attached once and reads what it needs at the moment a key is
+ * pressed, so it always acts on the current layout, selection and shelf.
+ */
+export function useShortcuts(shortcuts: Shortcuts) {
+  const latest = useLatest(shortcuts);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => onKey(e, latest.current);
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [latest]);
+}
+
+/**
+ * Three tiers, most global first:
+ *  1. Ctrl/⌘ + K, Z, Y work anywhere (undo and redo give way to a field's own while typing).
+ *  2. Ctrl/⌘ + D works whenever nobody is typing.
+ *  3. Plain keys belong to the shelf drawing: only while focus is on the page or the stage.
+ */
+function onKey(e: KeyboardEvent, s: Shortcuts) {
+  if (s.suspended) return;
+  const { layout, selection } = s;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+
+  if (mod && key === 'k') {
+    e.preventDefault();
+    s.focusSearch();
+    return;
+  }
+  if (mod && key === 'z' && !isTyping(e.target)) {
+    e.preventDefault();
+    if (e.shiftKey) s.redo();
+    else s.undo();
+    return;
+  }
+  if (mod && key === 'y' && !isTyping(e.target)) {
+    e.preventDefault();
+    s.redo();
+    return;
+  }
+
+  if (isTyping(e.target)) {
+    if (e.key === 'Escape') (e.target as HTMLElement).blur();
+    return;
+  }
+  if (mod || e.altKey) {
+    if (mod && key === 'd' && selection) {
+      e.preventDefault();
+      s.run(duplicate(layout, selection), 'Duplicated.');
+    }
+    return;
+  }
+
+  if (!focusOnStage(e.target)) return;
+  if (e.key === '/') {
+    e.preventDefault();
+    s.focusSearch();
+  } else if (e.key === 'Escape') s.nav.clear();
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'shelf') {
+    e.preventDefault();
+    s.run(removeSelection(layout, selection));
+  } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selection && selection.kind !== 'shelf') {
+    e.preventDefault();
+    const colId = selection.kind === 'column' ? selection.columnId : findBin(layout, selection.binId)?.ref.column.id;
+    if (!colId) return;
+    // Shift moves a whole inch; otherwise one snap step.
+    const amount = (e.shiftKey ? 1 : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);
+    const r = nudge(layout, colId, amount);
+    // Keyed, so a run of nudges is one undo step.
+    if (r.ok) s.commit(r.layout, `nudge:${colId}`);
+    else if (r.reason) s.toast(r.reason, 'error');
+  } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    s.nav.step(e.key === 'ArrowUp' ? -1 : 1);
+  } else if (e.key === '[' || e.key === ']') {
+    s.nav.stepUnit(e.key === '[' ? -1 : 1);
+  } else if (key === 'v') s.toggleView();
+  else if (e.key === '+' || e.key === '=') s.zoomBy(1);
+  else if (e.key === '-' || e.key === '_') s.zoomBy(-1);
+  else if (e.key === '0') s.zoomToFit();
+}

@@ -163,6 +163,9 @@ test.describe('bin sizes', () => {
   });
 });
 
+/** Left edges (inches) of everything on Unit 2 › T3. */
+const lefts = (l: typeof DEMO) => l.units[1].shelves[1].columns.map((c) => c.x);
+
 test.describe('working on a shelf', () => {
   test.beforeEach(({ page }) => openWith(page));
 
@@ -202,6 +205,49 @@ test.describe('working on a shelf', () => {
       const labels = l.units[1].shelves[1].columns.flatMap((c) => (c.kind === 'stack' ? c.bins.map((b) => b.label) : []));
       expect(labels).toContain('Spare screws');
     });
+  });
+
+  test('the keyboard works on the selection: arrows nudge, Ctrl+D copies, Delete removes, undo and redo step through it', async ({ page }) => {
+    await gotoShelf(page, SHELF.U2_T3);
+    await stageBins(page).filter({ hasText: 'Paper' }).click();
+
+    await page.keyboard.press('ArrowRight'); // one snap step (¼ in)
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 17]));
+    await page.keyboard.press('Shift+ArrowRight'); // a whole inch
+    await page.keyboard.press('ArrowLeft');
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 17.75]));
+
+    // a run of nudges is one undo step
+    await page.keyboard.press('Control+z');
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 16.75]));
+    await page.keyboard.press('Control+Shift+z');
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 17.75]));
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+y');
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 17.75]));
+
+    await page.keyboard.press('Control+d');
+    await expect(toasts(page)).toHaveText('Duplicated.');
+    await expect(stageBins(page)).toHaveCount(4);
+    await page.keyboard.press('Delete'); // the copy is what is selected now
+    await expect(stageBins(page)).toHaveCount(3);
+    await stageBins(page).filter({ hasText: 'Paper' }).click();
+    await page.keyboard.press('Backspace');
+    await expect(stageBins(page)).toHaveCount(2);
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0]));
+  });
+
+  test('+ and − zoom the shelf, 0 fits it again', async ({ page }) => {
+    const zoom = page.getByRole('group', { name: 'Zoom' }).locator('.zoom-val');
+    await expect(zoom).toHaveText('Fit');
+    await page.keyboard.press('+');
+    await expect(zoom).toHaveText('150%');
+    await page.keyboard.press('=');
+    await expect(zoom).toHaveText('200%');
+    await page.keyboard.press('-');
+    await expect(zoom).toHaveText('150%');
+    await page.keyboard.press('0');
+    await expect(zoom).toHaveText('Fit');
   });
 
   test('a drop that cannot work says why, and changes nothing', async ({ page }) => {

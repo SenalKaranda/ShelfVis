@@ -2,10 +2,11 @@ import {
   ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Monitor, Moon, Redo2, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2, Warehouse, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { blurActive, focusOnStage, isTyping } from './app/focus';
+import { blurActive } from './app/focus';
 import { useDragController } from './app/useDragController';
 import { useNavigation } from './app/useNavigation';
 import { usePrint } from './app/usePrint';
+import { useShortcuts } from './app/useShortcuts';
 import { useToasts } from './app/useToasts';
 import { helpSeen, markHelpSeen, readView, saveView, type ViewMode } from './app/viewStore';
 import { Dock } from './components/Dock';
@@ -21,9 +22,9 @@ import { Toasts } from './components/Toasts';
 import { Menu, Segmented } from './components/ui';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
-import { addBin, duplicate, nudge, removeSelection, touch, type OpResult } from './model/ops';
+import { addBin, touch, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, inch, problemKey, shelfLabel, structuralProblems, validateLayout,
+  countBins, errorColumnIds, findShelf, fmt, freeWidth, inch, problemKey, shelfLabel, structuralProblems, validateLayout,
 } from './model/rules';
 import { readSkipped } from './model/storage';
 import type { Layout } from './model/types';
@@ -120,70 +121,21 @@ export default function App() {
     nav.focusLabel();
   }
 
-  // ------------------------------------------------------------- keyboard
-  // The one window listener below calls whatever this holds, so it always sees the current state.
-  const keyRef = useLatest((e: KeyboardEvent) => {
-    if (modal || confirmSpec || dragUI) return;
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      searchRef.current?.focus();
-      return;
-    }
-    if (mod && e.key.toLowerCase() === 'z' && !isTyping(e.target)) {
-      e.preventDefault();
-      if (e.shiftKey) st.redo();
-      else st.undo();
-      return;
-    }
-    if (mod && e.key.toLowerCase() === 'y' && !isTyping(e.target)) {
-      e.preventDefault();
-      st.redo();
-      return;
-    }
-    if (isTyping(e.target)) {
-      if (e.key === 'Escape') (e.target as HTMLElement).blur();
-      return;
-    }
-    if (mod || e.altKey) {
-      if (mod && e.key.toLowerCase() === 'd' && selection) {
-        e.preventDefault();
-        run(duplicate(layout, selection), 'Duplicated.');
-      }
-      return;
-    }
-    if (!focusOnStage(e.target)) return;
-    if (e.key === '/') {
-      e.preventDefault();
-      searchRef.current?.focus();
-    } else if (e.key === 'Escape') nav.clear();
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'shelf') {
-      e.preventDefault();
-      run(removeSelection(layout, selection));
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selection && selection.kind !== 'shelf') {
-      e.preventDefault();
-      const colId = selection.kind === 'column' ? selection.columnId : findBin(layout, selection.binId)?.ref.column.id;
-      if (!colId) return;
-      const amount = (e.shiftKey ? 1 : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);
-      const r = nudge(layout, colId, amount);
-      if (r.ok) commit(r.layout, `nudge:${colId}`);
-      else if (r.reason) toast(r.reason, 'error');
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      nav.step(e.key === 'ArrowUp' ? -1 : 1);
-    } else if (e.key === '[' || e.key === ']') {
-      nav.stepUnit(e.key === '[' ? -1 : 1);
-    } else if (e.key.toLowerCase() === 'v') {
-      setMode((m) => (m === 'plan' ? 'front' : 'plan'));
-    } else if (e.key === '+' || e.key === '=') zoomBy(1);
-    else if (e.key === '-' || e.key === '_') zoomBy(-1);
-    else if (e.key === '0') setZoom(1);
+  useShortcuts({
+    suspended: !!(modal || confirmSpec || dragUI),
+    layout,
+    selection,
+    nav,
+    run,
+    commit,
+    toast,
+    undo: st.undo,
+    redo: st.redo,
+    focusSearch: () => searchRef.current?.focus(),
+    toggleView: () => setMode((m) => (m === 'plan' ? 'front' : 'plan')),
+    zoomBy,
+    zoomToFit: () => setZoom(1),
   });
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => keyRef.current(e);
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [keyRef]);
 
   function downloadSkipped() {
     const kept = readSkipped();
