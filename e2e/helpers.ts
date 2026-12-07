@@ -1,4 +1,5 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import type { Layout } from '../src/model/types';
 import demoLayout from './fixtures/demo.shelfvis.json' with { type: 'json' };
 
 /** Keys the app keeps in localStorage. */
@@ -6,8 +7,7 @@ export const STORE_KEY = 'shelfvis.v1';
 const HELP_KEY = 'shelfvis.help-seen';
 
 /** The demo room: 4 units × 4 shelves, bins and items on Unit 1 and Unit 2 › T3, one stack in holding. */
-export const DEMO = demoLayout;
-export type DemoLayout = typeof demoLayout;
+export const DEMO = demoLayout as unknown as Layout;
 
 /** Position of a shelf on the room map (units left → right, shelves top → bottom). */
 export const SHELF = {
@@ -43,7 +43,7 @@ export async function openFresh(page: Page) {
 }
 
 /** Open the app with one saved layout (the demo room unless given) and the first-run help already dismissed. */
-export async function openWith(page: Page, layout: DemoLayout = DEMO) {
+export async function openWith(page: Page, layout: Layout = DEMO) {
   await page.goto('/');
   await page.evaluate(
     ([storeKey, helpKey, l]) => {
@@ -103,7 +103,7 @@ export async function openSetup(page: Page, item: 'Bin sizes' | 'Rack & shelves'
 }
 
 /** The active layout as storage holds it right now. */
-export function savedLayout(page: Page): Promise<DemoLayout> {
+export function savedLayout(page: Page): Promise<Layout> {
   return page.evaluate((key) => {
     const s = JSON.parse(localStorage.getItem(key) ?? 'null');
     return s.layouts.find((l: { id: string }) => l.id === s.activeId);
@@ -111,11 +111,11 @@ export function savedLayout(page: Page): Promise<DemoLayout> {
 }
 
 /** Wait until the app has written a layout matching `check` to storage (saving is debounced). */
-export async function expectSaved(page: Page, check: (l: DemoLayout) => void) {
+export async function expectSaved(page: Page, check: (l: Layout) => void) {
   await expect(async () => check(await savedLayout(page))).toPass();
 }
 
-export const columnCount = (l: DemoLayout) => l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.length, 0), 0);
+export const columnCount = (l: Layout) => l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.length, 0), 0);
 
 /** Screen pixels per inch of the shelf drawing. */
 export function pxPerInch(page: Page): Promise<number> {

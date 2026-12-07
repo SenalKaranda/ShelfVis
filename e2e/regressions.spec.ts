@@ -1,11 +1,11 @@
 /**
- * One test per bug that has already been fixed once. Each would fail on the
- * version of the app that had the bug.
+ * One test per bug that has already been fixed once, so it cannot quietly come back.
  */
 import type { Page } from '@playwright/test';
+import type { Layout } from '../src/model/types';
 import {
   centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
-  savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, toasts, trayCard,
+  savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, trayCard,
 } from './helpers';
 
 const banner = (page: Page) => page.locator('.banner');
@@ -117,7 +117,7 @@ test.describe('dragging', () => {
   test('moving a lone bin a little moves it (it does not "stack" on itself)', async ({ page }) => {
     await openWith(page);
     await gotoShelf(page, SHELF.U2_T3);
-    const paperX = (l: typeof DEMO) => l.units[1].shelves[1].columns[1].x;
+    const paperX = (l: Layout) => l.units[1].shelves[1].columns[1].x;
     expect(paperX(DEMO)).toBe(16.75);
 
     // 3 inches to the right: less than half the bin's 11" width

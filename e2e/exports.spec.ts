@@ -1,5 +1,6 @@
 import type { Download, Page } from '@playwright/test';
-import { DEMO, dialogs, expect, openWith, test, type DemoLayout } from './helpers';
+import { DEMO, dialogs, expect, openWith, test } from './helpers';
+import type { Layout } from '../src/model/types';
 
 /** Click a button that starts a download and return the file's bytes. */
 async function grab(page: Page, button: string): Promise<{ name: string; bytes: Uint8Array; text: string }> {
@@ -21,7 +22,7 @@ async function read(download: Download): Promise<Uint8Array> {
 }
 
 /** The demo room with Unit 1 › Tier 3 lowered to 10", which leaves seven stacks too tall for it. */
-function demoWithProblems(): DemoLayout {
+function demoWithProblems(): Layout {
   const l = structuredClone(DEMO);
   l.units[0].shelves[1].h = 10;
   return l;

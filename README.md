@@ -39,17 +39,32 @@ Requires Node 20.19+.
 npm install
 ```
 
-```bash
-npm run dev
-```
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the app with hot reload. |
+| `npm run typecheck` | Type-check the app and the tests. |
+| `npm test` | Unit tests (Vitest) for the model and the store. |
+| `npm run e2e` | Browser tests (Playwright): builds the app, serves it and drives it in Chromium. |
+| `npm run build` | Type-check, then build to `dist`. |
+
+### Browser tests
+
+One-time setup, to download the Chromium that Playwright drives:
 
 ```bash
-npm test
+npx playwright install chromium
 ```
 
+Then:
+
 ```bash
-npm run build
+npm run e2e
 ```
+
+- The specs are in `e2e/`. They cover the everyday paths, the exports, and one test for each bug fixed so far.
+- Each run makes its own build in `dist-e2e` and serves it on port 4317, so it does not disturb `npm run dev` or `npm run preview`.
+- Run one file or one test with `npm run e2e -- regressions` or `npm run e2e -- -g "two tabs"`.
+- To use a Chromium that is already on the machine instead of downloading one, set `PW_CHROMIUM_PATH` to its executable.
 
 ## Deploy to Vercel
 
