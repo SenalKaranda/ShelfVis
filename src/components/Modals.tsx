@@ -370,7 +370,11 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
           </button>
         ))}
       </div>
-      {errors > 0 && tab !== 'backup' && <p className="warn-box">Heads up: this layout has {errors} problem{errors === 1 ? '' : 's'} (shown in red). They will appear in the export.</p>}
+      {errors > 0 && tab !== 'backup' && (
+        <p className="warn-box">
+          Heads up: this layout has {errors} problem{errors === 1 ? '' : 's'}. {tab === 'visual' ? 'The things that do not fit are outlined in red in the picture and on the printed sheets.' : 'They are listed at the end of the text export.'}
+        </p>
+      )}
 
       {tab === 'visual' && (
         <div className="export-pane">

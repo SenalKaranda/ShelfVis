@@ -126,6 +126,8 @@ export interface DrawingProps {
   scale?: number;
   title?: string;
   theme?: DrawTheme;
+  /** Columns with a problem; outlined in red, as on screen. */
+  errorIds?: Set<string>;
 }
 
 export function RackDrawing(p: DrawingProps) {
@@ -134,7 +136,7 @@ export function RackDrawing(p: DrawingProps) {
   const titleH = p.title ? 4 : 0;
   const W = geo.width;
   const H = geo.height + titleH;
-  const st: ColumnStyle = { theme: th };
+  const st: ColumnStyle = { theme: th, errorIds: p.errorIds };
 
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 ${-titleH} ${W} ${H}`}

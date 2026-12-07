@@ -1,16 +1,19 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { layoutName } from '../model/defaults';
+import { errorColumnIds, validateLayout } from '../model/rules';
 import type { Layout } from '../model/types';
 import { computeGeometry } from './geometry';
 import { RackDrawing } from './RackDrawing';
 
 import type { VisualScope } from './download';
 
-/** Standalone SVG markup of the chosen units at `scale` px per inch. */
+/** Standalone SVG markup of the chosen units at `scale` px per inch. Problems are outlined in red, as on screen. */
 export function buildSVG(layout: Layout, scope: VisualScope, scale: number): { svg: string; width: number; height: number } {
   const geo = computeGeometry(layout, scope.unitIds, scope.holding);
-  const title = `${layout.name} — ${new Date().toLocaleDateString()}`;
-  const markup = renderToStaticMarkup(createElement(RackDrawing, { layout, geo, scale, title }));
+  const title = `${layoutName(layout)} — ${new Date().toLocaleDateString()}`;
+  const errorIds = errorColumnIds(validateLayout(layout));
+  const markup = renderToStaticMarkup(createElement(RackDrawing, { layout, geo, scale, title, errorIds }));
   const titleH = 4;
   return {
     svg: '<?xml version="1.0" encoding="UTF-8"?>\n' + markup,

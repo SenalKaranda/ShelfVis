@@ -1,7 +1,8 @@
 import { computeGeometry } from '../render/geometry';
 import { RackDrawing } from '../render/RackDrawing';
 import type { VisualScope } from '../render/download';
-import { countBins, fmt, getType, locationCode, sortedColumns, typeOf, validateLayout } from '../model/rules';
+import { layoutName } from '../model/defaults';
+import { countBins, errorColumnIds, fmt, getType, locationCode, sortedColumns, typeOf, validateLayout } from '../model/rules';
 import type { Column, Layout } from '../model/types';
 
 function Rows({ layout, cols }: { layout: Layout; cols: Column[] }) {
@@ -36,6 +37,7 @@ function Rows({ layout, cols }: { layout: Layout; cols: Column[] }) {
 export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScope }) {
   const units = scope.unitIds === 'all' ? layout.units : layout.units.filter((u) => (scope.unitIds as string[]).includes(u.id));
   const problems = validateLayout(layout);
+  const errorIds = errorColumnIds(problems);
   const counts = countBins(layout);
   return (
     <div className="print-root">
@@ -43,9 +45,9 @@ export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScop
         const geo = computeGeometry(layout, [u.id], false);
         return (
           <section className="print-page" key={u.id}>
-            <h1>{u.name} <span className="muted">· {layout.name} · {new Date().toLocaleDateString()}</span></h1>
+            <h1>{u.name} <span className="muted">· {layoutName(layout)} · {new Date().toLocaleDateString()}</span></h1>
             <div className="print-drawing">
-              <RackDrawing layout={layout} geo={geo} />
+              <RackDrawing layout={layout} geo={geo} errorIds={errorIds} />
             </div>
             <table className="print-table">
               <thead><tr><th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>
@@ -61,7 +63,7 @@ export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScop
       })}
       {scope.holding && (
         <section className="print-page">
-          <h1>Summary <span className="muted">· {layout.name}</span></h1>
+          <h1>Summary <span className="muted">· {layoutName(layout)}</span></h1>
           {layout.holding.length > 0 && (
             <>
               <h2>Holding area (not on a shelf)</h2>
