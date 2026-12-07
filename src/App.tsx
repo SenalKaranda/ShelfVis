@@ -13,13 +13,14 @@ import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Menu, Segmented } from './components/ui';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
-import { addBin, applyDrop, duplicate, nudge, removeSelection, type OpResult } from './model/ops';
+import { addBin, applyDrop, duplicate, nudge, removeSelection, touch, type OpResult } from './model/ops';
 import {
   allShelves, autoPlace, countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, freeWidth, payloadInfo, problemKey, resolveDrop, shelfLabel,
   structuralProblems, validateLayout, type DragPayload, type DropResult,
 } from './model/rules';
+import { readSkipped } from './model/storage';
 import type { Layout, Selection } from './model/types';
-import type { VisualScope } from './render/download';
+import { download, type VisualScope } from './render/download';
 import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
 
@@ -40,8 +41,17 @@ interface DragUI {
 }
 
 const VIEW_KEY = 'shelfvis.view';
+const HELP_KEY = 'shelfvis.help-seen';
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
+function helpSeen(): boolean {
+  try {
+    return localStorage.getItem(HELP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function readView(): { shelfId?: string; mode?: ViewMode } {
   try {
@@ -69,7 +79,7 @@ export default function App() {
   const [mode, setMode] = useState<ViewMode>(() => (readView().mode === 'front' ? 'front' : 'plan'));
   const [zoom, setZoom] = useState(1);
   const zoomBy = (dir: -1 | 1) => setZoom((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
-  const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) ? 'help' : null);
+  const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) && !helpSeen() ? 'help' : null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [query, setQuery] = useState('');
@@ -359,6 +369,20 @@ export default function App() {
     };
   }, [printScope]);
 
+  function downloadSkipped() {
+    const kept = readSkipped();
+    download('shelfvis-skipped-layouts.json', JSON.stringify(kept.length ? kept : st.skipped, null, 2), 'application/json');
+  }
+
+  function closeHelp() {
+    setModal(null);
+    try {
+      localStorage.setItem(HELP_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  }
+
   const errorCount = problems.filter((p) => p.level === 'error').length;
   const shelfErrors = current ? problems.filter((p) => p.level === 'error' && p.shelfId === current.shelf.id).length : 0;
   const free = current ? freeWidth(layout, current.shelf) : 0;
@@ -422,8 +446,11 @@ export default function App() {
           </div>
 
           <div className="topbar-right">
-            <span className={'save-state' + (st.saveError ? ' bad' : '')} title={st.saveError ?? 'Everything is saved in this browser'}>
-              {st.saveError ? 'Not saved' : 'Saved'}
+            <span
+              className={'save-state' + (st.saving ? '' : ' bad')}
+              title={st.saving ? 'Everything is saved in this browser' : st.stale ? 'Saving is paused: this layout was changed in another tab' : (st.saveError ?? st.bootWarning ?? 'Changes are not being saved')}
+            >
+              {st.saving ? 'Saved' : 'Not saved'}
             </span>
             <div className="btn-group">
               <button className="btn-icon" onClick={st.undo} disabled={!st.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={17} /></button>
@@ -452,7 +479,23 @@ export default function App() {
           </div>
         </header>
 
-        {(st.bootWarning || st.saveError) && <div className="banner">{st.saveError ?? st.bootWarning}</div>}
+        {(st.stale || st.saveError || st.bootWarning) && (
+          <div className="banners" role="status">
+            {st.stale && (
+              <div className="banner">
+                <span>This layout was changed in another tab. Reload to see the latest.</span>
+                <button className="btn btn-sm" onClick={() => window.location.reload()}>Reload</button>
+              </div>
+            )}
+            {st.saveError && <div className="banner"><span>{st.saveError}</span></div>}
+            {st.bootWarning && (
+              <div className="banner">
+                <span>{st.bootWarning}</span>
+                {st.skipped.length > 0 && <button className="btn btn-sm" onClick={downloadSkipped}>Download skipped data</button>}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ------------------------------------------------------ room rail */}
         <aside className="rail">
@@ -610,12 +653,12 @@ export default function App() {
             toast(`Now editing "${layoutName(l)}".`);
           }}
           onDelete={st.deleteLayout}
-          onRename={st.rename}
+          onRename={(name) => commit(touch({ ...layout, name }), 'layout:name')}
           onClose={() => setModal(null)}
           confirm={setConfirmSpec}
         />
       )}
-      {modal === 'help' && <HelpModal onClose={() => setModal(null)} />}
+      {modal === 'help' && <HelpModal onClose={closeHelp} />}
       {confirmSpec && <ConfirmModal spec={confirmSpec} onClose={() => setConfirmSpec(null)} />}
 
       {printScope && <PrintView layout={layout} scope={printScope} />}

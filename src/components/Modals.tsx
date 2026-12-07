@@ -4,6 +4,7 @@ import { defaultLayout, layoutName, uid } from '../model/defaults';
 import { exportCSV, exportJSON, exportText, ImportError, parseLayout } from '../model/io';
 import { addItem, addShelf, addUnit, moveShelf, newItem, removeShelf, removeUnit, touch, updateShelf, updateUnit } from '../model/ops';
 import { countBins, type Problem } from '../model/rules';
+import { clearSkipped, readSkipped } from '../model/storage';
 import type { BinType, CustomItem, Layout, Settings } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
 import type { Api } from './Inspector';
@@ -54,8 +55,9 @@ export function ProblemList({ problems }: { problems: Problem[] }) {
 export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: () => void; confirm: (c: ConfirmSpec) => void }) {
   const { layout } = api;
   const counts = countBins(layout);
-  const set = (id: string, patch: Partial<BinType>, what: string) =>
-    api.commitChecked(touch({ ...structuredClone(layout), binTypes: layout.binTypes.map((t) => (t.id === id ? { ...t, ...patch } : t)) }), what);
+  // `field` marks free-typed text (code, name): its keystrokes merge into one undo step.
+  const set = (id: string, patch: Partial<BinType>, what: string, field?: string) =>
+    api.commitChecked(touch({ ...structuredClone(layout), binTypes: layout.binTypes.map((t) => (t.id === id ? { ...t, ...patch } : t)) }), what, field && `${id}:${field}`);
 
   function remove(t: BinType) {
     const n = counts.get(t.id)?.total ?? 0;
@@ -100,13 +102,14 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
             {layout.binTypes.map((t) => (
               <tr key={t.id}>
                 <td><MiniBin color={t.color} w={t.w} h={t.h} /></td>
-                <td><input className="w-code" value={t.code} onChange={(e) => set(t.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }, 'code')} aria-label="Code" /></td>
-                <td><input value={t.name} onChange={(e) => set(t.id, { name: e.target.value }, 'name')} aria-label="Name" /></td>
-                <td><InchField value={t.w} onCommit={(w) => set(t.id, { w }, `${t.code} width`)} width={78} /></td>
-                <td><InchField value={t.d} onCommit={(d) => set(t.id, { d }, `${t.code} depth`)} width={78} /></td>
-                <td><InchField value={t.h} onCommit={(h) => set(t.id, { h }, `${t.code} height`)} width={78} /></td>
-                <td><InchField value={t.overlap} allowZero onCommit={(overlap) => overlap >= t.h ? api.toast('Overlap must be less than the bin height.', 'error') : set(t.id, { overlap }, `${t.code} stack overlap`)} width={56} /></td>
-                <td><InchField value={t.owned} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => set(t.id, { owned: null }, 'owned')} onCommit={(owned) => set(t.id, { owned }, 'owned')} width={52} /></td>
+                <td><input className="w-code" value={t.code} onChange={(e) => set(t.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }, 'code', 'code')} aria-label="Code" /></td>
+                <td><input value={t.name} onChange={(e) => set(t.id, { name: e.target.value }, 'name', 'name')} aria-label="Name" /></td>
+                <td><InchField value={t.w} onCommit={(w) => set(t.id, { w }, `${t.code} width`)} width={84} /></td>
+                <td><InchField value={t.d} onCommit={(d) => set(t.id, { d }, `${t.code} depth`)} width={84} /></td>
+                {/* height and overlap are checked against each other on commit (overlap < height) */}
+                <td><InchField value={t.h} onCommit={(h) => set(t.id, { h }, `${t.code} height`)} width={84} /></td>
+                <td><InchField value={t.overlap} allowZero onCommit={(overlap) => set(t.id, { overlap }, `${t.code} stack overlap`)} width={84} /></td>
+                <td><InchField value={t.owned} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => set(t.id, { owned: null }, 'owned')} onCommit={(owned) => set(t.id, { owned }, 'owned')} width={58} /></td>
                 <td><input type="color" value={t.color} onChange={(e) => set(t.id, { color: e.target.value }, 'colour')} aria-label="Colour" /></td>
                 <td className="num">{counts.get(t.id)?.total ?? 0}</td>
                 <td><button className="btn-icon btn-danger-icon" onClick={() => remove(t)} title={`Delete ${t.code}`} aria-label={`Delete ${t.code}`}><Trash2 size={16} /></button></td>
@@ -300,6 +303,7 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
   const fileRef = useRef<HTMLInputElement>(null);
   const text = useMemo(() => (tab === 'text' ? exportText(layout) : ''), [tab, layout]);
   const base = `${slug(layout.name)}-${stamp()}`;
+  const [skipped, setSkipped] = useState(readSkipped);
   const scope: VisualScope = scopeKey === 'all' ? { unitIds: 'all', holding: true } : { unitIds: [scopeKey], holding: false };
   const scopeName = scopeKey === 'all' ? 'all' : slug(layout.units.find((u) => u.id === scopeKey)?.name ?? 'unit');
   const errors = problems.filter((p) => p.level === 'error').length;
@@ -389,6 +393,19 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
                 <button className="btn btn-danger" onClick={() => { onImport(pending, 'replace'); onClose(); }}>Replace "{layoutName(layout)}"</button>
               </div>
             </div>
+          )}
+          {skipped.length > 0 && (
+            <>
+              <h4>Skipped data</h4>
+              <p className="hint">
+                {skipped.length === 1 ? 'A saved layout' : `${skipped.length} saved layouts`} could not be read and {skipped.length === 1 ? 'was' : 'were'} set aside instead of being deleted:{' '}
+                {skipped.map((s) => `"${s.name}" (${s.reason.replace(/\.$/, '')})`).join(', ')}.
+              </p>
+              <div className="btn-row">
+                <button className="btn" onClick={() => download('shelfvis-skipped-layouts.json', JSON.stringify(skipped, null, 2), 'application/json')}>Download skipped data</button>
+                <button className="btn btn-danger" onClick={() => { clearSkipped(); setSkipped([]); }}>Delete it from this browser</button>
+              </div>
+            </>
           )}
         </div>
       )}

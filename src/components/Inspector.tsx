@@ -14,7 +14,8 @@ import { BinGlyph, ChipsInput, InchField, Swatches } from './ui';
 export interface Api {
   layout: Layout;
   commit: (l: Layout, key?: string) => void;
-  commitChecked: (l: Layout, what: string) => void;
+  /** Commit after checking the change still fits; `key` merges typing in one field into one undo step. */
+  commitChecked: (l: Layout, what: string, key?: string) => void;
   run: (r: OpResult, okMsg?: string) => void;
   select: (s: Selection) => void;
   toast: (msg: string, kind?: 'info' | 'error') => void;
