@@ -8,7 +8,7 @@ import {
   autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, inch, sortedColumns, stackHeight, typeOf, usableHeight,
   type DragPayload, type DropResult,
 } from './rules';
-import type { Bin, Column, CustomItem, ItemColumn, Layout, Selection, Shelf, StackColumn, Unit } from './types';
+import type { Bin, BinType, Column, CustomItem, ItemColumn, Layout, Selection, Shelf, StackColumn, Unit } from './types';
 
 const clone = <T,>(x: T): T => structuredClone(x);
 
@@ -285,6 +285,52 @@ export function clearShelf(layout: Layout, shelfId: string): Layout {
   shelf.columns = [];
   return touch(draft);
 }
+
+// ---------------------------------------------------------------------------
+// Bin types
+// ---------------------------------------------------------------------------
+
+/**
+ * Add a bin type with placeholder sizes for the owner to fill in.
+ * Its code is "NEW", or "NEW2", "NEW3"… if that is taken.
+ */
+export function addBinType(layout: Layout): Layout {
+  const draft = clone(layout);
+  let code = 'NEW';
+  for (let i = 2; draft.binTypes.some((t) => t.code === code); i++) code = `NEW${i}`;
+  draft.binTypes.push({ id: uid('bt-'), code, name: 'New bin type', w: 10, d: 10, h: 5, overlap: 0, owned: null, color: '#64748b' });
+  return touch(draft);
+}
+
+/**
+ * Change a bin type. Sizes are not checked here: a new size can make existing
+ * stacks stop fitting, which the caller decides how to handle (see validateLayout).
+ */
+export function updateBinType(layout: Layout, typeId: string, patch: Partial<Omit<BinType, 'id'>>): Layout {
+  const draft = clone(layout);
+  const t = draft.binTypes.find((x) => x.id === typeId);
+  if (!t) return layout;
+  Object.assign(t, patch);
+  return touch(draft);
+}
+
+/**
+ * Delete a bin type together with every bin of that type, on shelves and in
+ * the holding area. Other stacks and all custom items stay where they are.
+ */
+export function removeBinType(layout: Layout, typeId: string): Layout {
+  if (!layout.binTypes.some((t) => t.id === typeId)) return layout;
+  const draft = clone(layout);
+  const keep = (c: Column) => !(c.kind === 'stack' && c.typeId === typeId);
+  draft.binTypes = draft.binTypes.filter((t) => t.id !== typeId);
+  for (const u of draft.units) for (const s of u.shelves) s.columns = s.columns.filter(keep);
+  draft.holding = draft.holding.filter(keep);
+  return touch(draft);
+}
+
+// ---------------------------------------------------------------------------
+// Rack: shelves and units
+// ---------------------------------------------------------------------------
 
 export function updateShelf(layout: Layout, shelfId: string, patch: Partial<Omit<Shelf, 'id' | 'columns'>>): Layout {
   const draft = clone(layout);

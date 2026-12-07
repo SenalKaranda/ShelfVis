@@ -2,7 +2,9 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { defaultLayout, layoutName, uid } from '../model/defaults';
 import { exportCSV, exportJSON, exportText, ImportError, parseLayout } from '../model/io';
-import { addItem, addShelf, addUnit, moveShelf, newItem, removeShelf, removeUnit, touch, updateShelf, updateUnit } from '../model/ops';
+import {
+  addBinType, addItem, addShelf, addUnit, moveShelf, newItem, removeBinType, removeShelf, removeUnit, touch, updateBinType, updateShelf, updateUnit,
+} from '../model/ops';
 import { countBins, type Problem } from '../model/rules';
 import { clearSkipped, readSkipped } from '../model/storage';
 import type { BinType, CustomItem, Layout, Settings } from '../model/types';
@@ -75,18 +77,12 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
   const { layout } = api;
   const counts = countBins(layout);
   // `field` marks free-typed text (code, name): its keystrokes merge into one undo step.
-  const set = (id: string, patch: Partial<BinType>, what: string, field?: string) =>
-    api.commitChecked(touch({ ...structuredClone(layout), binTypes: layout.binTypes.map((t) => (t.id === id ? { ...t, ...patch } : t)) }), what, field && `${id}:${field}`);
+  const set = (id: string, patch: Partial<Omit<BinType, 'id'>>, what: string, field?: string) =>
+    api.commitChecked(updateBinType(layout, id, patch), what, field && `${id}:${field}`);
 
   function remove(t: BinType) {
     const n = counts.get(t.id)?.total ?? 0;
-    const doIt = () => {
-      const draft = structuredClone(layout);
-      draft.binTypes = draft.binTypes.filter((x) => x.id !== t.id);
-      for (const u of draft.units) for (const s of u.shelves) s.columns = s.columns.filter((c) => !(c.kind === 'stack' && c.typeId === t.id));
-      draft.holding = draft.holding.filter((c) => !(c.kind === 'stack' && c.typeId === t.id));
-      api.commit(touch(draft));
-    };
+    const doIt = () => api.commit(removeBinType(layout, t.id));
     if (!n) return doIt();
     confirm({
       title: `Delete ${t.code} bins?`,
@@ -95,14 +91,6 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
       danger: true,
       onConfirm: doIt,
     });
-  }
-
-  function add() {
-    const draft = structuredClone(layout);
-    let code = 'NEW';
-    for (let i = 2; draft.binTypes.some((t) => t.code === code); i++) code = `NEW${i}`;
-    draft.binTypes.push({ id: uid('bt-'), code, name: 'New bin type', w: 10, d: 10, h: 5, overlap: 0, owned: null, color: '#64748b' });
-    api.commit(touch(draft));
   }
 
   return (
@@ -137,7 +125,7 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
           </tbody>
         </table>
       </div>
-      <button className="btn" onClick={add}><Plus size={15} /> Add bin type</button>
+      <button className="btn" onClick={() => api.commit(addBinType(layout))}><Plus size={15} /> Add bin type</button>
     </Modal>
   );
 }

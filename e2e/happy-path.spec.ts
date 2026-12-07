@@ -1,5 +1,5 @@
 import {
-  centre, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openFresh, openSetup, openWith, savedLayout, SHELF, stageBins, test,
+  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openFresh, openSetup, openWith, savedLayout, SHELF, stageBins, test,
   toasts, trayCard,
 } from './helpers';
 
@@ -121,6 +121,45 @@ test.describe('getting around', () => {
     await expect(dialogs(page).getByRole('textbox', { name: 'Code' }).first()).toHaveValue('XL');
     await page.keyboard.press('Escape');
     await expect(dialogs(page)).toHaveCount(0);
+  });
+});
+
+test.describe('bin sizes', () => {
+  test.beforeEach(({ page }) => openWith(page));
+
+  test('a new bin type appears in the tray', async ({ page }) => {
+    await openSetup(page, 'Bin sizes');
+    await dialogs(page).getByRole('button', { name: 'Add bin type' }).click();
+    await dialogs(page).getByRole('button', { name: 'Add bin type' }).click();
+    const codes = dialogs(page).getByRole('textbox', { name: 'Code' });
+    await expect(codes).toHaveCount(9);
+    await expect(codes.nth(7)).toHaveValue('NEW');
+    await expect(codes.nth(8)).toHaveValue('NEW2');
+    await dialogs(page).getByRole('button', { name: 'Done' }).click();
+    await expect(trayCard(page, 'NEW2')).toBeVisible();
+  });
+
+  test('deleting a type asks first, removes its bins everywhere, and can be undone', async ({ page }) => {
+    await gotoShelf(page, SHELF.U1_T3);
+    await expect(stageBins(page)).toHaveCount(17);
+    await openSetup(page, 'Bin sizes');
+    await dialogs(page).getByRole('button', { name: 'Delete XL' }).click();
+    await expect(dialogs(page).last()).toContainText('9 XL bins are in this layout');
+    await dialogs(page).last().getByRole('button', { name: 'Delete type and 9 bins' }).click();
+    await expect(dialogs(page)).toHaveCount(1);
+    await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveCount(6);
+    await page.keyboard.press('Escape');
+
+    await expect(trayCard(page, 'XL')).toHaveCount(0);
+    await expect(stageBins(page)).toHaveCount(15); // the two XL bins on this shelf are gone
+    await expectSaved(page, (l) => {
+      expect(l.binTypes.map((t) => t.code)).toEqual(['L', 'MW', 'MT', 'M', 'S', 'XS']);
+      expect(columnCount(l)).toBe(columnCount(DEMO) - 4);
+    });
+
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(trayCard(page, 'XL')).toBeVisible();
+    await expect(stageBins(page)).toHaveCount(17);
   });
 });
 
