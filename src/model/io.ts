@@ -244,7 +244,8 @@ export function exportText(layout: Layout): string {
   const date = new Date().toLocaleString();
   L.push(`SHELFVIS LAYOUT: ${layoutName(layout)}`);
   L.push(`Exported ${date}. All sizes in inches. Columns numbered left → right, levels (L) bottom → top.`);
-  L.push(`Rules: ${inch(layout.settings.gap)} gap between columns, ${inch(layout.settings.headroom)} headroom above stacks.`);
+  const { gap, headroom } = layout.settings;
+  L.push(`Rules: ${gap > 0 ? `${inch(gap)} gap between columns` : 'columns may touch'}, ${headroom > 0 ? `${inch(headroom)} headroom above stacks` : 'no headroom above stacks'}.`);
   L.push('');
 
   layout.units.forEach((unit) => {

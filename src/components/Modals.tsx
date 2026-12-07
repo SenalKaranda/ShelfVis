@@ -220,9 +220,9 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
     <Modal title="Placement rules" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <div className="settings-grid">
         <InchField label="Gap between neighbours" value={s.gap} allowZero onCommit={(gap) => set({ gap }, 'gap')} />
-        <p className="hint">Side-to-side space kept between stacks and items so you can grab them. 0 = they can touch.</p>
+        <p className="hint">Side-to-side space kept between stacks and items so you can grab them. 0 = neighbours can touch.</p>
         <InchField label="Headroom above stacks" value={s.headroom} allowZero onCommit={(headroom) => set({ headroom }, 'headroom')} />
-        <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. The dashed line on each shelf shows the limit. Must be less than your shortest shelf.</p>
+        <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. 0 = stacks can reach the shelf above. Above 0, a dashed line on each shelf shows the limit; it must be less than your shortest shelf.</p>
         <InchField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
         <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within 1".</p>
       </div>

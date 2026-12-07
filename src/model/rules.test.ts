@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLayout } from './defaults';
+import { DEFAULT_SETTINGS, defaultLayout } from './defaults';
 import { exportCSV, exportText, parseLayout, exportJSON, search } from './io';
 import { addBin, addItem, applyDrop, compactShelf, duplicate, newItem, nudge, removeSelection, updateItem } from './ops';
 import {
@@ -13,8 +13,11 @@ const drop = (layout: Layout, payload: DragPayload, target: DropTarget) => apply
 
 const T = { XL: 'bt-xl', L: 'bt-l', MW: 'bt-mw', MT: 'bt-mt', M: 'bt-m', S: 'bt-s', XS: 'bt-xs' };
 
-function setup() {
-  const layout = defaultLayout();
+/** The rules most of these tests are about: a ¼" gap between neighbours and ½" of headroom. (New layouts start with 0 and 0.) */
+const SPACED = { gap: 0.25, headroom: 0.5, snap: 0.25 };
+
+function setup(settings = SPACED) {
+  const layout = { ...defaultLayout(), settings: { ...settings } };
   const unit = layout.units[0];
   const top = unit.shelves[0]; // open top, 24" clear
   const tier = unit.shelves[1]; // 70 x 22 x 17
@@ -36,6 +39,22 @@ describe('defaults', () => {
       expect(u.shelves[1]).toMatchObject({ w: 70, d: 22, h: 17 });
     }
     expect(l.binTypes.map((t) => t.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+  });
+
+  it('a new layout has no gap and no headroom: neighbours touch and a stack may fill the clear height', () => {
+    let { layout, tier } = setup(DEFAULT_SETTINGS);
+    expect(defaultLayout().settings).toEqual({ gap: 0, headroom: 0, snap: 0.25 });
+    expect(usableHeight(layout, tier)).toBe(17);
+    for (const x of [0, 30]) layout = must(drop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x, y: 0 })).layout;
+    // dropped ½" short of the first one, it snaps flush against it: no gap is kept
+    const beside = resolveDrop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 8.5, y: 0 });
+    expect(beside).toMatchObject({ ok: true, mode: 'floor', x: 8 });
+    expect(freeIntervals(layout, layout.units[0].shelves[1])).toEqual([[8, 30], [38, 70]]);
+    expect(validateLayout(must(applyDrop(layout, { kind: 'new-bin', typeId: T.L }, beside)).layout)).toEqual([]);
+    // 17" clear takes an item exactly 17" tall, and says so plainly when one is taller
+    expect(addItem(layout, newItem({ label: 'Tower', w: 8, d: 18, h: 17 }), tier.id).ok).toBe(true);
+    expect(addItem(layout, newItem({ label: 'Tower', w: 8, d: 18, h: 17.5 }), tier.id).reason).toBe('Too tall: "Tower" is 17.5" tall, this shelf allows 17".');
+    expect(exportText(layout)).toContain('Rules: columns may touch, no headroom above stacks.');
   });
 });
 
@@ -288,7 +307,9 @@ describe('editing & validation', () => {
     layout = must(drop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 10, y: 0 })).layout;
     // [0, 9.75] + [18.25, 70] = 61.5, not 70 − 8 = 62
     expect(freeWidth(layout, layout.units[0].shelves[1])).toBe(61.5);
-    expect(exportText(layout)).toContain('free width: 61.5" (largest space 51.75")');
+    const text = exportText(layout);
+    expect(text).toContain('free width: 61.5" (largest space 51.75")');
+    expect(text).toContain('Rules: 0.25" gap between columns, 0.5" headroom above stacks.');
   });
 
   it('duplicates a bin onto its own stack when there is room', () => {

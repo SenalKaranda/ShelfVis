@@ -270,7 +270,7 @@ export function compactShelf(layout: Layout, shelfId: string): OpResult {
     return {
       ok: false,
       layout,
-      reason: `These don't fit side by side any more: they need ${inch(Math.round(end * 1000) / 1000)} with the ${inch(gap)} gap, but the shelf is ${inch(shelf.w)} wide. Move something off the shelf first.`,
+      reason: `These don't fit side by side any more: they need ${inch(Math.round(end * 1000) / 1000)}${gap > 0 ? ` with the ${inch(gap)} gap` : ''}, but the shelf is ${inch(shelf.w)} wide. Move something off the shelf first.`,
     };
   if (!moved) return { ok: true, layout };
   return { ok: true, layout: touch(draft) };

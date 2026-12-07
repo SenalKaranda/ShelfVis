@@ -1,5 +1,5 @@
 import {
-  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openFresh, openSetup, openWith, savedLayout, SHELF, stageBins, test,
+  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, savedLayout, SHELF, stageBins, test,
   toasts, trayCard,
 } from './helpers';
 
@@ -160,6 +160,27 @@ test.describe('bin sizes', () => {
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(trayCard(page, 'XL')).toBeVisible();
     await expect(stageBins(page)).toHaveCount(17);
+  });
+});
+
+test.describe('placement rules', () => {
+  test('a new layout starts with no gap and no headroom; a saved layout keeps its own', async ({ page }) => {
+    await openEmpty(page);
+    await openSetup(page, 'Placement rules');
+    await expect(dialogs(page).getByLabel('Gap between neighbours')).toHaveValue('0');
+    await expect(dialogs(page).getByLabel('Headroom above stacks')).toHaveValue('0');
+    await page.keyboard.press('Escape');
+    // nothing is reserved above a stack, so there is no "max stack" line on the shelf
+    await expect(page.locator('.stage-host svg')).not.toContainText('max stack');
+    // two different bins sit flush against each other
+    await trayCard(page, 'XL').click();
+    await trayCard(page, 'L').click();
+    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.x)).toEqual([0, 16.5]));
+
+    await openWith(page);
+    await openSetup(page, 'Placement rules');
+    await expect(dialogs(page).getByLabel('Gap between neighbours')).toHaveValue('0.25');
+    await expect(dialogs(page).getByLabel('Headroom above stacks')).toHaveValue('0.5');
   });
 });
 

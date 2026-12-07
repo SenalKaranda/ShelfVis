@@ -24,7 +24,7 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { addBin, touch, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findShelf, fmt, freeWidth, inch, problemKey, shelfLabel, structuralProblems, validateLayout,
+  countBins, errorColumnIds, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
 } from './model/rules';
 import { readSkipped } from './model/storage';
 import type { Layout } from './model/types';
@@ -302,7 +302,7 @@ export default function App() {
                       <CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}
                     </span>
                   </span>
-                  <span className="chip-stat" title={`Width you can still use on this shelf, after keeping the ${inch(layout.settings.gap)} gap between neighbours`}>{fmt(free)}″ free</span>
+                  <span className="chip-stat" title={`Width you can still use on this shelf${gapNote(layout)}`}>{fmt(free)}″ free</span>
                 </div>
                 <div className="zoom" role="group" aria-label="Zoom">
                   <button className="btn-icon btn-sm" onClick={() => zoomBy(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out" title="Zoom out (−)"><ZoomOut size={15} /></button>

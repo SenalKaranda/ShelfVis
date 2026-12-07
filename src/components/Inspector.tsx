@@ -5,7 +5,7 @@ import {
   type OpResult,
 } from '../model/ops';
 import {
-  columnDims, countBins, findBin, findColumn, findShelf, fmt, freeWidth, inch, largestFree, locationCode, shelfLabel, typeOf, usableHeight,
+  columnDims, countBins, findBin, findColumn, findShelf, fmt, freeWidth, gapNote, largestFree, locationCode, shelfLabel, typeOf, usableHeight,
   type DragPayload, type Problem,
 } from '../model/rules';
 import type { Layout, Selection, StackColumn } from '../model/types';
@@ -242,7 +242,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
               <input className="code-input" value={s.code} aria-label="Shelf code" title="Short code used in location labels"
                 onChange={(e) => api.commit(updateShelf(layout, s.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }), `${s.id}:code`)} />
             </div>
-            <div className="meter" title={`${fmt(free)}″ of ${fmt(s.w)}″ can still be used, after keeping the ${inch(layout.settings.gap)} gap between neighbours`}>
+            <div className="meter" title={`${fmt(free)}″ of ${fmt(s.w)}″ can still be used${gapNote(layout)}`}>
               <div className="meter-bar"><span style={{ width: `${pct}%` }} /></div>
               <div className="meter-text"><b>{fmt(free)}″</b> free <span className="muted">· largest space {fmt(largestFree(layout, s))}″</span></div>
             </div>

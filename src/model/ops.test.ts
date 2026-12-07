@@ -70,7 +70,7 @@ describe('updateBinType', () => {
   });
 
   it('does not judge the new size: stacks that stop fitting are for validateLayout to report', () => {
-    const l = updateBinType(stocked(), T.XL, { h: 9 }); // 2 × 9 = 18" on a shelf that allows 16.5"
+    const l = updateBinType(stocked(), T.XL, { h: 9 }); // 2 × 9 = 18" on a shelf that is 17" clear
     expect(validateLayout(l).filter((p) => p.level === 'error')).toHaveLength(1);
   });
 });

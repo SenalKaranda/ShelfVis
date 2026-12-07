@@ -61,6 +61,18 @@ export function usableHeight(layout: Layout, shelf: Shelf): number {
   return Math.max(0, shelf.h - layout.settings.headroom);
 }
 
+/** "this shelf allows 16.5" (17" clear − 0.5" headroom)"; without a headroom rule there is no sum to show. */
+function allowance(layout: Layout, shelf: Shelf): string {
+  const { headroom } = layout.settings;
+  return `this shelf allows ${inch(usableHeight(layout, shelf))}` + (headroom > 0 ? ` (${inch(shelf.h)} clear − ${inch(headroom)} headroom)` : '');
+}
+
+/** " after keeping the 0.25" gap between neighbours", or nothing when neighbours may touch. */
+export function gapNote(layout: Layout): string {
+  const { gap } = layout.settings;
+  return gap > 0 ? `, after keeping the ${inch(gap)} gap between neighbours` : '';
+}
+
 export function describeColumn(layout: Layout, col: Column): string {
   if (col.kind === 'item') return `"${col.item.label || 'custom item'}"`;
   const t = typeOf(layout, col);
@@ -187,7 +199,7 @@ function checkFit(layout: Layout, shelf: Shelf, c: Dims & { label: string }): Ch
   if (c.h > usable + EPS)
     return {
       ok: false,
-      reason: `Too tall: ${c.label} is ${inch(c.h)} tall, this shelf allows ${inch(usable)} (${inch(shelf.h)} clear − ${inch(layout.settings.headroom)} headroom).`,
+      reason: `Too tall: ${c.label} is ${inch(c.h)} tall, ${allowance(layout, shelf)}.`,
     };
   if (c.w > shelf.w + EPS)
     return { ok: false, reason: `Too wide: ${c.label} is ${inch(c.w)} wide, this shelf is ${inch(shelf.w)} wide.` };
@@ -331,7 +343,7 @@ export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTa
       return {
         ...base,
         ok: false,
-        reason: `Too tall: ${newCount} × ${t.code} = ${inch(newH)}, this shelf allows ${inch(usable)} (${inch(shelf.h)} clear − ${inch(layout.settings.headroom)} headroom).`,
+        reason: `Too tall: ${newCount} × ${t.code} = ${inch(newH)}, ${allowance(layout, shelf)}.`,
       };
     }
     return base;

@@ -27,7 +27,11 @@ export function layoutName(l: { name: string }): string {
   return l.name.trim() || 'Untitled layout';
 }
 
-export const DEFAULT_SETTINGS: Settings = { gap: 0.25, headroom: 0.5, snap: 0.25 };
+/**
+ * Rules a new layout starts with: neighbours may touch and stacks may fill the
+ * whole clear height. Layouts that already exist keep whatever they were saved with.
+ */
+export const DEFAULT_SETTINGS: Settings = { gap: 0, headroom: 0, snap: 0.25 };
 
 const t = (code: string, name: string, w: number, d: number, h: number, color: string): BinType => ({
   id: 'bt-' + code.toLowerCase(),
