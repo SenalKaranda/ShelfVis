@@ -3,8 +3,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { blurActive, focusOnStage, isTyping, swallowNextClick } from './app/focus';
+import { useNavigation } from './app/useNavigation';
 import { usePrint } from './app/usePrint';
 import { useToasts } from './app/useToasts';
+import { helpSeen, markHelpSeen, readView, saveView, type ViewMode } from './app/viewStore';
 import { Dock } from './components/Dock';
 import { Inspector, type Api } from './components/Inspector';
 import {
@@ -19,18 +21,17 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { addBin, applyDrop, duplicate, nudge, removeSelection, touch, type OpResult } from './model/ops';
 import {
-  allShelves, autoPlace, countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, freeWidth, inch, payloadInfo, problemKey, resolveDrop, shelfLabel,
+  autoPlace, countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, inch, payloadInfo, problemKey, resolveDrop, shelfLabel,
   structuralProblems, validateLayout, type DragPayload, type DropResult,
 } from './model/rules';
 import { readSkipped } from './model/storage';
-import type { Layout, Selection } from './model/types';
+import type { Layout } from './model/types';
 import { download } from './render/download';
 import { useLatest } from './state/useLatest';
 import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
 
 type ModalKind = 'bins' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
-type ViewMode = 'front' | 'plan';
 
 interface DragUI {
   label: string;
@@ -43,39 +44,12 @@ interface DragUI {
   d: number;
 }
 
-const VIEW_KEY = 'shelfvis.view';
-const HELP_KEY = 'shelfvis.help-seen';
-function helpSeen(): boolean {
-  try {
-    return localStorage.getItem(HELP_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function readView(): { shelfId?: string; mode?: ViewMode } {
-  try {
-    return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
-  } catch {
-    return {};
-  }
-}
-
-function firstShelfId(l: Layout): string | null {
-  for (const r of allShelves(l)) if (r.shelf.columns.length) return r.shelf.id;
-  const u = l.units[0];
-  return u?.shelves.find((s) => !s.open)?.id ?? u?.shelves[0]?.id ?? null;
-}
-
 export default function App() {
   const st = useStore();
   const theme = useTheme();
   const { layout } = st;
-  const [selection, setSelection] = useState<Selection>(null);
-  const [shelfId, setShelfId] = useState<string | null>(() => {
-    const v = readView().shelfId;
-    return v && findShelf(layout, v) ? v : firstShelfId(layout);
-  });
+  const nav = useNavigation(layout);
+  const { shelfId, selection } = nav;
   const [mode, setMode] = useState<ViewMode>(() => (readView().mode === 'front' ? 'front' : 'plan'));
   const [zoom, setZoom] = useState(1);
   const zoomBy = (dir: -1 | 1) => setZoom((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
@@ -86,7 +60,6 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [dragUI, setDragUI] = useState<DragUI | null>(null);
   const { printScope, print } = usePrint();
-  const [focusLabel, setFocusLabel] = useState(0);
   const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // Always the newest layout, including one committed earlier in the same event.
@@ -95,31 +68,10 @@ export default function App() {
     layoutRef.current = l;
     st.commit(l, key);
   };
-  const shelfIdRef = useLatest(shelfId);
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
-  // keep the current shelf valid (layout switch, shelf removed, undo…)
-  useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- resets the view when the layout changes under it; deriving it instead would change what undo does
-    if (!shelfId || !findShelf(layout, shelfId)) setShelfId(firstShelfId(layout));
-  }, [layout, shelfId]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(VIEW_KEY, JSON.stringify({ shelfId, mode }));
-    } catch {
-      /* ignore */
-    }
-  }, [shelfId, mode]);
-  // oxlint-disable-next-line react/set-state-in-effect -- a different layout was opened: its ids mean nothing to the old selection
-  useEffect(() => setSelection(null), [layout.id]);
-  useEffect(() => {
-    if (!selection) return;
-    const alive =
-      selection.kind === 'bin' ? !!findBin(layout, selection.binId) : selection.kind === 'column' ? !!findColumn(layout, selection.columnId) : !!findShelf(layout, selection.shelfId);
-    // oxlint-disable-next-line react/set-state-in-effect -- drops a selection whose bin or shelf no longer exists (undo, delete, import)
-    if (!alive) setSelection(null);
-  }, [layout, selection]);
+  useEffect(() => saveView({ shelfId, mode }), [shelfId, mode]);
 
   const problems = useMemo(() => validateLayout(layout), [layout]);
   const errorIds = useMemo(() => errorColumnIds(problems), [problems]);
@@ -127,35 +79,6 @@ export default function App() {
   const hits = useMemo(() => search(layout, query), [layout, query]);
   const highlightIds = useMemo(() => new Set(hits.map((h) => (h.select.kind === 'bin' ? h.select.binId : h.select.columnId))), [hits]);
   const counts = useMemo(() => countBins(layout), [layout]);
-  const order = useMemo(() => [...allShelves(layout)].map((r) => r.shelf.id), [layout]);
-
-  function shelfOf(sel: Selection, L: Layout = layout): string | null {
-    if (!sel) return null;
-    if (sel.kind === 'shelf') return sel.shelfId;
-    if (sel.kind === 'bin') return findBin(L, sel.binId)?.ref.shelf?.id ?? null;
-    return findColumn(L, sel.columnId)?.shelf?.id ?? null;
-  }
-
-  /** Change the selection. A field still being edited is committed first, to the thing it belongs to. */
-  function pick(sel: Selection) {
-    blurActive(true);
-    setSelection(sel);
-  }
-
-  /** Open a shelf; drop a selection that lives on another shelf. */
-  function goTo(id: string) {
-    blurActive(true);
-    setShelfId(id);
-    const s = shelfOf(selection);
-    if (s && s !== id) setSelection(null);
-  }
-
-  function select(sel: Selection, L: Layout = layout) {
-    blurActive(true);
-    setSelection(sel);
-    const s = shelfOf(sel, L);
-    if (s) setShelfId(s);
-  }
 
   function run(r: OpResult, okMsg?: string) {
     if (!r.ok) {
@@ -163,7 +86,8 @@ export default function App() {
       return;
     }
     commit(r.layout);
-    if (r.select !== undefined) select(r.select, r.layout);
+    // Whatever an operation produced is shown: the view follows it to its shelf.
+    if (r.select !== undefined) nav.reveal(r.select, r.layout);
     if (r.reason) toast(r.reason);
     else if (okMsg) toast(okMsg);
   }
@@ -190,7 +114,7 @@ export default function App() {
     });
   }
 
-  const api: Api = { layout, commit, commitChecked, run, select: (s) => select(s), toast };
+  const api: Api = { layout, commit, commitChecked, run, select: nav.reveal, toast };
 
   // ------------------------------------------------------------------ drag
   function startDrag(e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) {
@@ -235,7 +159,7 @@ export default function App() {
       if (mini !== s.spring) {
         clearTimeout(s.springTimer);
         s.spring = mini;
-        if (mini) s.springTimer = window.setTimeout(() => setShelfId(mini), 650);
+        if (mini) s.springTimer = window.setTimeout(() => nav.springOpen(mini), 650);
       }
       setDragUI({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: info.d });
     };
@@ -258,14 +182,11 @@ export default function App() {
       if (!r.ok) return toast(r.reason ?? 'That won’t fit there.', 'error');
       commit(r.layout);
       const target = s.result.shelfId ?? null;
-      if (s.where === 'mini' && target && target !== shelfIdRef.current) {
-        const f = findShelf(r.layout, target);
+      const away = nav.afterDrop({ onMap: s.where === 'mini', shelfId: target, select: r.select });
+      if (away) {
+        const f = target ? findShelf(r.layout, target) : null;
         toast(`Moved to ${f ? shelfLabel(f.unit, f.shelf) : 'that shelf'}.`);
-        setSelection(null);
-      } else {
-        setSelection(r.select ?? null);
-        if (payload.kind === 'new-bin') setFocusLabel((n) => n + 1);
-      }
+      } else if (payload.kind === 'new-bin') nav.focusLabel();
     };
     const up = () => finish(true);
     const cancel = () => finish(false);
@@ -288,21 +209,7 @@ export default function App() {
     const r = addBin(layoutRef.current, typeId, shelfId);
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
     run(r);
-    setFocusLabel((n) => n + 1);
-  }
-
-  function step(dir: -1 | 1) {
-    if (!shelfId) return;
-    const i = order.indexOf(shelfId);
-    const next = order[(i + dir + order.length) % order.length];
-    if (next) goTo(next);
-  }
-  function stepUnit(dir: -1 | 1) {
-    if (!current) return;
-    const ui = (current.unitIndex + dir + layout.units.length) % layout.units.length;
-    const u = layout.units[ui];
-    const target = u.shelves[Math.min(current.shelfIndex, u.shelves.length - 1)];
-    if (target) goTo(target.id);
+    nav.focusLabel();
   }
 
   // ------------------------------------------------------------- keyboard
@@ -341,7 +248,7 @@ export default function App() {
     if (e.key === '/') {
       e.preventDefault();
       searchRef.current?.focus();
-    } else if (e.key === 'Escape') setSelection(null);
+    } else if (e.key === 'Escape') nav.clear();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'shelf') {
       e.preventDefault();
       run(removeSelection(layout, selection));
@@ -355,9 +262,9 @@ export default function App() {
       else if (r.reason) toast(r.reason, 'error');
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      step(e.key === 'ArrowUp' ? -1 : 1);
+      nav.step(e.key === 'ArrowUp' ? -1 : 1);
     } else if (e.key === '[' || e.key === ']') {
-      stepUnit(e.key === '[' ? -1 : 1);
+      nav.stepUnit(e.key === '[' ? -1 : 1);
     } else if (e.key.toLowerCase() === 'v') {
       setMode((m) => (m === 'plan' ? 'front' : 'plan'));
     } else if (e.key === '+' || e.key === '=') zoomBy(1);
@@ -377,11 +284,7 @@ export default function App() {
 
   function closeHelp() {
     setModal(null);
-    try {
-      localStorage.setItem(HELP_KEY, '1');
-    } catch {
-      /* ignore */
-    }
+    markHelpSeen();
   }
 
   const errorCount = problems.filter((p) => p.level === 'error').length;
@@ -420,7 +323,7 @@ export default function App() {
               onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && hits[0]) {
-                  select(hits[0].select);
+                  nav.reveal(hits[0].select);
                   setSearchOpen(false);
                   (e.target as HTMLInputElement).blur();
                 }
@@ -436,7 +339,7 @@ export default function App() {
               <div className="search-pop" role="listbox">
                 {hits.length === 0 && <div className="search-empty">Nothing matches “{query}”.</div>}
                 {hits.slice(0, 40).map((h) => (
-                  <button key={h.key} className="search-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => { select(h.select); setSearchOpen(false); }}>
+                  <button key={h.key} className="search-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => { nav.reveal(h.select); setSearchOpen(false); }}>
                     <span className="search-hit-title">{h.title}</span>
                     <span className="search-hit-where">{h.where} · <span className="mono">{h.code}</span></span>
                     {h.snippet && <span className="search-hit-snip">{h.snippet}</span>}
@@ -503,12 +406,12 @@ export default function App() {
           <div className="rail-head">
             <span>Room</span>
             {errorCount > 0 && (
-              <button className="pill pill-err" onClick={() => pick(null)} title="See problems in the right panel">
+              <button className="pill pill-err" onClick={() => nav.pick(null)} title="See problems in the right panel">
                 <CircleAlert size={12} /> {errorCount}
               </button>
             )}
           </div>
-          <RoomMap layout={layout} theme={theme.draw} currentShelfId={shelfId} errorShelfIds={errorShelfIds} drop={miniDrop} onOpen={goTo} />
+          <RoomMap layout={layout} theme={theme.draw} currentShelfId={shelfId} errorShelfIds={errorShelfIds} drop={miniDrop} onOpen={nav.openShelf} />
           <p className="rail-tip">Click a shelf to open it. Drop a bin on one to send it there.</p>
         </aside>
 
@@ -519,8 +422,8 @@ export default function App() {
               <div className="stage-head">
                 <div className="crumbs">
                   <div className="crumb-nav">
-                    <button className="btn-icon btn-sm" onClick={() => step(-1)} title="Previous shelf (↑)" aria-label="Previous shelf"><ChevronUp size={17} /></button>
-                    <button className="btn-icon btn-sm" onClick={() => step(1)} title="Next shelf (↓)" aria-label="Next shelf"><ChevronDown size={17} /></button>
+                    <button className="btn-icon btn-sm" onClick={() => nav.step(-1)} title="Previous shelf (↑)" aria-label="Previous shelf"><ChevronUp size={17} /></button>
+                    <button className="btn-icon btn-sm" onClick={() => nav.step(1)} title="Next shelf (↓)" aria-label="Next shelf"><ChevronDown size={17} /></button>
                   </div>
                   <div>
                     <div className="crumb-unit">{current.unit.name}</div>
@@ -571,12 +474,13 @@ export default function App() {
                 preview={dragUI?.result && dragUI.where === 'stage' ? { result: dragUI.result, label: dragUI.label, d: dragUI.d } : null}
                 onStartDrag={startDrag}
                 onSelect={(s) => {
+                  // The stage never takes focus, so a click on it clears focus from anything, not just fields.
                   blurActive();
-                  setSelection(s);
+                  nav.pick(s);
                 }}
                 onOpen={(s) => {
-                  pick(s);
-                  setFocusLabel((n) => n + 1);
+                  nav.pick(s);
+                  nav.focusLabel();
                 }}
               />
             </>
@@ -591,13 +495,13 @@ export default function App() {
             onStartDrag={startDrag}
             onAdd={addHere}
             onAddItem={() => setModal('item')}
-            onSelect={pick}
+            onSelect={nav.pick}
           />
         </main>
 
         {/* ------------------------------------------------------ inspector */}
         <aside className="inspector-pane">
-          <Inspector api={api} selection={selection} problems={problems} focusLabel={focusLabel} currentShelfId={shelfId} />
+          <Inspector api={api} selection={selection} problems={problems} focusLabel={nav.labelFocus} currentShelfId={shelfId} />
         </aside>
       </div>
 
