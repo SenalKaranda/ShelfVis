@@ -1,7 +1,7 @@
 import { AlignStartVertical, ArrowRightLeft, CircleAlert, CircleCheck, Copy, Eraser, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {
-  clearShelf, compactShelf, duplicate, moveToHolding, moveToShelf, removeSelection, updateBin, updateItem, updateShelf,
+  clearShelf, compactShelf, duplicate, moveToHolding, updateBin, updateItem, updateShelf,
   type OpResult,
 } from '../model/ops';
 import {
@@ -16,7 +16,13 @@ export interface Api {
   commit: (l: Layout, key?: string) => void;
   /** Commit after checking the change still fits; `key` merges typing in one field into one undo step. */
   commitChecked: (l: Layout, what: string, key?: string) => void;
+  /** Commit a change that takes things away, and say so with an Undo button. */
+  commitUndoable: (l: Layout, msg: string) => void;
   run: (r: OpResult, okMsg?: string) => void;
+  /** Send something to another shelf. The view stays; a message says where it went and offers to go there. */
+  moveTo: (payload: DragPayload, shelfId: string) => void;
+  /** Delete a bin, stack or item, and say so with an Undo button. */
+  remove: (sel: Selection) => void;
   select: (s: Selection) => void;
   toast: (msg: string, kind?: 'info' | 'error') => void;
 }
@@ -33,7 +39,7 @@ function MoveTo({ api, payload, here }: { api: Api; payload: DragPayload; here: 
           const v = e.target.value;
           if (!v) return;
           if (v === 'hold') api.run(moveToHolding(layout, payload), 'Moved to holding.');
-          else api.run(moveToShelf(layout, payload, v), 'Moved.');
+          else api.moveTo(payload, v);
         }}
       >
         <option value="">Move to…</option>
@@ -126,7 +132,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
           <div className="actions">
             <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')} title="Duplicate (Ctrl+D)"><Copy size={15} /> Duplicate</button>
             {f.ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'bin', binId: b.id }), 'Moved to holding.')} title="Take off the shelf"><Inbox size={15} /> Holding</button>}
-            <button className="btn btn-danger" onClick={() => api.run(removeSelection(layout, selection))} title="Delete (Del)"><Trash2 size={15} /> Delete</button>
+            <button className="btn btn-danger" onClick={() => api.remove(selection)} title="Delete (Del)"><Trash2 size={15} /> Delete</button>
           </div>
           <MoveTo api={api} payload={{ kind: 'bin', binId: b.id }} here={f.ref.shelf?.id ?? null} />
           {col.bins.length > 1 && (
@@ -195,7 +201,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
             <div className="actions">
               <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')}><Copy size={15} /> Duplicate</button>
               {here && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Moved to holding.')}><Inbox size={15} /> Holding</button>}
-              <button className="btn btn-danger" onClick={() => api.run(removeSelection(layout, selection))}><Trash2 size={15} /> Delete</button>
+              <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> Delete</button>
             </div>
             <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
           </div>
@@ -219,7 +225,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
           </ol>
           <div className="actions">
             {ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Stack moved to holding.')}><Inbox size={15} /> Holding</button>}
-            <button className="btn btn-danger" onClick={() => api.run(removeSelection(layout, selection))}><Trash2 size={15} /> Delete stack</button>
+            <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> Delete stack</button>
           </div>
           <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
           <p className="tip">Shift+drag any bin to move its whole stack.</p>
@@ -270,7 +276,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
             </label>
             <div className="actions">
               <button className="btn btn-sm" onClick={() => api.run(compactShelf(layout, s.id))} disabled={!s.columns.length} title="Close the gaps, keeping the order"><AlignStartVertical size={14} /> Push all left</button>
-              <button className="btn btn-sm" onClick={() => api.commit(clearShelf(layout, s.id))} disabled={!s.columns.length} title="Move everything to the holding area"><Eraser size={14} /> Clear to holding</button>
+              <button className="btn btn-sm" onClick={() => api.commitUndoable(clearShelf(layout, s.id), `Moved everything on ${s.name} to holding`)} disabled={!s.columns.length} title="Move everything to the holding area"><Eraser size={14} /> Clear to holding</button>
             </div>
           </>
         );

@@ -83,7 +83,7 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
 
   function remove(t: BinType) {
     const n = counts.get(t.id)?.total ?? 0;
-    const doIt = () => api.commit(removeBinType(layout, t.id));
+    const doIt = () => api.commitUndoable(removeBinType(layout, t.id), n ? `Deleted ${t.code} and its ${n} bin${n === 1 ? '' : 's'}` : `Deleted bin size ${t.code}`);
     if (!n) return doIt();
     confirm({
       title: `Delete ${t.code} bins?`,
@@ -520,7 +520,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['← / →', `Nudge the selection by the snap step (Shift = 1")`],
     ['Delete', 'Delete what’s selected'],
     ['Ctrl/⌘ + D', 'Duplicate'],
-    ['Ctrl/⌘ + Z / Shift + Z', 'Undo / redo'],
+    ['Ctrl/⌘ + Z / Shift + Z', 'Undo / redo (and go to the shelf that changed)'],
     ['/ or Ctrl/⌘ + K', 'Search'],
     ['Esc', 'Cancel a drag / clear selection'],
   ];

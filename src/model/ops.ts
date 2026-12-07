@@ -185,6 +185,14 @@ export function removeSelection(layout: Layout, sel: Selection): OpResult {
   return { ok: true, layout: touch(draft), select: null };
 }
 
+/** What removeSelection would delete, in words: "1 bin", "3 bins", "1 item". */
+export function removalSummary(layout: Layout, sel: Selection): string {
+  const column = sel?.kind === 'column' ? findColumn(layout, sel.columnId)?.column : null;
+  if (column?.kind === 'item') return '1 item';
+  const n = column ? column.bins.length : 1;
+  return `${n} bin${n === 1 ? '' : 's'}`;
+}
+
 export function updateBin(layout: Layout, binId: string, patch: Partial<Omit<Bin, 'id' | 'ref'>>): Layout {
   const draft = clone(layout);
   for (const arr of [draft.holding, ...draft.units.flatMap((u) => u.shelves.map((s) => s.columns))])

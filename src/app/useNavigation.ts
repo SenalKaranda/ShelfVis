@@ -3,7 +3,7 @@ import type { Layout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { blurActive } from './focus';
 import * as policy from './navigation';
-import type { Drop, View } from './navigation';
+import type { Move, View } from './navigation';
 import { readView } from './viewStore';
 
 /**
@@ -98,12 +98,34 @@ export function useNavigation(layout: Layout) {
     [go, latest],
   );
 
-  /** Settle the view at the end of a drag. Returns true if the thing was sent to another shelf (and so is no longer in view). */
-  const afterDrop = useCallback(
-    (drop: Drop): boolean => {
+  /** Settle the view after a drop or a "Move to…". Returns true if the thing was sent to another shelf (and so is no longer in view). */
+  const afterMove = useCallback(
+    (move: Move): boolean => {
       const { view } = latest.current;
-      go(policy.afterDrop(view, drop));
-      return policy.sentAway(view, drop);
+      go(policy.afterMove(view, move));
+      return policy.sentAway(view, move);
+    },
+    [go, latest],
+  );
+
+  /** "Go there": open the shelf something was moved to, selecting it if it is still there. */
+  const goThere = useCallback(
+    (move: Move) => {
+      blurActive(true);
+      go(policy.goThere(latest.current.layout, latest.current.view, move));
+    },
+    [go, latest],
+  );
+
+  /**
+   * Settle the view after an undo or redo that turns `before` into `after`
+   * (which has not rendered yet). Returns what to tell the user, if anything.
+   */
+  const afterHistory = useCallback(
+    (before: Layout, after: Layout, verb: 'Undone' | 'Redone'): string | null => {
+      const next = policy.afterHistory(before, after, latest.current.view, verb);
+      go(next.view);
+      return next.message;
     },
     [go, latest],
   );
@@ -111,7 +133,7 @@ export function useNavigation(layout: Layout) {
   /** Ask the inspector to put the cursor in the label of whatever is selected. */
   const focusLabel = useCallback(() => setLabelFocus((n) => n + 1), []);
 
-  return { shelfId, selection, labelFocus, openShelf, step, stepUnit, springOpen, pick, clear, reveal, afterDrop, focusLabel };
+  return { shelfId, selection, labelFocus, openShelf, step, stepUnit, springOpen, pick, clear, reveal, afterMove, goThere, afterHistory, focusLabel };
 }
 
 export type Navigation = ReturnType<typeof useNavigation>;

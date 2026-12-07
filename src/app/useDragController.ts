@@ -1,7 +1,8 @@
 import { useCallback, useState, type RefObject } from 'react';
 import type { StageHandle } from '../components/ShelfStage';
 import { applyDrop } from '../model/ops';
-import { autoPlace, findShelf, payloadInfo, resolveDrop, shelfLabel, type DragPayload, type DropResult } from '../model/rules';
+import type { OpResult } from '../model/ops';
+import { autoPlace, payloadInfo, resolveDrop, type DragPayload, type DropResult } from '../model/rules';
 import type { Layout } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { blurActive, swallowNextClick } from './focus';
@@ -37,9 +38,13 @@ interface Deps {
   /** The newest layout, including one committed earlier in the same event. */
   layoutRef: RefObject<Layout>;
   stageRef: RefObject<StageHandle | null>;
-  commit: (layout: Layout) => void;
+  /**
+   * Commit a successful drop and settle the view. `target` is the shelf it landed on (null for the
+   * holding area); `isNew` says the thing came from the tray. Returns true if it went to a shelf that is not in view.
+   */
+  land: (r: OpResult, target: string | null, isNew: boolean) => boolean;
   toast: ShowToast;
-  nav: Pick<Navigation, 'springOpen' | 'afterDrop' | 'focusLabel'>;
+  nav: Pick<Navigation, 'springOpen' | 'focusLabel'>;
 }
 
 /** The pointer has to travel this far (px) before a press becomes a drag. */
@@ -127,17 +132,13 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         }
         swallowNextClick();
         if (!dropIt || !s.result) return;
-        const { toast, commit, nav } = now();
-        if (!s.result.ok) return toast(s.result.reason ?? WONT_FIT, 'error');
+        const { toast, land, nav } = now();
+        if (!s.result.ok) return void toast(s.result.reason ?? WONT_FIT, 'error');
         const r = applyDrop(layoutNow(), payload, s.result);
-        if (!r.ok) return toast(r.reason ?? WONT_FIT, 'error');
-        commit(r.layout);
-        const target = s.result.shelfId ?? null;
-        const away = nav.afterDrop({ onMap: s.where === 'mini', shelfId: target, select: r.select });
-        if (away) {
-          const f = target ? findShelf(r.layout, target) : null;
-          toast(`Moved to ${f ? shelfLabel(f.unit, f.shelf) : 'that shelf'}.`);
-        } else if (payload.kind === 'new-bin') nav.focusLabel();
+        if (!r.ok) return void toast(r.reason ?? WONT_FIT, 'error');
+        const isNew = payload.kind === 'new-bin';
+        const away = land(r, s.result.shelfId ?? null, isNew);
+        if (isNew && !away) nav.focusLabel();
       };
       const up = () => finish(true);
       const cancel = () => finish(false);

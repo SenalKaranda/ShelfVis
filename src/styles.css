@@ -800,6 +800,20 @@ textarea.soft { background: var(--surface-2); }
 }
 .toast svg { flex: none; margin-top: 1px; }
 .toast.error { background: var(--danger-solid); color: #fff; }
+.toast-action {
+  flex: none;
+  margin: -4px -8px -4px 4px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.toast-action:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.toast-action:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 
 .modal-backdrop {
   position: fixed;

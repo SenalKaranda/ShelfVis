@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayout } from './defaults';
-import { addBin, addBinType, addItem, newItem, removeBinType, updateBinType } from './ops';
+import { addBin, addBinType, addItem, newItem, removalSummary, removeBinType, removeSelection, updateBinType } from './ops';
 import { countBins, validateLayout } from './rules';
 import type { Layout } from './types';
 
@@ -117,5 +117,30 @@ describe('removeBinType', () => {
   it('returns the same layout for a type that does not exist', () => {
     const l = stocked();
     expect(removeBinType(l, 'bt-nope')).toBe(l);
+  });
+});
+
+const smallBins = (l: Layout) => countBins(l).get(T.S)?.total ?? 0;
+
+describe('removalSummary (what a delete says it deleted)', () => {
+  it('counts what removeSelection takes away: one bin, a whole stack, or one item', () => {
+    let l = defaultLayout();
+    const shelf = l.units[0].shelves[1].id;
+    for (let i = 0; i < 3; i++) l = must(addBin(l, T.S, shelf)).layout;
+    const item = must(addItem(l, newItem({ label: 'Bag' }), shelf));
+    l = item.layout;
+    const stack = l.units[0].shelves[1].columns.find((c) => c.kind === 'stack')!;
+    if (stack.kind !== 'stack') throw new Error('expected a stack');
+
+    const oneBin = { kind: 'bin', binId: stack.bins[1].id } as const;
+    expect(removalSummary(l, oneBin)).toBe('1 bin');
+    expect(smallBins(removeSelection(l, oneBin).layout)).toBe(2);
+
+    const wholeStack = { kind: 'column', columnId: stack.id } as const;
+    expect(removalSummary(l, wholeStack)).toBe('3 bins');
+    expect(smallBins(removeSelection(l, wholeStack).layout)).toBe(0);
+
+    expect(removalSummary(l, item.select!)).toBe('1 item');
+    expect(removalSummary(removeSelection(l, oneBin).layout, wholeStack)).toBe('2 bins');
   });
 });

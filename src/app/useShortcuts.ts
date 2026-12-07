@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { duplicate, nudge, removeSelection, type OpResult } from '../model/ops';
+import { duplicate, nudge, type OpResult } from '../model/ops';
 import { findBin } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
@@ -15,6 +15,8 @@ interface Shortcuts {
   nav: Pick<Navigation, 'clear' | 'step' | 'stepUnit'>;
   /** Apply the result of an operation, or explain why it was refused. */
   run: (r: OpResult, okMsg?: string) => void;
+  /** Delete a bin, stack or item (and offer to undo it). */
+  remove: (sel: Selection) => void;
   commit: (layout: Layout, key?: string) => void;
   toast: ShowToast;
   undo: () => void;
@@ -88,7 +90,7 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
   } else if (e.key === 'Escape') s.nav.clear();
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'shelf') {
     e.preventDefault();
-    s.run(removeSelection(layout, selection));
+    s.remove(selection);
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selection && selection.kind !== 'shelf') {
     e.preventDefault();
     const colId = selection.kind === 'column' ? selection.columnId : findBin(layout, selection.binId)?.ref.column.id;

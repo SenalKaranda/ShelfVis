@@ -21,11 +21,11 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 - **Bin sizes:** an editable table, pre-filled with XL / L / MW / MT / M / S / XS. Accepts tape-measure fractions such as `14 3/4`.
 - **Custom items:** laptops, monitors, bags and so on, with your own dimensions. Nothing stacks on them.
 - **Rack setup:** any number of units, each with any number of shelves. An open top can go up to the ceiling.
-- **Room map:** click a shelf to open it. Drag a bin onto the map to send it to that shelf, or hover there to open the shelf.
+- **Room map:** click a shelf to open it. Drag a bin onto the map to send it to that shelf, or hover there to open the shelf. Sending something away (by a drop or with "Move to…") keeps you where you are; the message that says where it went has a **Go there** button.
 - **Holding area:** things that are off the shelves while you rearrange.
 - **Permanent IDs:** every bin is `B-001`, `B-002`… and every custom item `I-001`… The ID stays with it wherever it moves and is never used again, so it can be written on the bin. It shows next to the location code (`U2-T1-C3-L2`), which says where the thing is now. Setup › Placement rules can hide the IDs.
 - **Search:** find any label, contents or ID (`/` or Ctrl/⌘+K).
-- **Undo / redo:** up to 150 steps.
+- **Undo / redo:** up to 150 steps. Deleting says what went, with an **Undo** button. Undoing a change on another shelf takes you to that shelf.
 - **Light and dark themes:** follows the system setting, or set one yourself.
 - **Exports:**
   - PNG, SVG, or print / PDF (one page per unit plus a summary).

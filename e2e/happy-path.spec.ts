@@ -1,6 +1,6 @@
 import {
-  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, pxPerInch, savedLayout, SHELF, stageBins, stageColumns, test,
-  toasts, trayCard,
+  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, pxPerInch,
+  savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, topBar, trayCard,
 } from './helpers';
 
 test.describe('first run', () => {
@@ -146,6 +146,7 @@ test.describe('bin sizes', () => {
     await dialogs(page).getByRole('button', { name: 'Delete XL' }).click();
     await expect(dialogs(page).last()).toContainText('9 XL bins are in this layout');
     await dialogs(page).last().getByRole('button', { name: 'Delete type and 9 bins' }).click();
+    await expect(toastText(page)).toHaveText('Deleted XL and its 9 bins');
     await expect(dialogs(page)).toHaveCount(1);
     await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveCount(6);
     await page.keyboard.press('Escape');
@@ -157,9 +158,11 @@ test.describe('bin sizes', () => {
       expect(columnCount(l)).toBe(columnCount(DEMO) - 4);
     });
 
-    await page.getByRole('button', { name: 'Undo' }).click();
+    await topBar(page).getByRole('button', { name: 'Undo' }).click();
     await expect(trayCard(page, 'XL')).toBeVisible();
     await expect(stageBins(page)).toHaveCount(17);
+    // bins came back on several shelves, so the message says what was undone rather than where
+    await expect(toastText(page)).toHaveText(['Undone: bin sizes']);
   });
 });
 
@@ -369,7 +372,8 @@ test.describe('working on a shelf', () => {
     await expect(page.locator('.drag-ghost')).toContainText('Send to Unit 4 › T1');
     await page.mouse.up();
 
-    await expect(toasts(page)).toHaveText('Moved to Unit 4 › Tier 1.');
+    await expect(toastText(page)).toHaveText('Moved to Unit 4 › Tier 1');
+    await expect(toastButton(page, 'Go there')).toBeVisible();
     await expectShelf(page, 'Unit 2', 'T3');
     await expect(stageBins(page)).toHaveCount(2);
     await expect(target).toHaveAttribute('aria-label', /^Unit 4, Tier 1: 1 thing,/);

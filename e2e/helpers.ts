@@ -86,6 +86,12 @@ export const stageBins = (page: Page): Locator => page.locator('.stage-host [dat
 export const stageColumns = (page: Page): Locator => page.locator('.stage-host svg > g[data-col-id]');
 export const trayCard = (page: Page, code: string): Locator => page.getByRole('button', { name: new RegExp(`^Add ${code} bin`) });
 export const toasts = (page: Page): Locator => page.locator('.toast');
+/** The text of each message on screen, without its button. */
+export const toastText = (page: Page): Locator => page.locator('.toast-msg');
+/** The button on a message, e.g. "Undo" or "Go there". */
+export const toastButton = (page: Page, name: string): Locator => toasts(page).getByRole('button', { name });
+/** The Undo and Redo buttons in the top bar. */
+export const topBar = (page: Page): Locator => page.locator('.topbar');
 export const inspector = (page: Page): Locator => page.locator('.inspector-pane');
 export const dialogs = (page: Page): Locator => page.getByRole('dialog');
 

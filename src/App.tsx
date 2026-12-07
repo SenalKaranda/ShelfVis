@@ -8,6 +8,7 @@ import { useNavigation } from './app/useNavigation';
 import { usePrint } from './app/usePrint';
 import { useShortcuts } from './app/useShortcuts';
 import { useToasts } from './app/useToasts';
+import { useUndoToast } from './app/useUndoToast';
 import { helpSeen, markHelpSeen, readView, saveView, type ViewMode } from './app/viewStore';
 import { Dock } from './components/Dock';
 import { DragGhost } from './components/DragGhost';
@@ -22,9 +23,10 @@ import { Toasts } from './components/Toasts';
 import { Menu, Segmented } from './components/ui';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
-import { addBin, touch, type OpResult } from './model/ops';
+import { addBin, moveToShelf, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
 import {
   countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
+  type DragPayload,
 } from './model/rules';
 import { readSkipped } from './model/storage';
 import type { Layout, Selection } from './model/types';
@@ -62,6 +64,28 @@ export default function App() {
     },
     [layoutRef, storeCommit],
   );
+
+  // Undo and redo go through here, so the view can follow a change that is not on the shelf in view.
+  const steps = useLatest({ undo: st.undoTarget, redo: st.redoTarget });
+  const { undo: storeUndo, redo: storeRedo } = st;
+  const { afterHistory } = nav;
+  const history = useCallback(
+    (dir: 'undo' | 'redo') => {
+      const target = steps.current[dir];
+      if (!target) return;
+      const before = layoutRef.current;
+      layoutRef.current = target;
+      if (dir === 'undo') storeUndo();
+      else storeRedo();
+      const said = afterHistory(before, target, dir === 'undo' ? 'Undone' : 'Redone');
+      if (said) toast(said);
+    },
+    [steps, layoutRef, storeUndo, storeRedo, afterHistory, toast],
+  );
+  const undo = useCallback(() => history('undo'), [history]);
+  const redo = useCallback(() => history('redo'), [history]);
+  /** Say what was just removed, with a button that takes it back. Call it in the event that commits the change. */
+  const offerUndo = useUndoToast(layout, toast, dismissToast, undo);
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
@@ -108,9 +132,45 @@ export default function App() {
     });
   }
 
-  const api: Api = { layout, commit, commitChecked, run, select: nav.reveal, toast };
+  /**
+   * Commit a move (a drop, or "Move to…") and settle the view, the same way however it was made:
+   * the view stays where it is, and a thing sent to another shelf is announced with a way to follow it.
+   * Returns true if it went to another shelf.
+   */
+  function land(r: OpResult, target: string | null, isNew = false): boolean {
+    commit(r.layout);
+    const move = { shelfId: target, select: r.select };
+    const away = nav.afterMove(move);
+    if (away) {
+      const f = target ? findShelf(r.layout, target) : null;
+      toast(`${isNew ? 'Added' : 'Moved'} to ${f ? shelfLabel(f.unit, f.shelf) : 'that shelf'}`, 'info', { label: 'Go there', run: () => nav.goThere(move) });
+    }
+    return away;
+  }
 
-  const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, commit, toast, nav });
+  function moveTo(payload: DragPayload, target: string) {
+    const r = moveToShelf(layoutRef.current, payload, target);
+    if (!r.ok) return void toast(r.reason ?? 'That won’t fit there.', 'error');
+    land(r, target);
+  }
+
+  function remove(sel: Selection) {
+    const from = layoutRef.current;
+    const r = removeSelection(from, sel);
+    if (!r.ok) return;
+    run(r);
+    offerUndo(`Deleted ${removalSummary(from, sel)}`);
+  }
+
+  function commitUndoable(next: Layout, msg: string) {
+    if (next === layoutRef.current) return;
+    commit(next);
+    offerUndo(msg);
+  }
+
+  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast };
+
+  const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav });
 
   function addHere(typeId: string) {
     if (!shelfId) return;
@@ -128,10 +188,11 @@ export default function App() {
     selection,
     nav,
     run,
+    remove,
     commit,
     toast,
-    undo: st.undo,
-    redo: st.redo,
+    undo,
+    redo,
     focusSearch: () => searchRef.current?.focus(),
     toggleView: () => setMode((m) => (m === 'plan' ? 'front' : 'plan')),
     zoomBy,
@@ -217,8 +278,8 @@ export default function App() {
               {st.saving ? 'Saved' : 'Not saved'}
             </span>
             <div className="btn-group">
-              <button className="btn-icon" onClick={st.undo} disabled={!st.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={17} /></button>
-              <button className="btn-icon" onClick={st.redo} disabled={!st.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 size={17} /></button>
+              <button className="btn-icon" onClick={undo} disabled={!st.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={17} /></button>
+              <button className="btn-icon" onClick={redo} disabled={!st.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Redo2 size={17} /></button>
             </div>
             <Menu
               label="Setup"
@@ -389,8 +450,7 @@ export default function App() {
               st.addLayout(l);
               toast(`Imported "${layoutName(l)}" as a new layout.`);
             } else {
-              commit({ ...l, id: layout.id });
-              toast(`Replaced with "${layoutName(l)}". Ctrl+Z to undo.`);
+              commitUndoable({ ...l, id: layout.id }, `Replaced with "${layoutName(l)}"`);
             }
           }}
         />

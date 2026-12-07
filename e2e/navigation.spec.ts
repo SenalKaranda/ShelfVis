@@ -4,7 +4,8 @@
  */
 import type { Page } from '@playwright/test';
 import {
-  centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageBins, test, toasts, trayCard,
+  centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inspector, openSetup, openWith, pxPerInch, SHELF, stageBins, stageColumns, test, toastButton,
+  toasts, toastText, topBar, trayCard,
 } from './helpers';
 
 const selectedLabel = (page: Page) => inspector(page).locator('.title-input');
@@ -38,16 +39,33 @@ test('something selected in the holding area stays selected while you change she
   await expect(page.locator('.hold-card', { hasText: 'Misc' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('"Move to…" in the inspector follows the bin to its new shelf', async ({ page }) => {
+test('"Move to…" in the inspector stays put and says where the bin went; "Go there" follows it', async ({ page }) => {
   await gotoShelf(page, SHELF.U2_T3);
   await bin(page, 'Paper').click();
   await inspector(page).getByRole('combobox', { name: 'Move to shelf' }).selectOption({ label: 'Unit 4 › T1 · Tier 1' });
 
+  // the same as dropping it on that shelf in the room map: the view does not move, nothing is selected
+  await expectShelf(page, 'Unit 2', 'T3');
+  await expect(stageBins(page)).toHaveCount(2);
+  await expect(somethingSelected(page)).toHaveCount(0);
+  await expect(toastText(page)).toHaveText('Moved to Unit 4 › Tier 1');
+
+  await toastButton(page, 'Go there').click();
+  await expect(toasts(page)).toHaveCount(0);
   await expectShelf(page, 'Unit 4', 'T1');
   await expect(stageBins(page)).toHaveCount(1);
   await expect(selectedLabel(page)).toHaveValue('Paper');
   await expect(inspector(page).locator('.loc-code')).toHaveText('U4-T1-C1-L1');
-  await expect(toasts(page)).toHaveText('Moved.');
+});
+
+test('"Move to…" from the holding area onto the shelf in view just selects it there', async ({ page }) => {
+  await gotoShelf(page, SHELF.U2_T2);
+  await page.locator('.hold-card', { hasText: 'Misc' }).click();
+  await inspector(page).getByRole('combobox', { name: 'Move to shelf' }).selectOption({ label: 'Unit 2 › T2 · Tier 2' });
+  await expectShelf(page, 'Unit 2', 'T2');
+  await expect(stageBins(page)).toHaveCount(1);
+  await expect(selectedLabel(page)).toHaveValue('Misc');
+  await expect(toasts(page)).toHaveCount(0); // it is in view: nothing to announce
 });
 
 test('"Holding" in the inspector keeps the view and the selection', async ({ page }) => {
@@ -70,9 +88,13 @@ test('a drop on the stage selects what was dropped; a drop on the room map selec
 
   await dragTo(page, await centre(bin(page, 'Paper')), await centre(page.locator('[data-mini-shelf]').nth(SHELF.U4_T1)));
   await page.mouse.up();
-  await expect(toasts(page)).toHaveText('Moved to Unit 4 › Tier 1.');
+  await expect(toastText(page)).toHaveText('Moved to Unit 4 › Tier 1');
   await expectShelf(page, 'Unit 2', 'T3');
   await expect(somethingSelected(page)).toHaveCount(0);
+
+  await toastButton(page, 'Go there').click();
+  await expectShelf(page, 'Unit 4', 'T1');
+  await expect(selectedLabel(page)).toHaveValue('Paper');
 });
 
 test('a drop on Holding selects it there', async ({ page }) => {
@@ -131,6 +153,7 @@ test('Duplicate selects the copy; Delete and Esc leave nothing selected', async 
   await inspector(page).getByRole('button', { name: 'Delete' }).click();
   await expect(stageBins(page)).toHaveCount(3);
   await expect(somethingSelected(page)).toHaveCount(0);
+  await expect(toastText(page).last()).toHaveText('Deleted 1 bin');
 
   await bin(page, 'Paper').click();
   await expect(somethingSelected(page)).toHaveCount(1);
@@ -148,6 +171,95 @@ test('undoing the change that created the selected bin clears the selection', as
   await expect(stageBins(page)).toHaveCount(0);
   await expect(somethingSelected(page)).toHaveCount(0);
   await expectShelf(page, 'Unit 2', 'T2');
+});
+
+test('deleting says what went, and its Undo button brings it back', async ({ page }) => {
+  await gotoShelf(page, SHELF.U1_T3);
+  await expect(stageBins(page)).toHaveCount(17);
+  await bin(page, 'Headsets').click({ modifiers: ['Shift'] }); // the whole stack of three
+  await page.keyboard.press('Delete');
+  await expect(stageBins(page)).toHaveCount(14);
+  await expect(toastText(page)).toHaveText('Deleted 3 bins');
+
+  await toastButton(page, 'Undo').click();
+  await expect(stageBins(page)).toHaveCount(17);
+  await expect(bin(page, 'Headsets')).toBeVisible();
+  await expect(toasts(page)).toHaveCount(0); // it came back in plain sight: nothing more to say
+  await expect(topBar(page).getByRole('button', { name: 'Redo' })).toBeEnabled();
+
+  // one item; and the offer to undo goes away once something else changes, so it can never undo the wrong thing
+  await gotoShelf(page, SHELF.U1_T2);
+  await stageColumns(page).filter({ hasText: 'Work laptop' }).click();
+  await inspector(page).getByRole('button', { name: 'Delete' }).click();
+  await expect(toastText(page)).toHaveText('Deleted 1 item');
+  await trayCard(page, 'XS').click();
+  await expect(toastButton(page, 'Undo')).toHaveCount(0);
+});
+
+test('"Clear to holding" can be taken back from its message', async ({ page }) => {
+  await gotoShelf(page, SHELF.U2_T3);
+  await inspector(page).getByRole('button', { name: 'Clear to holding' }).click();
+  await expect(stageBins(page)).toHaveCount(0);
+  await expect(page.locator('.hold-card')).toHaveCount(3);
+  await expect(toastText(page)).toHaveText('Moved everything on Tier 3 to holding');
+  await toastButton(page, 'Undo').click();
+  await expect(stageBins(page)).toHaveCount(3);
+  await expect(page.locator('.hold-card')).toHaveCount(1);
+});
+
+test('undo and redo go to the shelf the change was on, and say so', async ({ page }) => {
+  await gotoShelf(page, SHELF.U2_T2);
+  await trayCard(page, 'L').click();
+  await expect(stageBins(page)).toHaveCount(1);
+  await page.keyboard.press('Escape'); // leave the label field
+
+  // undo while looking at that shelf: the bin just goes, no message
+  await page.keyboard.press('Control+z');
+  await expect(stageBins(page)).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
+  await page.keyboard.press('Control+y');
+  await expect(stageBins(page)).toHaveCount(1);
+  await expect(toasts(page)).toHaveCount(0);
+
+  // from another shelf: the view goes to where the change was
+  await gotoShelf(page, SHELF.U1_T3);
+  await bin(page, 'Mice').click();
+  await page.keyboard.press('Control+z');
+  await expectShelf(page, 'Unit 2', 'T2');
+  await expect(stageBins(page)).toHaveCount(0);
+  await expect(toastText(page)).toHaveText('Undone on Unit 2 › Tier 2');
+  await expect(somethingSelected(page)).toHaveCount(0);
+
+  await gotoShelf(page, SHELF.U4_T1);
+  await topBar(page).getByRole('button', { name: 'Redo' }).click();
+  await expectShelf(page, 'Unit 2', 'T2');
+  await expect(stageBins(page)).toHaveCount(1);
+  await expect(toastText(page).last()).toHaveText('Redone on Unit 2 › Tier 2');
+});
+
+test('undoing a change that is on no single shelf stays put and says what it was', async ({ page }) => {
+  await gotoShelf(page, SHELF.U2_T3);
+  // a bin sent to another shelf changed two shelves
+  await bin(page, 'Paper').click();
+  await inspector(page).getByRole('combobox', { name: 'Move to shelf' }).selectOption({ label: 'Unit 4 › T1 · Tier 1' });
+  await expect(stageBins(page)).toHaveCount(2);
+  await page.keyboard.press('Control+z');
+  await expect(stageBins(page)).toHaveCount(3);
+  await expectShelf(page, 'Unit 2', 'T3');
+  await expect(toastText(page).last()).toHaveText('Undone: Unit 2 › Tier 3 and Unit 4 › Tier 1');
+  // the offer to go to where the bin went is still up, though the bin is back: it opens the shelf, and that is all
+  await toastButton(page, 'Go there').click();
+  await expectShelf(page, 'Unit 4', 'T1');
+  await expect(stageBins(page)).toHaveCount(0);
+  await expect(somethingSelected(page)).toHaveCount(0);
+
+  // a setting
+  await openSetup(page, 'Placement rules');
+  await dialogs(page).getByRole('radio', { name: /Position only/ }).check();
+  await dialogs(page).getByRole('button', { name: 'Done' }).click();
+  await topBar(page).getByRole('button', { name: 'Undo' }).click();
+  await expectShelf(page, 'Unit 4', 'T1');
+  await expect(toastText(page).last()).toHaveText('Undone: placement rules');
 });
 
 test('removing the shelf you are on falls back to the first shelf with something on it', async ({ page }) => {

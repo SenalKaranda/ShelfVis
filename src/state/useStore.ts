@@ -145,6 +145,9 @@ export function useStore() {
     layouts: st.store.layouts,
     canUndo: st.past.length > 0,
     canRedo: st.future.length > 0,
+    /** The layout undo would bring back, and the one redo would; null when there is nothing to undo / redo. */
+    undoTarget: st.past.at(-1) ?? null,
+    redoTarget: st.future[0] ?? null,
     bootWarning: boot.warning ?? null,
     skipped: boot.skipped,
     /** False when nothing this tab does is reaching storage. */

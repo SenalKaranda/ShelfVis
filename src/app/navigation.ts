@@ -9,13 +9,15 @@
  *   springOpen  hovering a room-map shelf during a drag
  *   pick        click on the stage, a holding card, a problem count
  *   reveal      search hits, inspector links, and the result of any operation
- *   afterDrop   the end of a drag
- *   reconcile   the layout changed underneath (undo, delete, import, another layout)
+ *   afterMove   something was put somewhere: the end of a drag, or "Move to…"
+ *   goThere     the "Go there" button on a "Moved to…" message
+ *   afterHistory  undo and redo
+ *   reconcile   the layout changed underneath (delete, import, another layout)
  *
  * useNavigation.ts holds the state and applies these; nothing else decides
  * where the view goes.
  */
-import { allShelves, findBin, findColumn, findShelf } from '../model/rules';
+import { allShelves, findBin, findColumn, findShelf, shelfLabel } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
 
 export interface View {
@@ -79,27 +81,97 @@ export function reveal(layout: Layout, view: View, selection: Selection): View {
   return { shelfId: shelfOf(layout, selection) ?? view.shelfId, selection };
 }
 
-export interface Drop {
-  /** The drop landed on a shelf in the room map, rather than on the stage or the holding area. */
-  onMap: boolean;
+/** Something was put somewhere: by a drop (on the stage, the room map or the holding area) or by "Move to…". */
+export interface Move {
   /** The shelf the thing went to; null for the holding area. */
   shelfId: string | null;
   /** What the operation says should be selected afterwards. */
   select: Selection | undefined;
 }
 
-/** True when a drop sent something to a shelf other than the one on the stage. */
-export function sentAway(view: View, drop: Drop): boolean {
-  return drop.onMap && !!drop.shelfId && drop.shelfId !== view.shelfId;
+/** True when a move sent something to a shelf other than the one on the stage. */
+export function sentAway(view: View, move: Move): boolean {
+  return !!move.shelfId && move.shelfId !== view.shelfId;
 }
 
 /**
- * The view after a drop. It never moves:
- *  - sent to another shelf through the room map: stay here, nothing selected;
- *  - anything else (the stage, the holding area, the current shelf on the map): select what was dropped.
+ * The view after a move. It never goes anywhere, however the move was made:
+ *  - sent to another shelf: stay here, nothing selected (the app says where it went and offers to go there);
+ *  - anything else (this shelf, the holding area): select what was moved.
  */
-export function afterDrop(view: View, drop: Drop): View {
-  return { ...view, selection: sentAway(view, drop) ? null : (drop.select ?? null) };
+export function afterMove(view: View, move: Move): View {
+  return { ...view, selection: sentAway(view, move) ? null : (move.select ?? null) };
+}
+
+/**
+ * "Go there" after a move: open the shelf the thing was sent to, and select the
+ * thing if it is still on that shelf. Nothing happens if the shelf is gone.
+ */
+export function goThere(layout: Layout, view: View, move: Move): View {
+  if (!move.shelfId || !findShelf(layout, move.shelfId)) return view;
+  const stillThere = !!move.select && shelfOf(layout, move.select) === move.shelfId;
+  return stillThere ? { shelfId: move.shelfId, selection: move.select ?? null } : openShelf(layout, view, move.shelfId);
+}
+
+// ---------------------------------------------------------------------------
+// Undo and redo
+// ---------------------------------------------------------------------------
+
+/** The shelves that differ between two layouts (contents or the shelf's own settings), including ones only one of them has. */
+export function changedShelves(before: Layout, after: Layout): string[] {
+  const was = new Map([...allShelves(before)].map((r) => [r.shelf.id, JSON.stringify(r.shelf)]));
+  const out: string[] = [];
+  for (const r of allShelves(after)) {
+    if (was.get(r.shelf.id) !== JSON.stringify(r.shelf)) out.push(r.shelf.id);
+    was.delete(r.shelf.id);
+  }
+  return [...out, ...was.keys()];
+}
+
+/** The parts of a layout that belong to no single shelf, each with what the app calls it. */
+const WHOLE_LAYOUT: Array<[what: string, part: (l: Layout) => unknown]> = [
+  ['layout name', (l) => l.name],
+  ['placement rules', (l) => l.settings],
+  ['bin sizes', (l) => l.binTypes],
+  ['rack setup', (l) => l.units.map((u) => [u.id, u.name, u.shelves.map((s) => s.id)])],
+];
+
+const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+
+function labelOf(layout: Layout, other: Layout, shelfId: string): string {
+  const f = findShelf(layout, shelfId) ?? findShelf(other, shelfId);
+  return f ? shelfLabel(f.unit, f.shelf) : 'a shelf';
+}
+
+export interface HistoryStep {
+  view: View;
+  /** What to tell the user, or null when the change happened in plain sight. */
+  message: string | null;
+}
+
+/**
+ * The view after an undo or redo that turned `before` into `after`, and what to say about it.
+ *  - The change was on exactly one shelf: go to that shelf and say so ("Undone on Unit 2 › Tier 3"),
+ *    unless it is the shelf on the stage already, where the change is plain to see.
+ *  - It was on several shelves, or on none (a setting, a bin size, the rack): stay, and say
+ *    "Undone", with what changed when there is a short way to put it.
+ *  - It was only in the holding area, which is always on screen: stay, say nothing.
+ */
+export function afterHistory(before: Layout, after: Layout, view: View, verb: 'Undone' | 'Redone'): HistoryStep {
+  const whole = WHOLE_LAYOUT.filter(([, part]) => differs(part(before), part(after))).map(([what]) => what);
+  const shelves = changedShelves(before, after);
+  if (!whole.length && shelves.length === 1 && findShelf(after, shelves[0])) {
+    if (shelves[0] === view.shelfId) return { view, message: null };
+    return { view: openShelf(after, view, shelves[0]), message: `${verb} on ${labelOf(after, before, shelves[0])}` };
+  }
+  if (!whole.length && !shelves.length && differs(before.holding, after.holding)) return { view, message: null };
+  const what =
+    whole.length === 1 ? whole[0]
+    : whole.length > 1 ? null
+    : shelves.length === 2 ? `${labelOf(after, before, shelves[0])} and ${labelOf(after, before, shelves[1])}`
+    : shelves.length > 2 ? `${shelves.length} shelves`
+    : null;
+  return { view, message: what ? `${verb}: ${what}` : verb };
 }
 
 /**
