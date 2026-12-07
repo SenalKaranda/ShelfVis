@@ -2,6 +2,9 @@ import {
   ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Monitor, Moon, Redo2, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2, Warehouse, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { blurActive, focusOnStage, isTyping, swallowNextClick } from './app/focus';
+import { usePrint } from './app/usePrint';
+import { useToasts } from './app/useToasts';
 import { Dock } from './components/Dock';
 import { Inspector, type Api } from './components/Inspector';
 import {
@@ -10,6 +13,7 @@ import {
 import { PrintView } from './components/PrintView';
 import { RoomMap, type MiniDrop } from './components/RoomMap';
 import { ShelfStage, type StageHandle } from './components/ShelfStage';
+import { Toasts } from './components/Toasts';
 import { Menu, Segmented } from './components/ui';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
@@ -20,15 +24,13 @@ import {
 } from './model/rules';
 import { readSkipped } from './model/storage';
 import type { Layout, Selection } from './model/types';
-import { download, type VisualScope } from './render/download';
+import { download } from './render/download';
 import { useLatest } from './state/useLatest';
 import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
 
 type ModalKind = 'bins' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
 type ViewMode = 'front' | 'plan';
-
-interface Toast { id: number; msg: string; kind: 'info' | 'error' }
 
 interface DragUI {
   label: string;
@@ -43,41 +45,6 @@ interface DragUI {
 
 const VIEW_KEY = 'shelfvis.view';
 const HELP_KEY = 'shelfvis.help-seen';
-const isTyping = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
-
-/**
- * Plain-key shortcuts (arrows, Delete, V, +/− …) belong to the shelf drawing.
- * They only apply while focus is on the page itself or the stage, never while
- * a button, menu, radio group, tab list or field has it (those use the same keys).
- */
-const CONTROLS = 'button, a[href], input, select, textarea, [contenteditable], [role="button"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="listbox"], [role="dialog"]';
-function focusOnStage(t: EventTarget | null): boolean {
-  if (!(t instanceof Element) || t === document.body || t === document.documentElement) return true;
-  return !!t.closest('[data-shortcut-scope]') && !t.closest(CONTROLS);
-}
-
-/** Take focus off whatever has it. A field that is being edited commits on blur. */
-function blurActive(onlyFields = false) {
-  const el = document.activeElement;
-  if (el instanceof HTMLElement && el !== document.body && (!onlyFields || isTyping(el))) el.blur();
-}
-
-/** After a drag, the browser still sends a click to whatever is under the pointer: drop it. */
-function swallowNextClick() {
-  const off = () => {
-    window.removeEventListener('click', stop, true);
-    window.removeEventListener('pointerdown', off, true);
-  };
-  const stop = (e: Event) => {
-    e.stopPropagation();
-    e.preventDefault();
-    off();
-  };
-  window.addEventListener('click', stop, true);
-  window.addEventListener('pointerdown', off, true);
-}
-
 function helpSeen(): boolean {
   try {
     return localStorage.getItem(HELP_KEY) === '1';
@@ -114,11 +81,11 @@ export default function App() {
   const zoomBy = (dir: -1 | 1) => setZoom((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
   const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) && !helpSeen() ? 'help' : null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const { toasts, toast, dismiss: dismissToast } = useToasts();
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [dragUI, setDragUI] = useState<DragUI | null>(null);
-  const [printScope, setPrintScope] = useState<VisualScope | null>(null);
+  const { printScope, print } = usePrint();
   const [focusLabel, setFocusLabel] = useState(0);
   const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -161,13 +128,6 @@ export default function App() {
   const highlightIds = useMemo(() => new Set(hits.map((h) => (h.select.kind === 'bin' ? h.select.binId : h.select.columnId))), [hits]);
   const counts = useMemo(() => countBins(layout), [layout]);
   const order = useMemo(() => [...allShelves(layout)].map((r) => r.shelf.id), [layout]);
-
-  const toastId = useRef(0);
-  function toast(msg: string, kind: 'info' | 'error' = 'info') {
-    const id = ++toastId.current;
-    setToasts((t) => [...t.slice(-2), { id, msg, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 5000 : 2500);
-  }
 
   function shelfOf(sel: Selection, L: Layout = layout): string | null {
     if (!sel) return null;
@@ -409,18 +369,6 @@ export default function App() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [keyRef]);
-
-  // --------------------------------------------------------------- print
-  useEffect(() => {
-    if (!printScope) return;
-    const done = () => setPrintScope(null);
-    window.addEventListener('afterprint', done);
-    const t = setTimeout(() => window.print(), 150);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener('afterprint', done);
-    };
-  }, [printScope]);
 
   function downloadSkipped() {
     const kept = readSkipped();
@@ -672,14 +620,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="toasts" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={'toast ' + t.kind} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
-            {t.kind === 'error' && <CircleAlert size={15} />}
-            <span>{t.msg}</span>
-          </div>
-        ))}
-      </div>
+      <Toasts toasts={toasts} onDismiss={dismissToast} />
 
       {modal === 'bins' && <BinTypesModal api={api} onClose={() => setModal(null)} confirm={setConfirmSpec} />}
       {modal === 'rack' && <RackModal api={api} onClose={() => setModal(null)} confirm={setConfirmSpec} />}
@@ -694,7 +635,7 @@ export default function App() {
           onClose={() => setModal(null)}
           onPrint={(scope) => {
             setModal(null);
-            setPrintScope(scope);
+            print(scope);
           }}
           onImport={(l, how) => {
             if (how === 'new') {
