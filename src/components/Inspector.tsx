@@ -24,7 +24,7 @@ export interface Api {
 function MoveTo({ api, payload, here }: { api: Api; payload: DragPayload; here: string | null }) {
   const { layout } = api;
   return (
-    <label className="move-to" title="Move to another shelf (placed at the first spot that fits)">
+    <label className="move-to" title="Move to another shelf. One bin goes on a matching stack if one has room; anything else goes in the first free spot.">
       <ArrowRightLeft size={15} />
       <select
         value=""

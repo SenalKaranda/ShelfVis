@@ -108,6 +108,10 @@ export async function expectSaved(page: Page, check: (l: Layout) => void) {
   await expect(async () => check(await savedLayout(page))).toPass();
 }
 
+/** How many bins are on shelves (custom items are not counted). */
+export const binCount = (l: Layout) =>
+  l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.reduce((k, c) => k + (c.kind === 'stack' ? c.bins.length : 0), 0), 0), 0);
+
 export const columnCount = (l: Layout) => l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.length, 0), 0);
 
 /** Screen pixels per inch of the shelf drawing. */

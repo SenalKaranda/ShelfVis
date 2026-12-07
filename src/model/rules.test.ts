@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, defaultLayout } from './defaults';
 import { exportCSV, exportText, parseLayout, exportJSON, search } from './io';
-import { addBin, addItem, applyDrop, compactShelf, duplicate, newItem, nudge, removeSelection, updateItem } from './ops';
+import { addBin, addItem, applyDrop, compactShelf, duplicate, moveToShelf, newItem, nudge, removeSelection, updateItem } from './ops';
 import {
-  autoPlace, columnDims, errorColumnIds, freeIntervals, freeWidth, locationCode, resolveDrop, stackHeight, structuralProblems, usableHeight, validateLayout,
+  autoPlace, columnDims, errorColumnIds, findBin, freeIntervals, freeWidth, locationCode, resolveDrop, stackHeight, structuralProblems, usableHeight, validateLayout,
   type DragPayload, type DropTarget,
 } from './rules';
-import type { Layout, StackColumn } from './types';
+import type { Layout, Selection, StackColumn } from './types';
 
 /** Resolve a drop at a target and apply it, as the drag controller does. */
 const drop = (layout: Layout, payload: DragPayload, target: DropTarget) => applyDrop(layout, payload, resolveDrop(layout, payload, target));
@@ -23,6 +23,22 @@ function setup(settings = SPACED) {
   const tier = unit.shelves[1]; // 70 x 22 x 17
   return { layout, top, tier };
 }
+
+/** Put `n` new bins of one type side by side on the floor of a shelf, starting at the left. */
+function sideBySide(layout: Layout, typeId: string, shelfId: string, n: number): Layout {
+  const w = layout.binTypes.find((t) => t.id === typeId)!.w;
+  for (let i = 0; i < n; i++) {
+    const r = drop(layout, { kind: 'new-bin', typeId }, { area: 'shelf', shelfId, x: i * (w + layout.settings.gap), y: 0 });
+    if (!r.ok) throw new Error('expected ok, got: ' + r.reason);
+    layout = r.layout;
+  }
+  return layout;
+}
+
+const shelfOf = (layout: Layout, shelfId: string) => layout.units.flatMap((u) => u.shelves).find((s) => s.id === shelfId)!;
+/** What is on a shelf, left to right: "S×5" for a stack, "item" for a custom item. */
+const row = (layout: Layout, shelfId: string) =>
+  [...shelfOf(layout, shelfId).columns].sort((a, b) => a.x - b.x).map((c) => (c.kind === 'stack' ? `${c.typeId.slice(3).toUpperCase()}×${c.bins.length}` : 'item'));
 
 function must<T extends { ok: boolean; layout: Layout; reason?: string }>(r: T): T {
   if (!r.ok) throw new Error('expected ok, got: ' + r.reason);
@@ -59,16 +75,12 @@ describe('defaults', () => {
 });
 
 describe('floor placement', () => {
-  it('auto-places bins left to right with the gap', () => {
+  it('auto-places things that cannot stack left to right with the gap', () => {
     let { layout, tier } = setup();
-    for (let i = 0; i < 4; i++) layout = must(addBin(layout, T.XL, tier.id)).layout;
-    const s = layout.units[0].shelves[1];
-    expect(s.columns.map((c) => c.x)).toEqual([0, 16.75, 33.5, 50.25]);
-    // 4 × 16.5 + 3 × 0.25 = 66.75 → 3.25" free, a 5th XL bin must stack instead
-    const r = must(addBin(layout, T.XL, tier.id));
-    const cols = r.layout.units[0].shelves[1].columns as StackColumn[];
-    expect(cols).toHaveLength(4);
-    expect(cols[0].bins).toHaveLength(2);
+    for (const typeId of [T.XL, T.L, T.MW, T.MT]) layout = must(addBin(layout, typeId, tier.id)).layout;
+    expect(layout.units[0].shelves[1].columns.map((c) => c.x)).toEqual([0, 16.75, 25, 36.25]);
+    layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier.id)).layout;
+    expect(layout.units[0].shelves[1].columns[4].x).toBe(47.5);
   });
 
   it('rejects anything that would hang off the shelf or overlap', () => {
@@ -94,10 +106,142 @@ describe('floor placement', () => {
 
   it('refuses when the shelf is full and reports the largest gap', () => {
     let { layout, tier } = setup();
-    for (let i = 0; i < 4; i++) layout = must(addBin(layout, T.XL, tier.id)).layout;
+    layout = sideBySide(layout, T.XL, tier.id, 4); // 4 × 16.5 + 3 × 0.25 = 66.75 → 3.25" left, less the gap
     const r = addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier.id);
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/largest free space is 3"/);
+  });
+});
+
+/** Click a tray card with `sel` selected, as the app does: the new bin goes on the selected stack if it can. */
+function click(layout: Layout, typeId: string, shelfId: string, sel: Selection = null) {
+  const prefer = sel?.kind === 'bin' ? findBin(layout, sel.binId)?.ref.column.id : sel?.kind === 'column' ? sel.columnId : null;
+  return must(addBin(layout, typeId, shelfId, prefer));
+}
+
+describe('click-to-add and "Move to…" (auto-place)', () => {
+  it('six S clicks on an empty tier make one stack, and a second column only at the height limit', () => {
+    let { layout, tier } = setup(DEFAULT_SETTINGS); // 17" clear, S is 3" tall: five fit, six do not
+    let sel: Selection = null;
+    const seen: string[][] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = click(layout, T.S, tier.id, sel);
+      layout = r.layout;
+      sel = r.select!; // each new bin is selected, as in the app
+      seen.push(row(layout, tier.id));
+    }
+    expect(seen).toEqual([['S×1'], ['S×2'], ['S×3'], ['S×4'], ['S×5'], ['S×5', 'S×1']]);
+    expect(shelfOf(layout, tier.id).columns.map((c) => c.x)).toEqual([0, 4]);
+    expect(validateLayout(layout)).toEqual([]);
+    // the new bin always lands on top
+    const second = shelfOf(layout, tier.id).columns[1] as StackColumn;
+    expect(sel).toEqual({ kind: 'bin', binId: second.bins[0].id });
+  });
+
+  it('prefers the selected stack, then the rightmost identical stack with room', () => {
+    let { layout, tier } = setup();
+    layout = sideBySide(layout, T.M, tier.id, 3); // three M columns; M is 5" tall, three fit under 16.5"
+    const [a, b, c] = shelfOf(layout, tier.id).columns.map((col) => col.id);
+    // nothing selected: the rightmost
+    let r = click(layout, T.M, tier.id);
+    expect(row(r.layout, tier.id)).toEqual(['M×1', 'M×1', 'M×2']);
+    // a stack selected (as a column, or through one of its bins): that one
+    r = click(r.layout, T.M, tier.id, { kind: 'column', columnId: a });
+    expect(row(r.layout, tier.id)).toEqual(['M×2', 'M×1', 'M×2']);
+    r = click(r.layout, T.M, tier.id, r.select);
+    expect(row(r.layout, tier.id)).toEqual(['M×3', 'M×1', 'M×2']);
+    expect(findBin(r.layout, (r.select as { binId: string }).binId)).toMatchObject({ binIndex: 2 });
+    // the selected stack is full: the rightmost one that is not
+    r = click(r.layout, T.M, tier.id, r.select);
+    expect(row(r.layout, tier.id)).toEqual(['M×3', 'M×1', 'M×3']);
+    r = click(r.layout, T.M, tier.id, { kind: 'column', columnId: c });
+    expect(row(r.layout, tier.id)).toEqual(['M×3', 'M×2', 'M×3']);
+    expect(b).toBe(shelfOf(r.layout, tier.id).columns[1].id);
+  });
+
+  it('ignores a selected stack of another type, and one on another shelf', () => {
+    let { layout, tier, top } = setup();
+    layout = sideBySide(layout, T.M, tier.id, 1);
+    layout = must(addBin(layout, T.L, tier.id)).layout;
+    layout = must(addBin(layout, T.M, top.id)).layout;
+    const lStack = shelfOf(layout, tier.id).columns[1].id;
+    const elsewhere = shelfOf(layout, top.id).columns[0].id;
+    expect(row(click(layout, T.M, tier.id, { kind: 'column', columnId: lStack }).layout, tier.id)).toEqual(['M×2', 'L×1']);
+    const r = click(layout, T.M, tier.id, { kind: 'column', columnId: elsewhere });
+    expect(row(r.layout, tier.id)).toEqual(['M×2', 'L×1']);
+    expect(row(r.layout, top.id)).toEqual(['M×1']);
+  });
+
+  it('starts a new column at the first free floor spot when no stack can take it', () => {
+    let { layout, tier } = setup();
+    layout = must(drop(layout, { kind: 'new-bin', typeId: T.MT }, { area: 'shelf', shelfId: tier.id, x: 20, y: 0 })).layout;
+    layout = must(addBin(layout, T.MT, tier.id)).layout; // 2 × 8 = 16 ≤ 16.5
+    expect(row(layout, tier.id)).toEqual(['MT×2']);
+    const r = must(addBin(layout, T.MT, tier.id)); // a third would be 24": new column, leftmost free spot
+    expect(row(r.layout, tier.id)).toEqual(['MT×1', 'MT×2']);
+    expect(shelfOf(r.layout, tier.id).columns.map((c) => c.x).sort((x, y) => x - y)).toEqual([0, 20]);
+  });
+
+  it('refuses, with the reason, when there is neither a stack nor floor for it', () => {
+    let { layout, tier } = setup();
+    layout = sideBySide(layout, T.XL, tier.id, 4);
+    for (const c of shelfOf(layout, tier.id).columns) layout = must(drop(layout, { kind: 'new-bin', typeId: T.XL }, { area: 'shelf', shelfId: tier.id, x: c.x, y: 8 })).layout;
+    expect(row(layout, tier.id)).toEqual(['XL×2', 'XL×2', 'XL×2', 'XL×2']);
+    const r = addBin(layout, T.XL, tier.id);
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe('No room for XL bin on Unit 1 › Tier 3: largest free space is 3", needs 16.5", and no identical stack has room on top.');
+    expect(r.layout).toBe(layout);
+    // too deep for the shelf is said as such, not as "no room"
+    const shallow = { ...layout, units: layout.units.map((u) => ({ ...u, shelves: u.shelves.map((s) => (s.id === tier.id ? { ...s, d: 5 } : s)) })) };
+    expect(addBin(shallow, T.S, tier.id).reason).toMatch(/^Too deep: S bin is 7" deep, this shelf is 5" deep/);
+  });
+
+  it('"Move to…" and room-map drops: one bin goes on the rightmost identical stack; there is no selected stack to prefer', () => {
+    let { layout, tier, top } = setup();
+    layout = sideBySide(layout, T.M, tier.id, 2);
+    layout = must(addBin(layout, T.M, top.id)).layout;
+    const binId = (shelfOf(layout, top.id).columns[0] as StackColumn).bins[0].id;
+    const r = autoPlace(layout, { kind: 'bin', binId }, tier.id);
+    expect(r).toMatchObject({ ok: true, mode: 'stack', targetColumnId: shelfOf(layout, tier.id).columns[1].id, index: 1 });
+    const moved = must(moveToShelf(layout, { kind: 'bin', binId }, tier.id));
+    expect(row(moved.layout, tier.id)).toEqual(['M×1', 'M×2']);
+    expect(row(moved.layout, top.id)).toEqual([]);
+    expect(moved.select).toEqual({ kind: 'bin', binId });
+  });
+
+  it('a bin leaving a stack is never "stacked" back onto the stack it came from', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.M, tier.id)).layout;
+    layout = must(addBin(layout, T.M, tier.id)).layout;
+    const stack = shelfOf(layout, tier.id).columns[0] as StackColumn;
+    expect(stack.bins).toHaveLength(2);
+    const r = autoPlace(layout, { kind: 'bin', binId: stack.bins[1].id }, tier.id);
+    expect(r).toMatchObject({ ok: true, mode: 'floor', x: 5.75 });
+  });
+
+  it('whole stacks and custom items go to the floor, even beside an identical stack with room', () => {
+    let { layout, tier, top } = setup();
+    layout = must(addBin(layout, T.S, tier.id)).layout;
+    for (let i = 0; i < 2; i++) layout = must(addBin(layout, T.S, top.id)).layout;
+    const stackId = shelfOf(layout, top.id).columns[0].id;
+    const r = autoPlace(layout, { kind: 'column', columnId: stackId }, tier.id);
+    expect(r).toMatchObject({ ok: true, mode: 'floor', x: 4.25 });
+    layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier.id)).layout;
+    expect(row(layout, tier.id)).toEqual(['S×1', 'item']);
+  });
+
+  it('a whole stack with no floor left still goes on an identical stack that has room for all of it', () => {
+    let { layout, tier, top } = setup();
+    layout = sideBySide(layout, T.XL, tier.id, 4);
+    layout = must(addBin(layout, T.XL, top.id)).layout;
+    const lone = shelfOf(layout, top.id).columns[0].id;
+    // one XL selected as a whole stack is still one bin: stack first, on the rightmost
+    expect(autoPlace(layout, { kind: 'column', columnId: lone }, tier.id)).toMatchObject({ ok: true, mode: 'stack', targetColumnId: shelfOf(layout, tier.id).columns[3].id });
+    layout = must(addBin(layout, T.XL, top.id)).layout; // now a stack of two: 14" tall
+    expect(autoPlace(layout, { kind: 'column', columnId: lone }, tier.id).ok).toBe(false); // 3 × 7 = 21" on any of them
+    const xs = (shelfOf(layout, tier.id).columns[0] as StackColumn).id;
+    layout = must(removeSelection(layout, { kind: 'column', columnId: xs })).layout;
+    expect(autoPlace(layout, { kind: 'column', columnId: lone }, tier.id)).toMatchObject({ ok: true, mode: 'floor', x: 0 });
   });
 });
 
@@ -206,7 +350,7 @@ describe('stacking', () => {
 describe('editing & validation', () => {
   it('flags conflicts created by changing a bin type size', () => {
     let { layout, tier } = setup();
-    for (let i = 0; i < 4; i++) layout = must(addBin(layout, T.XL, tier.id)).layout;
+    layout = sideBySide(layout, T.XL, tier.id, 4);
     expect(validateLayout(layout).filter((p) => p.level === 'error')).toHaveLength(0);
     const bigger = { ...layout, binTypes: layout.binTypes.map((t) => (t.id === T.XL ? { ...t, w: 17.5 } : t)) };
     const errors = validateLayout(bigger).filter((p) => p.level === 'error');
@@ -251,7 +395,7 @@ describe('editing & validation', () => {
 
   it('refuses to compact when the row would run past the shelf edge', () => {
     let { layout, tier } = setup();
-    for (let i = 0; i < 4; i++) layout = must(addBin(layout, T.XL, tier.id)).layout; // 66.75" of 70"
+    layout = sideBySide(layout, T.XL, tier.id, 4); // 66.75" of 70"
     const wider = { ...layout, settings: { ...layout.settings, gap: 2 } }; // now needs 4 × 16.5 + 3 × 2 = 72"
     const r = compactShelf(wider, tier.id);
     expect(r.ok).toBe(false);
@@ -262,7 +406,7 @@ describe('editing & validation', () => {
 
   it('flags and counts every offending column, even when the message is identical', () => {
     let { layout, tier } = setup();
-    for (let i = 0; i < 2; i++) layout = must(addBin(layout, T.L, tier.id)).layout;
+    layout = sideBySide(layout, T.L, tier.id, 2);
     for (const c of layout.units[0].shelves[1].columns)
       layout = must(drop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: c.x, y: 8 })).layout;
     expect(validateLayout(layout)).toHaveLength(0);

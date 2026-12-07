@@ -129,19 +129,23 @@ export function touch(l: Layout): Layout {
   return l;
 }
 
-/** Move something to a shelf at the first spot that fits. */
-export function moveToShelf(layout: Layout, payload: DragPayload, shelfId: string): OpResult {
-  return applyDrop(layout, payload, autoPlace(layout, payload, shelfId));
+/** Move something to a shelf, at the spot autoPlace picks: one bin on a stack first, anything else on the floor. */
+export function moveToShelf(layout: Layout, payload: DragPayload, shelfId: string, preferColumnId?: string | null): OpResult {
+  return applyDrop(layout, payload, autoPlace(layout, payload, shelfId, preferColumnId));
 }
 
 export function moveToHolding(layout: Layout, payload: DragPayload): OpResult {
   return applyDrop(layout, payload, { ok: true, mode: 'holding' });
 }
 
-/** Add a new bin of a type to a shelf (auto-placed) or to the holding area. */
-export function addBin(layout: Layout, typeId: string, shelfId: string | null): OpResult {
+/**
+ * Add a new bin of a type to a shelf or to the holding area. On a shelf it goes
+ * on a stack first: `preferColumnId` (the selected stack) if that can take it,
+ * else the rightmost identical stack with room, else a new column.
+ */
+export function addBin(layout: Layout, typeId: string, shelfId: string | null, preferColumnId?: string | null): OpResult {
   const payload: DragPayload = { kind: 'new-bin', typeId };
-  return shelfId ? moveToShelf(layout, payload, shelfId) : moveToHolding(layout, payload);
+  return shelfId ? moveToShelf(layout, payload, shelfId, preferColumnId) : moveToHolding(layout, payload);
 }
 
 export function newItem(patch: Partial<CustomItem> = {}): CustomItem {

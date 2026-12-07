@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
-  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  binCount, centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, trayCard,
 } from './helpers';
 
@@ -26,7 +26,7 @@ test.describe('two tabs on the same layout', () => {
   test('a tab that fell behind never overwrites the other tab’s work', async ({ page: tab1, context }) => {
     await openEmpty(tab1);
     await addBin(tab1, 'XL');
-    await expectSaved(tab1, (l) => expect(columnCount(l)).toBe(1));
+    await expectSaved(tab1, (l) => expect(binCount(l)).toBe(1));
 
     const tab2 = await context.newPage();
     await tab2.goto('/');
@@ -36,7 +36,7 @@ test.describe('two tabs on the same layout', () => {
     // tab 1 carries on; tab 2 is now behind and says so
     await addBin(tab1, 'XL');
     await addBin(tab1, 'XL');
-    await expectSaved(tab1, (l) => expect(columnCount(l)).toBe(3));
+    await expectSaved(tab1, (l) => expect(binCount(l)).toBe(3));
     await expect(banner(tab2)).toHaveText(STALE + 'Reload');
     await expect(tab2.locator('.save-state')).toHaveText('Not saved');
 
@@ -45,22 +45,22 @@ test.describe('two tabs on the same layout', () => {
     await banner(tab2).getByRole('button', { name: 'Reload' }).click();
     await expect(stageBins(tab2)).toHaveCount(3);
     await expect(banner(tab2)).toHaveCount(0);
-    expect(columnCount(await savedLayout(tab1))).toBe(3);
+    expect(binCount(await savedLayout(tab1))).toBe(3);
 
     // tab 2 is current again: its edit saves, and now tab 1 is the stale one
     await addBin(tab2, 'L');
-    await expectSaved(tab2, (l) => expect(columnCount(l)).toBe(4));
+    await expectSaved(tab2, (l) => expect(binCount(l)).toBe(4));
     await expect(banner(tab1)).toHaveText(STALE + 'Reload');
 
     // closing the stale tab, untouched, changes nothing in storage
     await closeTab(tab1);
-    expect(columnCount(await savedLayout(tab2))).toBe(4);
+    expect(binCount(await savedLayout(tab2))).toBe(4);
   });
 
   test('a change this tab was never told about is still not overwritten', async ({ page }) => {
     await openEmpty(page);
     await addBin(page, 'XL');
-    await expectSaved(page, (l) => expect(columnCount(l)).toBe(1));
+    await expectSaved(page, (l) => expect(binCount(l)).toBe(1));
     // another tab's save, without the storage event reaching this one
     await page.evaluate((key) => {
       const s = JSON.parse(localStorage.getItem(key)!);
@@ -72,7 +72,7 @@ test.describe('two tabs on the same layout', () => {
     await expect(banner(page)).toHaveText(STALE + 'Reload');
     const saved = await savedLayout(page);
     expect(saved.name).toBe('Changed elsewhere');
-    expect(columnCount(saved)).toBe(1);
+    expect(binCount(saved)).toBe(1);
   });
 });
 

@@ -41,7 +41,7 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
                 // A real click handler, so mouse, Enter/Space and assistive tech all add the same way.
                 onClick={() => onAdd(t.id)}
                 aria-label={`Add ${t.code} bin, ${fmt(t.w)} by ${fmt(t.d)} by ${fmt(t.h)} inches`}
-                title={`${t.name}\n${fmt(t.w)}″ wide × ${fmt(t.d)}″ deep × ${fmt(t.h)}″ tall\nDrag onto the shelf, or click to add it to this shelf.`}
+                title={`${t.name}\n${fmt(t.w)}″ wide × ${fmt(t.d)}″ deep × ${fmt(t.h)}″ tall\nDrag onto the shelf, or click to add it to this shelf: on a matching stack while one has room, else in a new column.`}
               >
                 <BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />
                 <span className="bin-card-code">{t.code}</span>

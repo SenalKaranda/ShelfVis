@@ -24,10 +24,10 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { addBin, touch, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
+  countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
 } from './model/rules';
 import { readSkipped } from './model/storage';
-import type { Layout } from './model/types';
+import type { Layout, Selection } from './model/types';
 import { download } from './render/download';
 import { useLatest } from './state/useLatest';
 import { useStore } from './state/useStore';
@@ -115,7 +115,8 @@ export default function App() {
   function addHere(typeId: string) {
     if (!shelfId) return;
     blurActive(true);
-    const r = addBin(layoutRef.current, typeId, shelfId);
+    // Stack first: on the selected stack if it can take one more of these.
+    const r = addBin(layoutRef.current, typeId, shelfId, columnOf(layoutRef.current, selection));
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
     run(r);
     nav.focusLabel();
@@ -419,6 +420,13 @@ export default function App() {
 
 const EMPTY = new Set<string>();
 const ZOOMS = [1, 1.5, 2, 3];
+
+/** The stack or item column a selection is (in). */
+function columnOf(layout: Layout, sel: Selection): string | null {
+  if (sel?.kind === 'column') return sel.columnId;
+  if (sel?.kind === 'bin') return findBin(layout, sel.binId)?.ref.column.id ?? null;
+  return null;
+}
 
 function isPristine(l: Layout) {
   return l.holding.length === 0 && l.units.every((u) => u.shelves.every((s) => s.columns.length === 0));

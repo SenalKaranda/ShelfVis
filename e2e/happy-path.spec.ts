@@ -1,5 +1,5 @@
 import {
-  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, savedLayout, SHELF, stageBins, test,
+  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, savedLayout, SHELF, stageBins, stageColumns, test,
   toasts, trayCard,
 } from './helpers';
 
@@ -184,6 +184,9 @@ test.describe('placement rules', () => {
   });
 });
 
+/** Unit 1 › T3 as [left edge, bins in the stack] per column. */
+const shape = (l: typeof DEMO) => l.units[0].shelves[1].columns.map((c) => (c.kind === 'stack' ? [c.x, c.bins.length] : [c.x, 'item']));
+
 /** Left edges (inches) of everything on Unit 2 › T3. */
 const lefts = (l: typeof DEMO) => l.units[1].shelves[1].columns.map((c) => c.x);
 
@@ -226,6 +229,32 @@ test.describe('working on a shelf', () => {
       const labels = l.units[1].shelves[1].columns.flatMap((c) => (c.kind === 'stack' ? c.bins.map((b) => b.label) : []));
       expect(labels).toContain('Spare screws');
     });
+  });
+
+  test('clicking a size six times builds one stack, and starts a second column only at the height limit', async ({ page }) => {
+    await openEmpty(page); // Unit 1 › Tier 3: 17" clear, no headroom. S bins are 3" tall, so five fit.
+    for (let n = 1; n <= 5; n++) {
+      await trayCard(page, 'S').click();
+      await expect(stageBins(page)).toHaveCount(n);
+      await expect(stageColumns(page)).toHaveCount(1);
+      // the new bin is selected, on top, with the cursor in its label
+      await expect(inspector(page).locator('.loc-code')).toHaveText(`U1-T3-C1-L${n}`);
+      await expect(inspector(page).getByRole('textbox', { name: 'Label' })).toBeFocused();
+    }
+    await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5]]));
+
+    await trayCard(page, 'S').click();
+    await expect(stageColumns(page)).toHaveCount(2);
+    await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T3-C2-L1');
+    await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4, 1]]));
+
+    // with the full stack selected, the next one goes on the stack that still has room
+    await stageBins(page).first().click();
+    await trayCard(page, 'S').click();
+    await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T3-C2-L2');
+    // a different size cannot stack on either: it gets its own column
+    await trayCard(page, 'XS').click();
+    await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4, 2], [8, 1]]));
   });
 
   test('the keyboard works on the selection: arrows nudge, Ctrl+D copies, Delete removes, undo and redo step through it', async ({ page }) => {

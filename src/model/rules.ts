@@ -395,35 +395,59 @@ export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTa
 }
 
 /**
- * Find a spot on a shelf automatically: leftmost free floor space first,
- * then on top of an identical stack that has room.
+ * Find a spot on a shelf automatically.
+ *
+ * One bin goes on a stack before it takes up floor:
+ *  1. on top of the stack named by `preferColumnId` (the selected one), if it is
+ *     on this shelf, holds the same bin type and has height room;
+ *  2. else on top of the rightmost identical stack that has room;
+ *  3. else in a new column at the first free floor spot.
+ *
+ * Whole stacks and custom items take the first free floor spot; a stack that
+ * finds none may still go on top of an identical stack that has room for it.
  */
-export function autoPlace(layout: Layout, payload: DragPayload, shelfId: string): DropResult {
+export function autoPlace(layout: Layout, payload: DragPayload, shelfId: string, preferColumnId?: string | null): DropResult {
   const info = payloadInfo(layout, payload);
   const found = findShelf(layout, shelfId);
   if (!info || !found) return { ok: false, mode: 'floor', reason: 'Nothing to place.' };
   const { shelf } = found;
+  // Too deep, too wide or too tall for this shelf: no spot on it can work, on the floor or on a stack.
   const fit = checkFit(layout, shelf, info);
-  const x = findFreeX(layout, shelf, info.w, info.vacates);
-  if (fit.ok && x !== null) return { ok: true, mode: 'floor', shelfId, x, previewX: x, previewW: info.w, previewH: info.h };
-
-  if (info.typeId) {
-    for (const c of sortedColumns(shelf)) {
-      if (c.kind !== 'stack' || c.typeId !== info.typeId || c.id === info.sourceColumnId) continue;
-      const t = typeOf(layout, c);
-      const n = c.bins.length + Math.max(1, info.count);
-      if (stackHeight(t, n) <= usableHeight(layout, shelf) + EPS) {
-        return { ok: true, mode: 'stack', shelfId, targetColumnId: c.id, index: c.bins.length, previewX: c.x, previewW: t.w, previewH: stackHeight(t, n) };
-      }
-    }
-  }
   if (!fit.ok) return { ok: false, mode: 'floor', shelfId, reason: fit.reason };
-  return {
-    ok: false,
-    mode: 'floor',
-    shelfId,
-    reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${inch(largestFree(layout, shelf, info.vacates))}, needs ${inch(info.w)}${info.typeId ? ', and no identical stack has room on top' : ''}.`,
+
+  const usable = usableHeight(layout, shelf);
+  const onTopOf = (c: Column | undefined): DropResult | null => {
+    if (!c || c.kind !== 'stack' || c.typeId !== info.typeId || c.id === info.sourceColumnId) return null;
+    const t = typeOf(layout, c);
+    const h = stackHeight(t, c.bins.length + Math.max(1, info.count));
+    if (h > usable + EPS) return null;
+    return { ok: true, mode: 'stack', shelfId, targetColumnId: c.id, index: c.bins.length, previewX: c.x, previewW: t.w, previewH: h };
   };
+  const onAStack = (order: Column[]): DropResult | null => {
+    for (const c of order) {
+      const r = onTopOf(c);
+      if (r) return r;
+    }
+    return null;
+  };
+  const onTheFloor = (): DropResult | null => {
+    const x = findFreeX(layout, shelf, info.w, info.vacates);
+    return x === null ? null : { ok: true, mode: 'floor', shelfId, x, previewX: x, previewW: info.w, previewH: info.h };
+  };
+
+  const columns = sortedColumns(shelf);
+  const placed =
+    info.count === 1
+      ? (onTopOf(shelf.columns.find((c) => c.id === preferColumnId)) ?? onAStack(columns.reverse()) ?? onTheFloor())
+      : (onTheFloor() ?? onAStack(columns));
+  return (
+    placed ?? {
+      ok: false,
+      mode: 'floor',
+      shelfId,
+      reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${inch(largestFree(layout, shelf, info.vacates))}, needs ${inch(info.w)}${info.typeId ? ', and no identical stack has room on top' : ''}.`,
+    }
+  );
 }
 
 // ---------------------------------------------------------------------------
