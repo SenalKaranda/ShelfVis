@@ -56,8 +56,9 @@ export function columnDims(layout: Layout, col: Column): Dims {
   return { w: t.w, d: t.d, h: stackHeight(t, col.bins.length) };
 }
 
+/** Tallest stack a shelf accepts: clear height minus headroom (never negative). */
 export function usableHeight(layout: Layout, shelf: Shelf): number {
-  return shelf.h - layout.settings.headroom;
+  return Math.max(0, shelf.h - layout.settings.headroom);
 }
 
 export function describeColumn(layout: Layout, col: Column): string {
@@ -170,9 +171,13 @@ export function largestFree(layout: Layout, shelf: Shelf, exclude?: ReadonlySet<
   return freeIntervals(layout, shelf, exclude).reduce((m, [a, b]) => Math.max(m, b - a), 0);
 }
 
-/** Total width not covered by columns (ignores gaps). */
-export function usedWidth(layout: Layout, shelf: Shelf): number {
-  return shelf.columns.reduce((s, c) => s + columnDims(layout, c).w, 0);
+/**
+ * The one definition of "free" width shown anywhere in the app: the width you
+ * can still place things in, i.e. what is left after keeping the gap from
+ * every neighbour.
+ */
+export function freeWidth(layout: Layout, shelf: Shelf): number {
+  return freeIntervals(layout, shelf).reduce((s, [a, b]) => s + (b - a), 0);
 }
 
 export function checkFit(layout: Layout, shelf: Shelf, c: Dims & { label: string }): Check {
@@ -302,8 +307,10 @@ export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTa
 
   // --- Stack mode: ghost centre over an identical stack -------------------
   const cx = target.x + info.w / 2;
+  // A column the payload empties (a whole stack, or a lone bin) is not a
+  // stacking target: moving it a little is a floor move, not "stack on itself".
   const under = shelf.columns.find((c) => {
-    if (payload.kind === 'column' && c.id === info.sourceColumnId) return false;
+    if (info.vacates.has(c.id)) return false;
     const w = columnDims(layout, c).w;
     return cx >= c.x - EPS && cx <= c.x + w + EPS;
   });
@@ -418,11 +425,38 @@ export interface Problem {
   columnId?: string;
 }
 
+/** Stable identity of a problem: the same message on two columns is two problems. */
+export function problemKey(p: Problem): string {
+  return `${p.columnId ?? ''}|${p.message}`;
+}
+
+/**
+ * Settings and bin sizes that make no physical sense. The UI and file import
+ * refuse to create these; data saved by older versions may still contain them.
+ */
+export function structuralProblems(layout: Layout): string[] {
+  const out: string[] = [];
+  for (const t of layout.binTypes) {
+    if (t.overlap >= t.h)
+      out.push(`${t.code}: stack overlap (${inch(t.overlap)}) must be less than the bin height (${inch(t.h)}).`);
+  }
+  let shortest: { unit: Unit; shelf: Shelf } | null = null;
+  for (const r of allShelves(layout)) if (!shortest || r.shelf.h < shortest.shelf.h) shortest = r;
+  if (shortest && layout.settings.headroom >= shortest.shelf.h)
+    out.push(
+      `Headroom (${inch(layout.settings.headroom)}) must be less than the shortest shelf: ${shelfLabel(shortest.unit, shortest.shelf)} is ${inch(shortest.shelf.h)} clear.`,
+    );
+  return out;
+}
+
 export function validateLayout(layout: Layout): Problem[] {
   const out: Problem[] = [];
+  for (const message of structuralProblems(layout)) out.push({ level: 'error', message });
   for (const { unit, shelf } of allShelves(layout)) {
-    const where = shelfLabel(unit, shelf);
-    for (const c of shelf.columns) {
+    // Columns are numbered left → right (as in location codes), so two columns
+    // with the same fault read as two different lines.
+    sortedColumns(shelf).forEach((c, i) => {
+      const where = `${shelfLabel(unit, shelf)}, column ${i + 1}`;
       const dims = columnDims(layout, c);
       const label = describeColumn(layout, c);
       if (c.kind === 'stack' && !getType(layout, c.typeId))
@@ -430,7 +464,7 @@ export function validateLayout(layout: Layout): Problem[] {
       const others = new Set([c.id]);
       const chk = checkFloor(layout, shelf, { ...dims, x: c.x, label }, others);
       if (!chk.ok) out.push({ level: 'error', message: `${where}: ${chk.reason}`, shelfId: shelf.id, columnId: c.id });
-    }
+    });
   }
   // Inventory: more bins in the plan than you own.
   for (const [typeId, n] of countBins(layout)) {
@@ -438,10 +472,10 @@ export function validateLayout(layout: Layout): Problem[] {
     if (t && t.owned !== null && n.total > t.owned)
       out.push({ level: 'warning', message: `${t.code}: plan uses ${n.total} but you own ${t.owned} (need ${n.total - t.owned} more).` });
   }
-  // De-duplicate identical messages.
+  // De-duplicate per column: two columns with the same fault are two problems.
   const seen = new Set<string>();
   return out.filter((p) => {
-    const key = p.message;
+    const key = problemKey(p);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

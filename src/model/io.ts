@@ -1,10 +1,10 @@
 /**
  * Import / export: JSON (full backup), plain text and CSV.
  */
-import { DEFAULT_SETTINGS, uid } from './defaults';
+import { DEFAULT_SETTINGS, layoutName, uid } from './defaults';
 import {
-  columnDims, countBins, fmt, freeIntervals, getType, inch, locationCode, shelfLabel, sortedColumns,
-  typeOf, usableHeight, validateLayout,
+  columnDims, countBins, fmt, freeWidth, getType, inch, largestFree, locationCode, shelfLabel, sortedColumns,
+  structuralProblems, typeOf, usableHeight, validateLayout,
 } from './rules';
 import type { Bin, BinType, Column, CustomItem, Layout, Shelf, Unit } from './types';
 
@@ -35,8 +35,12 @@ const id = (v: unknown, prefix: string) => (typeof v === 'string' && v.length > 
  * Parse and sanitise a layout file. Throws ImportError with a readable
  * message if the file is not a ShelfVis layout. IDs are kept so
  * references stay intact; duplicates are re-issued.
+ *
+ * `lenient` is for data this app saved itself: it skips the cross-field checks
+ * (overlap < height, headroom < shortest shelf) that older versions did not
+ * enforce, so such a layout still opens and shows up as a problem to fix.
  */
-export function parseLayout(text: string): Layout {
+export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Layout {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -124,7 +128,7 @@ export function parseLayout(text: string): Layout {
     return { id: uniq(u.id, 'u-'), name, shelves };
   });
 
-  return {
+  const layout: Layout = {
     schema: 'shelfvis',
     version: 1,
     id: id(raw.id, 'l-'),
@@ -135,6 +139,11 @@ export function parseLayout(text: string): Layout {
     holding: parseColumns(raw.holding),
     updatedAt: new Date().toISOString(),
   };
+  if (!opts.lenient) {
+    const [bad] = structuralProblems(layout);
+    if (bad) throw new ImportError(bad);
+  }
+  return layout;
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +209,8 @@ export function exportCSV(layout: Layout): string {
   const body = rows(layout).map((r) =>
     [r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, r.w, r.d, r.h, r.x].map(csvCell).join(','),
   );
-  return [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
+  // The byte-order mark makes Excel read the file as UTF-8 (accents, ″, × …).
+  return '\uFEFF' + [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -232,7 +242,7 @@ function columnText(layout: Layout, c: Column, code: (level?: number) => string,
 export function exportText(layout: Layout): string {
   const L: string[] = [];
   const date = new Date().toLocaleString();
-  L.push(`SHELFVIS LAYOUT: ${layout.name}`);
+  L.push(`SHELFVIS LAYOUT: ${layoutName(layout)}`);
   L.push(`Exported ${date}. All sizes in inches. Columns numbered left → right, levels (L) bottom → top.`);
   L.push(`Rules: ${inch(layout.settings.gap)} gap between columns, ${inch(layout.settings.headroom)} headroom above stacks.`);
   L.push('');
@@ -241,8 +251,6 @@ export function exportText(layout: Layout): string {
     L.push(`${'='.repeat(4)} ${unit.name.toUpperCase()} ${'='.repeat(Math.max(4, 60 - unit.name.length))}`);
     unit.shelves.forEach((shelf) => {
       const cols = sortedColumns(shelf);
-      const free = freeIntervals(layout, shelf);
-      const freeTotal = free.reduce((s, [a, b]) => s + (b - a), 0);
       L.push('');
       L.push(`  ${shelf.name} (${shelf.code}) — ${fmt(shelf.w)} W × ${fmt(shelf.d)} D × ${fmt(shelf.h)} clear${shelf.open ? ' (open top)' : ''}; max stack ${fmt(usableHeight(layout, shelf))}`);
       if (!cols.length) {
@@ -252,7 +260,7 @@ export function exportText(layout: Layout): string {
       cols.forEach((c, i) => {
         L.push(...columnText(layout, c, (lvl) => locationCode(layout, c.id, lvl), '    ', `C${i + 1} @ ${fmt(c.x)}" from left: `));
       });
-      L.push(`    free width: ${fmt(freeTotal)}" (largest gap ${fmt(free.reduce((m, [a, b]) => Math.max(m, b - a), 0))}")`);
+      L.push(`    free width: ${fmt(freeWidth(layout, shelf))}" (largest space ${fmt(largestFree(layout, shelf))}")`);
     });
     L.push('');
   });

@@ -5,8 +5,8 @@
  */
 import { makeShelf, uid } from './defaults';
 import {
-  autoPlace, checkFloor, columnDims, describeColumn, findBin, findColumn, findShelf, resolveDrop, sortedColumns, stackHeight, typeOf, usableHeight,
-  type DragPayload, type DropResult, type DropTarget,
+  autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, findShelf, inch, sortedColumns, stackHeight, typeOf, usableHeight,
+  type DragPayload, type DropResult,
 } from './rules';
 import type { Bin, Column, CustomItem, ItemColumn, Layout, Selection, Shelf, StackColumn, Unit } from './types';
 
@@ -50,8 +50,10 @@ function lift(draft: Layout, payload: DragPayload, keepColumnId?: string): Lifte
         const bi = c.bins.findIndex((b) => b.id === payload.binId);
         if (bi < 0) continue;
         const [bin] = c.bins.splice(bi, 1);
-        if (c.bins.length === 0 && c.id !== keepColumnId) arr.splice(ci, 1);
-        return { kind: 'bins', typeId: c.typeId, bins: [bin], columnId: null };
+        const emptied = c.bins.length === 0 && c.id !== keepColumnId;
+        if (emptied) arr.splice(ci, 1);
+        // A lone bin takes its column with it, so the column keeps its identity when moved.
+        return { kind: 'bins', typeId: c.typeId, bins: [bin], columnId: emptied ? c.id : null };
       }
     }
     return null;
@@ -69,9 +71,29 @@ function selectionFor(l: Lifted, columnId: string): Selection {
   return { kind: 'column', columnId };
 }
 
+/** The selection to keep if a drop puts the payload back exactly where it already is; null if it moves. */
+function unchangedDrop(layout: Layout, payload: DragPayload, result: DropResult): Selection {
+  if (payload.kind === 'new-bin' || result.mode === 'holding') return null;
+  if (payload.kind === 'bin') {
+    const f = findBin(layout, payload.binId);
+    if (!f) return null;
+    const col = f.ref.column as StackColumn;
+    const sel: Selection = { kind: 'bin', binId: payload.binId };
+    if (result.mode === 'stack') return result.targetColumnId === col.id && result.index === f.binIndex ? sel : null;
+    return col.bins.length === 1 && f.ref.shelf?.id === result.shelfId && Math.abs(col.x - result.x!) < EPS ? sel : null;
+  }
+  const ref = findColumn(layout, payload.columnId);
+  if (!ref || result.mode !== 'floor' || ref.shelf?.id !== result.shelfId || Math.abs(ref.column.x - result.x!) >= EPS) return null;
+  const c = ref.column;
+  return c.kind === 'stack' && c.bins.length === 1 ? { kind: 'bin', binId: c.bins[0].id } : { kind: 'column', columnId: c.id };
+}
+
 /** Apply a drop that resolveDrop/autoPlace approved. */
 export function applyDrop(layout: Layout, payload: DragPayload, result: DropResult): OpResult {
   if (!result.ok) return { ok: false, layout, reason: result.reason };
+  // Dropped back where it came from: nothing changes (same layout object, so no undo step).
+  const same = unchangedDrop(layout, payload, result);
+  if (same) return { ok: true, layout, select: same };
   const draft = clone(layout);
   const lifted = lift(draft, payload, result.mode === 'stack' ? result.targetColumnId : undefined);
   if (!lifted) return { ok: false, layout, reason: 'Could not find what you were moving.' };
@@ -105,11 +127,6 @@ export function applyDrop(layout: Layout, payload: DragPayload, result: DropResu
 export function touch(l: Layout): Layout {
   l.updatedAt = new Date().toISOString();
   return l;
-}
-
-/** Drop at a target (resolves + applies). */
-export function drop(layout: Layout, payload: DragPayload, target: DropTarget): OpResult {
-  return applyDrop(layout, payload, resolveDrop(layout, payload, target));
 }
 
 /** Move something to a shelf at the first spot that fits. */
@@ -230,18 +247,33 @@ export function duplicate(layout: Layout, sel: Selection): OpResult {
   return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: copy.id } };
 }
 
-/** Push everything on a shelf to the left, keeping order and the gap rule. */
-export function compactShelf(layout: Layout, shelfId: string): Layout {
+/**
+ * Push everything on a shelf to the left, keeping order and the gap rule.
+ * Refused (nothing moves) if the row would no longer fit inside the shelf.
+ */
+export function compactShelf(layout: Layout, shelfId: string): OpResult {
   const draft = clone(layout);
   const shelf = draftShelf(draft, shelfId);
-  if (!shelf) return layout;
+  if (!shelf) return { ok: false, layout };
+  const gap = draft.settings.gap;
   let x = 0;
+  let end = 0;
+  let moved = false;
   for (const c of sortedColumns(shelf)) {
-    const live = shelf.columns.find((k) => k.id === c.id)!;
-    live.x = Math.round(x * 1000) / 1000;
-    x += columnDims(draft, c).w + draft.settings.gap;
+    const nx = Math.round(x * 1000) / 1000;
+    if (Math.abs(c.x - nx) > EPS) moved = true;
+    c.x = nx;
+    end = nx + columnDims(draft, c).w;
+    x = end + gap;
   }
-  return touch(draft);
+  if (end > shelf.w + EPS)
+    return {
+      ok: false,
+      layout,
+      reason: `These don't fit side by side any more: they need ${inch(Math.round(end * 1000) / 1000)} with the ${inch(gap)} gap, but the shelf is ${inch(shelf.w)} wide. Move something off the shelf first.`,
+    };
+  if (!moved) return { ok: true, layout };
+  return { ok: true, layout: touch(draft) };
 }
 
 /** Move everything on a shelf to the holding area. */

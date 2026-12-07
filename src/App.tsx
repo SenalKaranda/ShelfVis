@@ -11,11 +11,12 @@ import { PrintView } from './components/PrintView';
 import { RoomMap, type MiniDrop } from './components/RoomMap';
 import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Menu, Segmented } from './components/ui';
+import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { addBin, applyDrop, duplicate, nudge, removeSelection, type OpResult } from './model/ops';
 import {
-  allShelves, autoPlace, countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, freeIntervals, payloadInfo, resolveDrop, shelfLabel,
-  validateLayout, type DragPayload, type DropResult,
+  allShelves, autoPlace, countBins, errorColumnIds, findBin, findColumn, findShelf, fmt, freeWidth, payloadInfo, problemKey, resolveDrop, shelfLabel,
+  structuralProblems, validateLayout, type DragPayload, type DropResult,
 } from './model/rules';
 import type { Layout, Selection } from './model/types';
 import type { VisualScope } from './render/download';
@@ -150,10 +151,14 @@ export default function App() {
     else if (okMsg) toast(okMsg);
   }
 
-  function commitChecked(next: Layout, what: string) {
-    const before = new Set(problems.filter((p) => p.level === 'error').map((p) => p.message));
-    const added = validateLayout(next).filter((p) => p.level === 'error' && !before.has(p.message));
-    if (!added.length) return commit(next);
+  function commitChecked(next: Layout, what: string, key?: string) {
+    // Sizes that make no physical sense are refused outright (unless they were already like that).
+    const nonsense = new Set(structuralProblems(layout));
+    const refused = structuralProblems(next).find((m) => !nonsense.has(m));
+    if (refused) return toast(refused, 'error');
+    const before = new Set(problems.filter((p) => p.level === 'error').map(problemKey));
+    const added = validateLayout(next).filter((p) => p.level === 'error' && !before.has(problemKey(p)));
+    if (!added.length) return commit(next, key);
     setConfirmSpec({
       title: `Changing ${what} creates ${added.length} problem${added.length === 1 ? '' : 's'}`,
       body: (
@@ -356,7 +361,7 @@ export default function App() {
 
   const errorCount = problems.filter((p) => p.level === 'error').length;
   const shelfErrors = current ? problems.filter((p) => p.level === 'error' && p.shelfId === current.shelf.id).length : 0;
-  const free = current ? freeIntervals(layout, current.shelf).reduce((a, [l, r]) => a + (r - l), 0) : 0;
+  const free = current ? freeWidth(layout, current.shelf) : 0;
   const miniDrop: MiniDrop | null = dragUI?.where === 'mini' && dragUI.miniShelfId ? { shelfId: dragUI.miniShelfId, ok: !!dragUI.result?.ok } : null;
   const ThemeIcon = theme.mode === 'system' ? Monitor : theme.dark ? Moon : Sun;
   const ghostTarget = dragUI?.miniShelfId ? findShelf(layout, dragUI.miniShelfId) : null;
@@ -371,7 +376,7 @@ export default function App() {
             <span>ShelfVis</span>
           </div>
           <button className="layout-switch" onClick={() => setModal('layouts')} title="Switch, duplicate or rename layouts">
-            <span className="layout-switch-name">{layout.name}</span>
+            <span className="layout-switch-name">{layoutName(layout)}</span>
             <ChevronDown size={14} />
           </button>
 
@@ -587,10 +592,10 @@ export default function App() {
           onImport={(l, how) => {
             if (how === 'new') {
               st.addLayout(l);
-              toast(`Imported "${l.name}" as a new layout.`);
+              toast(`Imported "${layoutName(l)}" as a new layout.`);
             } else {
               commit({ ...l, id: layout.id });
-              toast(`Replaced with "${l.name}". Ctrl+Z to undo.`);
+              toast(`Replaced with "${layoutName(l)}". Ctrl+Z to undo.`);
             }
           }}
         />
@@ -602,7 +607,7 @@ export default function App() {
           onSwitch={(id) => st.switchTo(id)}
           onAdd={(l) => {
             st.addLayout(l);
-            toast(`Now editing "${l.name}".`);
+            toast(`Now editing "${layoutName(l)}".`);
           }}
           onDelete={st.deleteLayout}
           onRename={st.rename}

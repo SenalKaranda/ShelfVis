@@ -3,7 +3,7 @@
  * they also render to static markup for exports. Interactive elements carry
  * data-* attributes; the canvas handles events.
  */
-import { columnDims, fmt, freeIntervals, typeOf, usableHeight } from '../model/rules';
+import { columnDims, fmt, freeWidth, typeOf, usableHeight } from '../model/rules';
 import type { Column, Layout, Selection } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
 import { binColors, LIGHT, mix, type DrawTheme } from './theme';
@@ -155,7 +155,7 @@ export function RackDrawing(p: DrawingProps) {
             {u.shelves.map((sg) => {
               const s = sg.shelf;
               const usable = usableHeight(layout, s);
-              const free = freeIntervals(layout, s).reduce((a, [l, r]) => a + (r - l), 0);
+              const free = freeWidth(layout, s);
               const mid = (sg.topY + sg.floorY) / 2;
               return (
                 <g key={s.id}>

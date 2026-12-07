@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { columnDims, fmt, freeIntervals, typeOf } from '../model/rules';
+import { columnDims, fmt, freeWidth, typeOf } from '../model/rules';
 import type { Layout } from '../model/types';
 import { FONT } from '../render/RackDrawing';
 import type { DrawTheme } from '../render/theme';
@@ -46,7 +46,7 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                 y = floor + BOARD;
                 const cur = s.id === currentShelfId;
                 const hot = drop?.shelfId === s.id ? drop : null;
-                const free = freeIntervals(layout, s).reduce((a, [l, r]) => a + (r - l), 0);
+                const free = freeWidth(layout, s);
                 const x0 = GUT + POST;
                 const n = s.columns.reduce((a, c) => a + (c.kind === 'stack' ? c.bins.length : 1), 0);
                 return (

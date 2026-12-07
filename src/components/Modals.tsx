@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { defaultLayout, uid } from '../model/defaults';
+import { defaultLayout, layoutName, uid } from '../model/defaults';
 import { exportCSV, exportJSON, exportText, ImportError, parseLayout } from '../model/io';
 import { addItem, addShelf, addUnit, moveShelf, newItem, removeShelf, removeUnit, touch, updateShelf, updateUnit } from '../model/ops';
 import { countBins, type Problem } from '../model/rules';
@@ -210,7 +210,7 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
         <InchField label="Gap between neighbours" value={s.gap} allowZero onCommit={(gap) => set({ gap }, 'gap')} />
         <p className="hint">Side-to-side space kept between stacks and items so you can grab them. 0 = they can touch.</p>
         <InchField label="Headroom above stacks" value={s.headroom} allowZero onCommit={(headroom) => set({ headroom }, 'headroom')} />
-        <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. The dashed line on each shelf shows the limit.</p>
+        <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. The dashed line on each shelf shows the limit. Must be less than your shortest shelf.</p>
         <InchField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
         <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within 1".</p>
       </div>
@@ -386,7 +386,7 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
               <p>Ready to import <b>{pending.name}</b>: {pending.units.length} units, {pending.binTypes.length} bin types, last changed {new Date(pending.updatedAt).toLocaleString()}.</p>
               <div className="btn-row">
                 <button className="btn btn-primary" onClick={() => { onImport(pending, 'new'); onClose(); }}>Import as a new layout</button>
-                <button className="btn btn-danger" onClick={() => { onImport(pending, 'replace'); onClose(); }}>Replace "{layout.name}"</button>
+                <button className="btn btn-danger" onClick={() => { onImport(pending, 'replace'); onClose(); }}>Replace "{layoutName(layout)}"</button>
               </div>
             </div>
           )}
@@ -414,24 +414,24 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
   return (
     <Modal title="Layouts" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser.</p>
-      <TextField label="Name of current layout" value={active.name} onChange={onRename} />
+      <TextField label="Name of current layout" value={active.name} onChange={onRename} placeholder="Untitled layout" />
       <ul className="layout-list">
         {layouts.map((l) => {
           const bins = [...countBins(l).values()].reduce((a, n) => a + n.total, 0);
           return (
             <li key={l.id} className={l.id === activeId ? 'on' : ''}>
               <button className="linkish" onClick={() => onSwitch(l.id)} disabled={l.id === activeId}>
-                <b>{l.name}</b>
+                <b>{layoutName(l)}</b>
               </button>
               <span className="muted small"> · {l.units.length} units · {bins} bins · {new Date(l.updatedAt).toLocaleString()}</span>
-              <button className="btn-icon btn-danger-icon" aria-label={`Delete ${l.name}`} title="Delete"
-                onClick={() => confirm({ title: `Delete "${l.name}"?`, body: <p>This can't be undone. Download a backup first if you might want it back.</p>, confirm: 'Delete layout', danger: true, onConfirm: () => onDelete(l.id) })}><Trash2 size={16} /></button>
+              <button className="btn-icon btn-danger-icon" aria-label={`Delete ${layoutName(l)}`} title="Delete"
+                onClick={() => confirm({ title: `Delete "${layoutName(l)}"?`, body: <p>This can't be undone. Download a backup first if you might want it back.</p>, confirm: 'Delete layout', danger: true, onConfirm: () => onDelete(l.id) })}><Trash2 size={16} /></button>
             </li>
           );
         })}
       </ul>
       <div className="btn-row">
-        <button className="btn" onClick={() => onAdd({ ...structuredClone(active), id: uid('l-'), name: `${active.name} (copy)`, updatedAt: new Date().toISOString() })}>Duplicate current</button>
+        <button className="btn" onClick={() => onAdd({ ...structuredClone(active), id: uid('l-'), name: `${layoutName(active)} (copy)`, updatedAt: new Date().toISOString() })}>Duplicate current</button>
         <button className="btn" onClick={() => onAdd(defaultLayout(`Layout ${layouts.length + 1}`))}>New blank layout</button>
       </div>
     </Modal>

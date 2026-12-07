@@ -5,7 +5,7 @@ import {
   type OpResult,
 } from '../model/ops';
 import {
-  columnDims, countBins, findBin, findColumn, findShelf, fmt, largestFree, locationCode, shelfLabel, typeOf, usableHeight, usedWidth,
+  columnDims, countBins, findBin, findColumn, findShelf, fmt, freeWidth, inch, largestFree, locationCode, shelfLabel, typeOf, usableHeight,
   type DragPayload, type Problem,
 } from '../model/rules';
 import type { Layout, Selection, StackColumn } from '../model/types';
@@ -227,8 +227,8 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
     <div className="panel">
       {f && (() => {
         const s = f.shelf;
-        const used = usedWidth(layout, s);
-        const pct = Math.min(100, (used / s.w) * 100);
+        const free = freeWidth(layout, s);
+        const pct = Math.max(0, Math.min(100, (1 - free / s.w) * 100));
         const bins = s.columns.reduce((a, c) => a + (c.kind === 'stack' ? c.bins.length : 0), 0);
         const items = s.columns.filter((c) => c.kind === 'item').length;
         const set = (patch: Parameters<typeof updateShelf>[2], what: string) => api.commitChecked(updateShelf(layout, s.id, patch), what);
@@ -240,9 +240,9 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
               <input className="code-input" value={s.code} aria-label="Shelf code" title="Short code used in location labels"
                 onChange={(e) => api.commit(updateShelf(layout, s.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }), `${s.id}:code`)} />
             </div>
-            <div className="meter" title={`${fmt(used)}″ of ${fmt(s.w)}″ width used`}>
+            <div className="meter" title={`${fmt(free)}″ of ${fmt(s.w)}″ can still be used, after keeping the ${inch(layout.settings.gap)} gap between neighbours`}>
               <div className="meter-bar"><span style={{ width: `${pct}%` }} /></div>
-              <div className="meter-text"><b>{fmt(s.w - used)}″</b> free across <span className="muted">· largest gap {fmt(largestFree(layout, s))}″</span></div>
+              <div className="meter-text"><b>{fmt(free)}″</b> free <span className="muted">· largest space {fmt(largestFree(layout, s))}″</span></div>
             </div>
             <div className="stat-grid">
               <div><b>{bins}</b><span>bins</span></div>
@@ -259,7 +259,7 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
               <span>Open top (nothing above it)</span>
             </label>
             <div className="actions">
-              <button className="btn btn-sm" onClick={() => api.commit(compactShelf(layout, s.id))} disabled={!s.columns.length} title="Close the gaps, keeping the order"><AlignStartVertical size={14} /> Push all left</button>
+              <button className="btn btn-sm" onClick={() => api.run(compactShelf(layout, s.id))} disabled={!s.columns.length} title="Close the gaps, keeping the order"><AlignStartVertical size={14} /> Push all left</button>
               <button className="btn btn-sm" onClick={() => api.commit(clearShelf(layout, s.id))} disabled={!s.columns.length} title="Move everything to the holding area"><Eraser size={14} /> Clear to holding</button>
             </div>
           </>

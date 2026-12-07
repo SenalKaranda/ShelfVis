@@ -13,6 +13,11 @@ export const PALETTE = [
   '#9333ea', '#65a30d',
 ];
 
+/** What to show for a layout whose name was left blank. */
+export function layoutName(l: { name: string }): string {
+  return l.name.trim() || 'Untitled layout';
+}
+
 export const DEFAULT_SETTINGS: Settings = { gap: 0.25, headroom: 0.5, snap: 0.25 };
 
 /** The owner's bins, as measured (W × L(depth) × H). Editable in the app. */
