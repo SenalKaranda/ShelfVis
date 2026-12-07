@@ -187,13 +187,19 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     else if (colEl) p.onOpen({ kind: 'column', columnId: colEl.getAttribute('data-col-id')! });
   }
 
-  const st: ColumnStyle = {
-    theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds: p.fadedIds, minIn: 6 / scale,
-  };
   const usable = usableHeight(layout, shelf);
   const frameL = g.x0 - POST;
   const frameR = g.x0 + shelf.w;
   const prev = p.preview?.result.shelfId === shelf.id && p.preview.result.mode !== 'holding' ? p.preview : null;
+  // Neighbours the drop would push aside: faded where they are, outlined where they would end up.
+  const pushed = (prev?.result.ok ? (prev.result.moves ?? []) : []).flatMap((m) => {
+    const c = shelf.columns.find((k) => k.id === m.columnId);
+    return c ? [{ id: c.id, x: g.x0 + m.x, ...columnDims(layout, c) }] : [];
+  });
+  const fadedIds = pushed.length ? new Set([...p.fadedIds, ...pushed.map((m) => m.id)]) : p.fadedIds;
+  const st: ColumnStyle = {
+    theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, minIn: 6 / scale,
+  };
 
   // ticks for the ruler
   const ticks: number[] = [];
@@ -236,7 +242,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                 const sel = selectedColId === c.id;
                 const err = p.errorIds.has(c.id);
                 return (
-                  <g key={c.id} data-col-id={c.id} style={{ cursor: 'grab' }} opacity={p.fadedIds.has(c.id) ? 0.3 : 1}>
+                  <g key={c.id} data-col-id={c.id} style={{ cursor: 'grab' }} opacity={fadedIds.has(c.id) ? 0.3 : 1}>
                     <title>{`${label}: ${fmt(d.w)} wide × ${fmt(d.d)} deep — ${fmt(shelf.d - d.d)} in left behind it`}</title>
                     <rect x={x} y={y} width={d.w} height={d.d} rx={0.35} fill={k.body} stroke={sel ? th.select : err ? th.error : k.stroke}
                       strokeWidth={sel ? 0.3 : 0.1} strokeDasharray={err && !sel ? '0.8 0.4' : undefined} />
@@ -247,6 +253,10 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                   </g>
                 );
               })}
+              {pushed.map((m) => (
+                <rect key={m.id} x={m.x} y={g.planBottom - m.d} width={m.w} height={m.d} rx={0.35}
+                  fill={th.ink} fillOpacity={0.05} stroke={th.ink} strokeWidth={0.14} strokeDasharray="0.5 0.35" style={{ pointerEvents: 'none' }} />
+              ))}
               {prev?.result.previewW && (
                 <rect x={g.x0 + (prev.result.previewX ?? 0)} y={g.planBottom - prev.d} width={prev.result.previewW} height={prev.d} rx={0.35}
                   fill={prev.result.ok ? th.ok : th.error} fillOpacity={0.18} stroke={prev.result.ok ? th.ok : th.error} strokeWidth={0.18} strokeDasharray="0.7 0.35" style={{ pointerEvents: 'none' }} />
@@ -288,6 +298,10 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
             ))}
           </g>
 
+          {pushed.map((m) => (
+            <rect key={m.id} data-pushed={m.id} x={m.x} y={g.floorY - m.h} width={m.w} height={m.h} rx={0.4}
+              fill={th.ink} fillOpacity={0.05} stroke={th.ink} strokeWidth={0.16} strokeDasharray="0.5 0.35" style={{ pointerEvents: 'none' }} />
+          ))}
           {prev?.result.previewW && (
             <g style={{ pointerEvents: 'none' }}>
               <rect x={g.x0 + (prev.result.previewX ?? 0)} y={g.floorY - (prev.result.previewH ?? 1)} width={prev.result.previewW} height={prev.result.previewH} rx={0.4}

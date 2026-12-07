@@ -73,7 +73,7 @@ function selectionFor(l: Lifted, columnId: string): Selection {
 
 /** The selection to keep if a drop puts the payload back exactly where it already is; null if it moves. */
 function unchangedDrop(layout: Layout, payload: DragPayload, result: DropResult): Selection {
-  if (payload.kind === 'new-bin' || result.mode === 'holding') return null;
+  if (payload.kind === 'new-bin' || result.mode === 'holding' || result.moves?.length) return null;
   if (payload.kind === 'bin') {
     const f = findBin(layout, payload.binId);
     if (!f) return null;
@@ -88,7 +88,7 @@ function unchangedDrop(layout: Layout, payload: DragPayload, result: DropResult)
   return c.kind === 'stack' && c.bins.length === 1 ? { kind: 'bin', binId: c.bins[0].id } : { kind: 'column', columnId: c.id };
 }
 
-/** Apply a drop that resolveDrop/autoPlace approved. */
+/** Apply a drop that resolveDrop/autoPlace approved, together with any neighbours it pushes aside. */
 export function applyDrop(layout: Layout, payload: DragPayload, result: DropResult): OpResult {
   if (!result.ok) return { ok: false, layout, reason: result.reason };
   // Dropped back where it came from: nothing changes (same layout object, so no undo step).
@@ -111,6 +111,12 @@ export function applyDrop(layout: Layout, payload: DragPayload, result: DropResu
   if (result.mode === 'floor') {
     const shelf = draftShelf(draft, result.shelfId!);
     if (!shelf) return { ok: false, layout, reason: 'Unknown shelf.' };
+    // The neighbours it pushes aside move in the same step: one change, one undo.
+    for (const m of result.moves ?? []) {
+      const pushed = shelf.columns.find((c) => c.id === m.columnId);
+      if (!pushed) return { ok: false, layout, reason: 'The shelf changed while you were dragging. Try again.' };
+      pushed.x = m.x;
+    }
     const col = makeColumn(result.x!);
     shelf.columns.push(col);
     return { ok: true, layout: touch(draft), select: selectionFor(lifted, col.id) };

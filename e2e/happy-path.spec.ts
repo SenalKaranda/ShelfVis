@@ -1,5 +1,5 @@
 import {
-  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, savedLayout, SHELF, stageBins, stageColumns, test,
+  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, pxPerInch, savedLayout, SHELF, stageBins, stageColumns, test,
   toasts, trayCard,
 } from './helpers';
 
@@ -313,6 +313,52 @@ test.describe('working on a shelf', () => {
     await expect(ghost).toHaveCount(0);
     await expect(toasts(page)).toContainText('Too tall: 3 × MT');
     await expect(stageBins(page)).toHaveCount(17);
+  });
+
+  test('dropping on an occupied spot pushes the neighbour aside, in one undo step', async ({ page }) => {
+    await gotoShelf(page, SHELF.U2_T3); // an XL stack at 0–16.5 and the MT "Paper" at 16.75–27.75
+    const paper = page.locator('.stage-host [data-bin-id]', { hasText: 'Paper' });
+    const spot = await centre(paper);
+    const inch = await pxPerInch(page);
+    // an L bin (8" wide) aimed 2" left of the middle of "Paper": squarely on its spot
+    await dragTo(page, await centre(trayCard(page, 'L')), { x: spot.x - 2 * inch, y: spot.y });
+    const ghost = page.locator('.drag-ghost');
+    await expect(ghost).toHaveClass(/ok/);
+    await expect(ghost).toContainText('16.75″ from the left · pushes its neighbour aside');
+    // the neighbour is outlined where it would end up: 8¼" to the right of where it is
+    const outline = page.locator('.stage-host [data-pushed]');
+    await expect(outline).toHaveCount(1);
+    const [from, to] = [(await paper.boundingBox())!, (await outline.boundingBox())!];
+    expect((to.x - from.x) / inch).toBeCloseTo(8.25, 0);
+    expect(to.width / inch).toBeCloseTo(11, 0);
+    await page.mouse.up();
+
+    await expect(outline).toHaveCount(0);
+    await expect(stageBins(page)).toHaveCount(4);
+    await expect(inspector(page).locator('.eyebrow').first()).toContainText('L bin');
+    // XL untouched, "Paper" pushed from 16.75 to 25, the new L where it was dropped
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 25, 16.75]));
+
+    await page.keyboard.press('Escape'); // leave the new bin's label
+    await page.keyboard.press('Control+z');
+    await expect(stageBins(page)).toHaveCount(3);
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 16.75]));
+  });
+
+  test('a drop with nowhere to push the neighbours is refused, and says how much room is missing', async ({ page }) => {
+    await gotoShelf(page, SHELF.U1_T3); // seven stacks; 2.75" free
+    const before = await savedLayout(page);
+    const spot = await centre(page.locator('.stage-host [data-bin-id]', { hasText: 'Mice' }));
+    await dragTo(page, await centre(trayCard(page, 'L')), { x: spot.x - 2 * (await pxPerInch(page)), y: spot.y });
+    const ghost = page.locator('.drag-ghost');
+    await expect(ghost).toHaveClass(/bad/);
+    const reason = 'Bins only stack on identical bins: L can\'t go on MT. No room to push things aside: L bin needs 8", and only 2.75" is free on this shelf.';
+    await expect(ghost).toContainText(reason);
+    await expect(page.locator('.stage-host [data-pushed]')).toHaveCount(0);
+    await page.mouse.up();
+    await expect(toasts(page)).toHaveText(reason);
+    await expect(stageBins(page)).toHaveCount(17);
+    expect(await savedLayout(page)).toEqual(before);
   });
 
   test('dropping on a room-map shelf sends the bin there and stays put', async ({ page }) => {

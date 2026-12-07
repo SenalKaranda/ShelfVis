@@ -6,6 +6,7 @@
  *  2. Depth must not exceed the shelf depth.
  *  3. Height (whole stack) must not exceed shelf clear height − headroom.
  *  4. Columns must stay inside the shelf width and keep `gap` from neighbours.
+ *     Dropping something where a neighbour is slides the neighbours aside (see `shove`).
  *  5. Bins only stack on identical bins (same bin type).
  *  6. Custom items sit directly on the shelf; nothing stacks on them and
  *     they never go on top of bins.
@@ -290,12 +291,20 @@ export type DropTarget =
   | { area: 'shelf'; shelfId: string; /** desired left edge */ x: number; /** pointer height above shelf floor */ y: number }
   | { area: 'holding' };
 
+/** A column that has to slide sideways to make room for a drop, and where its left edge ends up. */
+export interface ColumnMove {
+  columnId: string;
+  x: number;
+}
+
 export interface DropResult {
   ok: boolean;
   reason?: string;
   mode: 'floor' | 'stack' | 'holding';
   shelfId?: string;
   x?: number;
+  /** Floor mode: the neighbours this drop pushes aside. They move in the same step as the drop. */
+  moves?: ColumnMove[];
   targetColumnId?: string;
   index?: number;
   /** Preview footprint (whole resulting column for stack mode). */
@@ -305,6 +314,52 @@ export interface DropResult {
 }
 
 const MAGNET = 1; // inches: snap to a neighbour's edge when this close
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Make room at `x` for something `w` wide by sliding `others` aside, keeping the gap.
+ *
+ *  - A column whose centre is right of the new thing's centre goes right, the
+ *    rest go left. Each moves only as far as it has to, and pushes on the next
+ *    one only if it reaches it.
+ *  - If one side runs into the end of the shelf, the new thing gives way just
+ *    far enough, which pushes the other side instead.
+ *  - The order of things along the shelf never changes.
+ *
+ * Returns where the new thing lands and which columns move, or how much room
+ * could be freed when all of it cannot fit on the shelf at once.
+ */
+function shove(layout: Layout, shelf: Shelf, others: Column[], w: number, x: number): { ok: true; x: number; moves: ColumnMove[] } | { ok: false; free: number } {
+  const gap = layout.settings.gap;
+  const mid = x + w / 2;
+  const cols = others.map((c) => ({ c, w: columnDims(layout, c).w })).sort((a, b) => a.c.x + a.w / 2 - (b.c.x + b.w / 2));
+  const left = cols.filter((o) => o.c.x + o.w / 2 < mid);
+  const right = cols.filter((o) => o.c.x + o.w / 2 >= mid);
+  // The room each side needs when packed tight against its end of the shelf.
+  const lo = left.reduce((n, o) => n + o.w + gap, 0);
+  const hi = shelf.w - w - right.reduce((n, o) => n + o.w + gap, 0);
+  if (hi < lo - EPS) return { ok: false, free: Math.max(0, round3(hi - lo + w)) };
+  const at = round3(Math.min(Math.max(x, lo), hi));
+
+  const moves: ColumnMove[] = [];
+  const moveTo = (c: Column, nx: number) => {
+    if (Math.abs(nx - c.x) > EPS) moves.push({ columnId: c.id, x: round3(nx) });
+  };
+  let edge = at + w + gap;
+  for (const o of right) {
+    const nx = Math.max(o.c.x, edge);
+    moveTo(o.c, nx);
+    edge = nx + o.w + gap;
+  }
+  edge = at - gap;
+  for (const o of left.reverse()) {
+    const nx = Math.min(o.c.x, edge - o.w);
+    moveTo(o.c, nx);
+    edge = nx - gap;
+  }
+  return { ok: true, x: at, moves };
+}
 
 export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTarget): DropResult {
   const info = payloadInfo(layout, payload);
@@ -363,35 +418,38 @@ export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTa
     const ow = columnDims(layout, o).w;
     edges.push(o.x - gap - info.w, o.x + ow + gap);
   }
-  const tol = Math.max(2, info.w * 0.6);
-  const options = [desired, ...edges]
-    .filter((x) => x >= -EPS && x <= shelf.w - info.w + EPS && Math.abs(x - desired) <= tol)
-    .map((x) => ({ x, dist: Math.abs(x - desired) }))
-    // Prefer a neighbour edge within MAGNET, then the exact spot, then the nearest edge.
-    .sort((a, b) => {
-      const ka = a.dist <= MAGNET && a.x !== desired ? -1 : 0;
-      const kb = b.dist <= MAGNET && b.x !== desired ? -1 : 0;
-      return ka - kb || a.dist - b.dist;
-    });
+  // A neighbour's edge (or an end of the shelf) within MAGNET wins over the exact spot.
+  const magnets = edges
+    .filter((x) => x >= -EPS && x <= shelf.w - info.w + EPS && x !== desired && Math.abs(x - desired) <= MAGNET)
+    .sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired));
+  const floor = (x: number, moves?: ColumnMove[]): DropResult => ({
+    ok: true, mode: 'floor', shelfId: shelf.id, x, moves: moves?.length ? moves : undefined, previewX: x, previewW: info.w, previewH: info.h,
+  });
+  for (const x of [...magnets, desired]) if (checkFloor(layout, shelf, cand(x), exclude).ok) return floor(x);
 
-  for (const o of options) {
-    if (checkFloor(layout, shelf, cand(o.x), exclude).ok) {
-      return { ok: true, mode: 'floor', shelfId: shelf.id, x: o.x, previewX: o.x, previewW: info.w, previewH: info.h };
-    }
-  }
+  // The spot is taken: the neighbours slide aside to make room.
+  const pushed = shove(layout, shelf, others, info.w, magnets[0] ?? desired);
+  if (pushed.ok) return floor(pushed.x, pushed.moves);
 
-  let reason = (checkFloor(layout, shelf, cand(desired), exclude) as { reason: string }).reason;
-  if (under && under.kind === 'stack' && info.typeId && under.typeId !== info.typeId) {
+  // Nothing can give way. Say so, after why it did not simply go on top of what is there.
+  let why = '';
+  if (under?.kind === 'stack' && info.typeId && under.typeId !== info.typeId) {
     const mine = getType(layout, info.typeId)?.code ?? '?';
-    reason = `Bins only stack on identical bins: ${mine} can't go on ${typeOf(layout, under).code}.`;
-  } else if (under && under.kind === 'item') {
-    reason = `Nothing can sit on a custom item (${describeColumn(layout, under)}).`;
-  } else if (under && info.typeId === null && under.kind === 'stack') {
-    reason = `Custom items sit directly on the shelf, not on bins.`;
+    why = `Bins only stack on identical bins: ${mine} can't go on ${typeOf(layout, under).code}. `;
+  } else if (under?.kind === 'item') {
+    why = `Nothing can sit on a custom item (${describeColumn(layout, under)}). `;
+  } else if (under?.kind === 'stack' && info.typeId === null) {
+    why = 'Custom items sit directly on the shelf, not on bins. ';
   }
-  const lf = largestFree(layout, shelf, exclude);
-  if (lf + EPS < info.w) reason += ` Largest free space on this shelf: ${inch(lf)}; needs ${inch(info.w)}.`;
-  return { ok: false, mode: 'floor', shelfId: shelf.id, reason, previewX: desired, previewW: info.w, previewH: info.h };
+  return {
+    ok: false,
+    mode: 'floor',
+    shelfId: shelf.id,
+    reason: `${why}No room to push things aside: ${info.label} needs ${inch(info.w)}, and only ${inch(pushed.free)} is free on this shelf.`,
+    previewX: desired,
+    previewW: info.w,
+    previewH: info.h,
+  };
 }
 
 /**

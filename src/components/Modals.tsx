@@ -224,7 +224,7 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
         <InchField label="Headroom above stacks" value={s.headroom} allowZero onCommit={(headroom) => set({ headroom }, 'headroom')} />
         <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. 0 = stacks can reach the shelf above. Above 0, a dashed line on each shelf shows the limit; it must be less than your shortest shelf.</p>
         <InchField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
-        <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within 1".</p>
+        <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within 1". Dropped on a spot that is taken, a thing pushes its neighbours aside if the shelf has room for them all.</p>
       </div>
       <h4>Fixed rules</h4>
       <ul className="hint">
@@ -503,7 +503,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
       <ol className="help-steps">
         <li><b>Measure first.</b> Open <i>Setup → Bin sizes</i> and <i>Rack & shelves</i> and enter real outside dimensions. The checks are only as good as those numbers.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
-        <li><b>Add bins</b> from the tray at the bottom: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown.</li>
+        <li><b>Add bins</b> from the tray at the bottom: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
       </ol>

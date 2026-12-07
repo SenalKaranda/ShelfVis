@@ -2,6 +2,8 @@ import type { DragUI } from '../app/useDragController';
 import { findShelf, fmt } from '../model/rules';
 import type { Layout } from '../model/types';
 
+const pushes = (n: number) => (n ? ` · pushes ${n === 1 ? 'its neighbour' : `${n} neighbours`} aside` : '');
+
 /** The label that follows the pointer during a drag and says what a drop here would do. */
 export function DragGhost({ drag, layout }: { drag: DragUI; layout: Layout }) {
   const target = drag.miniShelfId ? findShelf(layout, drag.miniShelfId) : null;
@@ -19,7 +21,7 @@ export function DragGhost({ drag, layout }: { drag: DragUI; layout: Layout }) {
                 ? `Send to ${target ? `${target.unit.name} › ${target.shelf.code}` : 'shelf'} · hold to open`
                 : drag.result.mode === 'stack'
                   ? 'Stack it here'
-                  : `${fmt(drag.result.x ?? 0)}″ from the left`}
+                  : `${fmt(drag.result.x ?? 0)}″ from the left${pushes(drag.result.moves?.length ?? 0)}`}
       </span>
     </div>
   );

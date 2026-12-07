@@ -86,14 +86,17 @@ describe('floor placement', () => {
   it('rejects anything that would hang off the shelf or overlap', () => {
     let { layout, tier } = setup();
     layout = must(addBin(layout, T.XL, tier.id)).layout; // 0 .. 16.5
-    // ask for x=5 with an L bin (8 wide): overlaps the XL, snaps to right edge of XL (16.75)
-    const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 14, y: 0 });
-    expect(r.ok).toBe(true);
-    expect(r.x).toBe(16.75);
-    // far inside the XL with no nearby valid edge → refused
-    const bad = resolveDrop(layout, { kind: 'new-bin', typeId: T.XS }, { area: 'shelf', shelfId: tier.id, x: 6, y: 0 });
+    // an L bin (8 wide) dropped within an inch of the XL's right edge snaps beside it, keeping the gap
+    const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 16, y: 0 });
+    expect(r).toMatchObject({ ok: true, x: 16.75 });
+    expect(r.moves).toBeUndefined();
+    // past the right end: pulled back inside
+    expect(resolveDrop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 69, y: 0 })).toMatchObject({ ok: true, x: 62 });
+    // a custom item wider than the shelf fits nowhere
+    const plank = must(addItem(layout, newItem({ label: 'Plank', w: 72, d: 4, h: 1 }), null)).layout;
+    const bad = resolveDrop(plank, { kind: 'column', columnId: plank.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 20, y: 0 });
     expect(bad.ok).toBe(false);
-    expect(bad.reason).toMatch(/identical bins/);
+    expect(bad.reason).toMatch(/Too wide/);
   });
 
   it('refuses a custom item that is too deep or too tall', () => {
@@ -268,9 +271,29 @@ describe('stacking', () => {
   it('never puts anything on a custom item', () => {
     let { layout, tier } = setup();
     layout = must(addItem(layout, newItem({ label: 'Bag', w: 20, d: 15, h: 6 }), tier.id)).layout;
+    const bag = layout.units[0].shelves[1].columns[0];
+    // dropped "on top of" the bag, a bin lands on the shelf and the bag slides over instead
     const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.S }, { area: 'shelf', shelfId: tier.id, x: 8, y: 7 });
-    expect(r.ok).toBe(false);
-    expect(r.reason).toMatch(/custom item/);
+    expect(r).toMatchObject({ ok: true, mode: 'floor', x: 8, moves: [{ columnId: bag.id, x: 12.25 }] });
+    // with nowhere for the bag to go, it is refused, and the reason says nothing sits on an item
+    const wide = must(updateItem(layout, bag.id, { w: 68 })).layout;
+    const full = resolveDrop(wide, { kind: 'new-bin', typeId: T.S }, { area: 'shelf', shelfId: tier.id, x: 8, y: 7 });
+    expect(full.ok).toBe(false);
+    expect(full.reason).toBe('Nothing can sit on a custom item ("Bag"). No room to push things aside: S bin needs 4", and only 1.75" is free on this shelf.');
+  });
+
+  it('never puts a custom item on bins', () => {
+    let { layout, tier } = setup();
+    layout = must(addBin(layout, T.XL, tier.id)).layout;
+    layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), null)).layout;
+    const r = resolveDrop(layout, { kind: 'column', columnId: layout.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 8 });
+    // on the shelf, snapped to its left end; the XL slides over
+    expect(r).toMatchObject({ ok: true, mode: 'floor', x: 0, moves: [{ columnId: layout.units[0].shelves[1].columns[0].id, x: 14.25 }] });
+    // with the shelf full of bins there is nowhere to push them, and the reason says items do not go on bins
+    const full = sideBySide(layout, T.XL, tier.id, 4); // the first lands on the XL already there; the row is four wide
+    expect(resolveDrop(full, { kind: 'column', columnId: full.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 8 }).reason).toBe(
+      'Custom items sit directly on the shelf, not on bins. No room to push things aside: "Laptop" needs 14", and only 3" is free on this shelf.',
+    );
   });
 
   it('honours stack overlap (nesting) in stack height', () => {
@@ -347,6 +370,197 @@ describe('stacking', () => {
   });
 });
 
+
+/** A shelf holding the given things, by bin-type id and left edge. No gap rule unless asked for. */
+function shelfWith(things: Array<[typeId: string, x: number]>, settings = DEFAULT_SETTINGS) {
+  let { layout, tier } = setup(settings);
+  const ids: string[] = [];
+  for (const [typeId, x] of things) {
+    const r = must(applyDrop(layout, { kind: 'new-bin', typeId }, { ok: true, mode: 'floor', shelfId: tier.id, x }));
+    layout = r.layout;
+    ids.push(findBin(layout, (r.select as { binId: string }).binId)!.ref.column.id);
+  }
+  expect(validateLayout(layout)).toEqual([]);
+  return { layout, tier, ids };
+}
+const at = (shelfId: string, x: number, y = 0): DropTarget => ({ area: 'shelf', shelfId, x, y });
+const newL: DragPayload = { kind: 'new-bin', typeId: T.L }; // 8" wide
+/** Left edges on the tier, by column id. */
+const leftEdges = (layout: Layout, shelfId: string) => Object.fromEntries(shelfOf(layout, shelfId).columns.map((c) => [c.id, c.x]));
+
+describe('dropping on an occupied spot shoves the neighbours', () => {
+  it('right push: a neighbour whose centre is right of the drop slides right, just far enough', () => {
+    const { layout, tier, ids: [mt] } = shelfWith([[T.MT, 20]]); // MT is 11" wide: 20–31
+    const r = resolveDrop(layout, newL, at(tier.id, 20.5));
+    expect(r).toMatchObject({ ok: true, mode: 'floor', x: 20.5, moves: [{ columnId: mt, x: 28.5 }] });
+    const after = must(applyDrop(layout, newL, r));
+    expect(leftEdges(after.layout, tier.id)).toMatchObject({ [mt]: 28.5 });
+    expect(row(after.layout, tier.id)).toEqual(['L×1', 'MT×1']);
+    expect(validateLayout(after.layout)).toEqual([]);
+  });
+
+  it('left push: a neighbour whose centre is left of the drop slides left', () => {
+    const { layout, tier, ids: [mt] } = shelfWith([[T.MT, 20]]);
+    const r = resolveDrop(layout, newL, at(tier.id, 24));
+    expect(r).toMatchObject({ ok: true, x: 24, moves: [{ columnId: mt, x: 13 }] });
+    expect(row(must(applyDrop(layout, newL, r)).layout, tier.id)).toEqual(['MT×1', 'L×1']);
+  });
+
+  it('pushes both ways when dropped between two things', () => {
+    const { layout, tier, ids: [a, b] } = shelfWith([[T.MT, 20], [T.MW, 31]]); // 20–31, 31–42
+    const r = resolveDrop(layout, newL, at(tier.id, 27.5)); // 27.5–35.5 straddles both
+    expect(r).toMatchObject({ ok: true, x: 27.5 });
+    expect(r.moves).toEqual(expect.arrayContaining([{ columnId: a, x: 16.5 }, { columnId: b, x: 35.5 }]));
+    expect(r.moves).toHaveLength(2);
+  });
+
+  it('cascade: a pushed neighbour pushes the next one, and things out of reach stay put', () => {
+    const { layout, tier, ids: [mt, mw, m, far] } = shelfWith([[T.MT, 20], [T.MW, 31], [T.M, 45], [T.S, 60]]);
+    const r = resolveDrop(layout, newL, at(tier.id, 20.5)); // MT → 28.5, MW → 39.5–50.5, so M → 50.5–56; S at 60 is clear of that
+    expect(r).toMatchObject({ ok: true, x: 20.5 });
+    expect(r.moves).toEqual([{ columnId: mt, x: 28.5 }, { columnId: mw, x: 39.5 }, { columnId: m, x: 50.5 }]);
+    const after = must(applyDrop(layout, newL, r)).layout;
+    expect(leftEdges(after, tier.id)).toMatchObject({ [mt]: 28.5, [mw]: 39.5, [m]: 50.5, [far]: 60 });
+    expect(row(after, tier.id)).toEqual(['L×1', 'MT×1', 'MW×1', 'M×1', 'S×1']); // the order never changes
+    expect(validateLayout(after)).toEqual([]);
+  });
+
+  it('moves a neighbour only as far as needed, not all the way to the next one', () => {
+    const { layout, tier, ids: [mt] } = shelfWith([[T.MT, 20], [T.MW, 45]]);
+    const r = resolveDrop(layout, newL, at(tier.id, 18)); // 18–26: MT has to clear 26
+    expect(r.moves).toEqual([{ columnId: mt, x: 26 }]);
+  });
+
+  it('edge bounce: when the neighbours run into the end of the shelf, the push goes the other way', () => {
+    // MT against the right end (59–70). Dropped on its left half, the L cannot push it right…
+    const { layout, tier, ids: [mw, mt] } = shelfWith([[T.MW, 45], [T.MT, 59]]);
+    const r = resolveDrop(layout, newL, at(tier.id, 58));
+    // …so it gives way to 51–59, and that pushes the MW (45–56) left instead
+    expect(r).toMatchObject({ ok: true, x: 51, moves: [{ columnId: mw, x: 40 }] });
+    const after = must(applyDrop(layout, newL, r)).layout;
+    expect(leftEdges(after, tier.id)).toMatchObject({ [mw]: 40, [mt]: 59 });
+    expect(validateLayout(after)).toEqual([]);
+
+    // the same at the left end: an XL at 0–16.5 cannot go left, so the L lands beside it and nothing moves
+    const { layout: l2, tier: t2 } = shelfWith([[T.XL, 0]]);
+    const left = resolveDrop(l2, newL, at(t2.id, 10));
+    expect(left).toMatchObject({ ok: true, x: 16.5 });
+    expect(left.moves).toBeUndefined();
+  });
+
+  it('a cascade that reaches the end of the shelf packs that side and pushes the rest the other way', () => {
+    const { layout, tier, ids: [s, mt, xl] } = shelfWith([[T.S, 32], [T.MT, 42.5], [T.XL, 53.5]]); // S 32–36, MT 42.5–53.5, XL 53.5–70
+    const r = resolveDrop(layout, newL, at(tier.id, 40)); // 40–48: MT and XL are right of it and have nowhere to go
+    expect(r).toMatchObject({ ok: true, x: 34.5 }); // so it lands at 34.5–42.5, which nudges the S out of 34.5–36
+    expect(r.moves).toEqual([{ columnId: s, x: 30.5 }]);
+    expect(leftEdges(must(applyDrop(layout, newL, r)).layout, tier.id)).toMatchObject({ [s]: 30.5, [mt]: 42.5, [xl]: 53.5 });
+  });
+
+  it('refusal: when everything cannot fit side by side it says how much is needed and how much is free', () => {
+    let { layout, tier } = setup(DEFAULT_SETTINGS);
+    layout = sideBySide(layout, T.XL, tier.id, 4); // 66" of 70"
+    const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 20));
+    expect(r.ok).toBe(false);
+    expect(r.moves).toBeUndefined();
+    expect(r.reason).toBe('Bins only stack on identical bins: MT can\'t go on XL. No room to push things aside: MT bin needs 11", and only 4" is free on this shelf.');
+    const refused = applyDrop(layout, { kind: 'new-bin', typeId: T.MT }, r);
+    expect(refused.ok).toBe(false);
+    expect(refused.layout).toBe(layout);
+    // something that does fit in what is free is let in, and everything else packs up to make the room
+    const s = resolveDrop(layout, { kind: 'new-bin', typeId: T.S }, at(tier.id, 20));
+    expect(s.ok).toBe(true);
+    expect(validateLayout(must(applyDrop(layout, { kind: 'new-bin', typeId: T.S }, s)).layout)).toEqual([]);
+  });
+
+  it('gap respected: pushed neighbours end up a gap away, and one that is merely too close is pushed too', () => {
+    const { layout, tier, ids: [mt, mw] } = shelfWith([[T.MT, 20], [T.MW, 31.25]], SPACED); // a ¼" gap rule
+    const r = resolveDrop(layout, newL, at(tier.id, 20.5));
+    expect(r).toMatchObject({ ok: true, x: 20.5 });
+    expect(r.moves).toEqual([{ columnId: mt, x: 28.75 }, { columnId: mw, x: 40 }]);
+    const after = must(applyDrop(layout, newL, r)).layout;
+    expect(validateLayout(after)).toEqual([]);
+    expect(freeIntervals(after, shelfOf(after, tier.id))).toEqual([[0, 20.25], [51.25, 70]]);
+    // the refusal counts the gaps as well: 4 XL need 66.75" with three gaps, plus one more for the newcomer
+    const fresh = setup();
+    const full = sideBySide(fresh.layout, T.XL, fresh.tier.id, 4);
+    expect(resolveDrop(full, { kind: 'new-bin', typeId: T.S }, at(fresh.tier.id, 20)).reason).toMatch(/S bin needs 4", and only 3" is free on this shelf\.$/);
+  });
+
+  it('a neighbour’s edge within an inch still wins: it snaps beside that one and pushes only the other', () => {
+    const { layout, tier, ids: [, mw] } = shelfWith([[T.MT, 20], [T.MW, 34]]); // a 3" slot at 31–34
+    const r = resolveDrop(layout, newL, at(tier.id, 30.5)); // ½" into the MT: snap to 31, push the MW
+    expect(r).toMatchObject({ ok: true, x: 31 });
+    expect(r.moves).toEqual([{ columnId: mw, x: 39 }]);
+  });
+
+  it('the vacated source column is excluded: a stack is not pushed by itself, only by what it lands on', () => {
+    const { layout, tier, ids: [mt, l] } = shelfWith([[T.MT, 20], [T.L, 31]]);
+    // moved 2" over its own old footprint: nothing is in the way
+    const self = resolveDrop(layout, { kind: 'column', columnId: mt }, at(tier.id, 18));
+    expect(self).toMatchObject({ ok: true, mode: 'floor', x: 18 });
+    expect(self.moves).toBeUndefined();
+    // moved onto the L next door: only the L moves, and the stack's own spot counts as free
+    const onto = resolveDrop(layout, { kind: 'column', columnId: mt }, at(tier.id, 28)); // 28–39 over 31–39
+    expect(onto).toMatchObject({ ok: true, x: 28, moves: [{ columnId: l, x: 39 }] });
+    const after = must(applyDrop(layout, { kind: 'column', columnId: mt }, onto));
+    expect(leftEdges(after.layout, tier.id)).toEqual({ [mt]: 28, [l]: 39 });
+    expect(after.select).toEqual({ kind: 'bin', binId: (shelfOf(after.layout, tier.id).columns.find((c) => c.id === mt) as StackColumn).bins[0].id });
+    // a lone bin is its column: the same holds for it
+    const binId = (shelfOf(layout, tier.id).columns[0] as StackColumn).bins[0].id;
+    expect(resolveDrop(layout, { kind: 'bin', binId }, at(tier.id, 28))).toMatchObject({ ok: true, x: 28, moves: [{ columnId: l, x: 39 }] });
+    // one bin lifted off a taller stack leaves the stack behind, so that stack can be pushed
+    const two = must(drop(layout, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 20, 9))).layout;
+    const topBin = (shelfOf(two, tier.id).columns.find((c) => c.id === mt) as StackColumn).bins[1].id;
+    expect(resolveDrop(two, { kind: 'bin', binId: topBin }, at(tier.id, 5))).toMatchObject({ ok: true, mode: 'floor', x: 5 });
+    const pushOwn = resolveDrop(two, { kind: 'bin', binId: topBin }, at(tier.id, 10.5)); // 10.5–21.5, centre left of the stack it left
+    expect(pushOwn).toMatchObject({ ok: true, mode: 'floor', x: 10.5 });
+    expect(pushOwn.moves).toEqual([{ columnId: mt, x: 21.5 }, { columnId: l, x: 32.5 }]);
+  });
+
+  it('stack mode still wins: centred over an identical stack it goes on top and nothing is pushed', () => {
+    const { layout, tier, ids: [mt, l] } = shelfWith([[T.MT, 20], [T.L, 31]]);
+    const onTop = resolveDrop(layout, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 22, 9));
+    expect(onTop).toMatchObject({ ok: true, mode: 'stack', targetColumnId: mt, index: 1 });
+    expect(onTop.moves).toBeUndefined();
+    // a stack that is already full refuses; it does not turn into a shove
+    const two = must(applyDrop(layout, { kind: 'new-bin', typeId: T.MT }, onTop)).layout;
+    const third = resolveDrop(two, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 22, 17));
+    expect(third).toMatchObject({ ok: false, mode: 'stack' });
+    expect(third.reason).toBe('Too tall: 3 × MT = 24", this shelf allows 17".');
+    // the same bin with its centre over the L (not identical) is a shove: 28–39 pushes the L right and the MT left
+    const beside = resolveDrop(layout, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 28, 9)); // centre 33.5, over the L
+    expect(beside).toMatchObject({ ok: true, mode: 'floor', x: 28 });
+    expect(beside.moves).toEqual([{ columnId: l, x: 39 }, { columnId: mt, x: 17 }]);
+  });
+
+  it('is one change: the drop and the pushes land together, and the layout before is untouched for undo', () => {
+    const { layout, tier, ids: [mt, mw] } = shelfWith([[T.MT, 20], [T.MW, 31]]);
+    const before = structuredClone(layout);
+    const r = must(applyDrop(layout, newL, resolveDrop(layout, newL, at(tier.id, 20.5))));
+    expect(layout).toEqual(before);
+    expect(r.layout).not.toBe(layout);
+    expect(leftEdges(r.layout, tier.id)).toMatchObject({ [mt]: 28.5, [mw]: 39.5 });
+    expect(shelfOf(r.layout, tier.id).columns).toHaveLength(3);
+    // a result naming a column that is no longer there is refused whole: nothing half-applied
+    const stale = applyDrop(layout, newL, { ok: true, mode: 'floor', shelfId: tier.id, x: 20.5, moves: [{ columnId: mt, x: 28.5 }, { columnId: 'c-gone', x: 39.5 }] });
+    expect(stale.ok).toBe(false);
+    expect(stale.layout).toBe(layout);
+  });
+
+  it('room-map drops and "Move to…" do not shove: auto-place only takes free floor or a stack', () => {
+    let { layout, tier, top } = setup(DEFAULT_SETTINGS);
+    layout = sideBySide(layout, T.XL, tier.id, 4);
+    layout = must(addBin(layout, T.S, top.id)).layout;
+    const binId = (shelfOf(layout, top.id).columns[0] as StackColumn).bins[0].id;
+    expect(autoPlace(layout, { kind: 'bin', binId }, tier.id)).toMatchObject({ ok: true, mode: 'floor', x: 66 });
+    layout = must(addBin(layout, T.L, top.id)).layout; // 8" wide: only 4" is free in one piece
+    const l = shelfOf(layout, top.id).columns[1].id;
+    const r = autoPlace(layout, { kind: 'column', columnId: l }, tier.id);
+    expect(r.ok).toBe(false);
+    expect(r.moves).toBeUndefined();
+  });
+});
+
 describe('editing & validation', () => {
   it('flags conflicts created by changing a bin type size', () => {
     let { layout, tier } = setup();
@@ -380,6 +594,13 @@ describe('editing & validation', () => {
     const id = layout.units[0].shelves[1].columns[0].id;
     expect(nudge(layout, id, -1).ok).toBe(false);
     expect(nudge(layout, id, 1).ok).toBe(true);
+    // a nudge never pushes a neighbour: it is refused, and nothing moves
+    layout = must(addBin(layout, T.L, tier.id)).layout; // at 16.75, a gap away
+    const blocked = nudge(layout, id, 0.25);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.reason).toBe('Too close to the L bin: keep a 0.25" gap.');
+    expect(nudge(layout, id, 1).reason).toBe('Overlaps the L bin at 16.75".');
+    expect(blocked.layout).toBe(layout);
   });
 
   it('compacts a shelf to the left', () => {
