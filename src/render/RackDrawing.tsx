@@ -98,7 +98,7 @@ export function ColumnFront({ layout, c, x, floorY, shelfId, st }: { layout: Lay
             {b.label ? (
               <Txt x={x + t.w / 2} y={twoLines ? bodyMid - font * 0.55 : bodyMid} s={fitText(b.label, t.w - 0.6, font, true)} size={font} minIn={minIn} anchor="middle" weight={650} fill={k.text} />
             ) : (
-              <Txt x={x + t.w / 2} y={bodyMid} s={t.code} size={font * 0.85} minIn={minIn} anchor="middle" weight={600} fill={k.textDim} opacity={0.55} />
+              <Txt x={x + t.w / 2} y={bodyMid} s={t.code} size={font * 0.85} minIn={minIn} anchor="middle" weight={600} fill={k.textDim} opacity={0.9} />
             )}
             {twoLines && <Txt x={x + t.w / 2} y={bodyMid + font * 0.78} s={fitText(firstContent, t.w - 0.6, font * 0.7)} size={font * 0.7} minIn={minIn} anchor="middle" fill={k.textDim} />}
             {(isSel || hl) && (

@@ -199,12 +199,12 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
           {p.showPlan && (
             <g>
               <Txt x={g.x0} y={M + 0.9} s="TOP-DOWN" size={0.85} weight={700} fill={th.inkDim} />
-              <Txt x={g.x0 + 6.2} y={M + 0.9} s={`back of shelf ↑ · ${fmt(shelf.d)} in deep · front ↓`} size={0.8} fill={th.inkDim} opacity={0.8} />
+              <Txt x={g.x0 + 6.2} y={M + 0.9} s={`back of shelf ↑ · ${fmt(shelf.d)} in deep · front ↓`} size={0.8} fill={th.inkDim} />
               <rect x={g.x0} y={g.planTop} width={shelf.w} height={shelf.d} rx={0.3} fill={th.plan} stroke={th.planGrid} strokeWidth={0.1} />
               {Array.from({ length: Math.floor(shelf.d / 5) }, (_, i) => (i + 1) * 5).map((d) => (
                 <g key={d}>
                   <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.planBottom - d} y2={g.planBottom - d} stroke={th.planGrid} strokeWidth={0.06} strokeDasharray="0.4 0.4" />
-                  <Txt x={g.x0 - 0.35} y={g.planBottom - d} s={`${d}`} size={0.6} anchor="end" fill={th.inkDim} opacity={0.8} minIn={st.minIn} />
+                  <Txt x={g.x0 - 0.35} y={g.planBottom - d} s={`${d}`} size={0.6} anchor="end" fill={th.inkDim} minIn={st.minIn} />
                 </g>
               ))}
               {sortedColumns(shelf).map((c) => {
@@ -251,7 +251,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
             </g>
           )}
           {shelf.columns.length === 0 && !prev && (
-            <Txt x={g.x0 + shelf.w / 2} y={g.floorY - shelf.h / 2} s="Empty shelf — drag a bin here from the tray below" size={1.2} anchor="middle" fill={th.inkDim} weight={500} opacity={0.75} />
+            <Txt x={g.x0 + shelf.w / 2} y={g.floorY - shelf.h / 2} s="Empty shelf — drag a bin here from the tray below" size={1.2} anchor="middle" fill={th.inkDim} weight={500} />
           )}
           {shelf.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} shelfId={shelf.id} st={st} />)}
           <rect x={frameL} y={g.floorY} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />

@@ -6,11 +6,20 @@ export function uid(prefix = ''): string {
   return prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
 
-/** Swatches offered for bins and custom items. */
-export const PALETTE = [
-  '#2563eb', '#0891b2', '#7c3aed', '#db2777', '#16a34a',
-  '#ea580c', '#ca8a04', '#dc2626', '#475569', '#0d9488',
-  '#9333ea', '#65a30d',
+/** Swatches offered for bins and custom items, with the name read out for each. */
+export const PALETTE: ReadonlyArray<{ hex: string; name: string }> = [
+  { hex: '#2563eb', name: 'Blue' },
+  { hex: '#0891b2', name: 'Cyan' },
+  { hex: '#7c3aed', name: 'Violet' },
+  { hex: '#db2777', name: 'Pink' },
+  { hex: '#16a34a', name: 'Green' },
+  { hex: '#ea580c', name: 'Orange' },
+  { hex: '#ca8a04', name: 'Mustard' },
+  { hex: '#dc2626', name: 'Red' },
+  { hex: '#475569', name: 'Slate' },
+  { hex: '#0d9488', name: 'Teal' },
+  { hex: '#9333ea', name: 'Purple' },
+  { hex: '#65a30d', name: 'Lime' },
 ];
 
 /** What to show for a layout whose name was left blank. */

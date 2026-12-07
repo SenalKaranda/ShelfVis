@@ -33,7 +33,7 @@ export const LIGHT: DrawTheme = {
   boardText: '#ffffff',
   boardTextDim: '#cbd5e1',
   ink: '#0f172a',
-  inkDim: '#64748b',
+  inkDim: '#586880', // 4.5:1 or better on shelf, plan and page backgrounds
   guide: '#94a3b8',
   hold: '#fafaf9',
   holdStroke: '#a8a29e',

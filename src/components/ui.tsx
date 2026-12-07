@@ -142,12 +142,13 @@ export function Swatches(p: { value: string | null; onChange: (c: string | null)
     <div className="swatches" role="group" aria-label="Colour">
       {p.typeColor && (
         <button type="button" className={'swatch swatch-default' + (p.value === null ? ' on' : '')} style={{ background: p.typeColor }}
-          onClick={() => p.onChange(null)} title="Use the bin type's colour" aria-label="Bin type colour">
+          onClick={() => p.onChange(null)} title="Use the bin type's colour" aria-label="Bin type colour" aria-pressed={p.value === null}>
           ⟲
         </button>
       )}
       {PALETTE.map((c) => (
-        <button type="button" key={c} className={'swatch' + (p.value === c ? ' on' : '')} style={{ background: c }} onClick={() => p.onChange(c)} aria-label={c} title={c} />
+        <button type="button" key={c.hex} className={'swatch' + (p.value === c.hex ? ' on' : '')} style={{ background: c.hex }} onClick={() => p.onChange(c.hex)}
+          aria-label={c.name} aria-pressed={p.value === c.hex} title={c.name} />
       ))}
       <label className="swatch swatch-custom" title="Pick any colour">
         <input type="color" value={p.value ?? p.typeColor ?? '#64748b'} onChange={(e) => p.onChange(e.target.value)} aria-label="Custom colour" />
