@@ -323,17 +323,19 @@ describe('editing & validation', () => {
   });
 });
 
+/** A layout with one labelled bin and one custom item, both holding text a spreadsheet could misread. */
+function sample() {
+  let { layout, tier } = setup();
+  const r = must(addBin(layout, T.XL, tier.id));
+  layout = r.layout;
+  const binId = (r.select as { binId: string }).binId;
+  const col = layout.units[0].shelves[1].columns[0] as StackColumn;
+  col.bins[0] = { ...col.bins[0], label: 'Cables, misc', contents: 'HDMI\n=SUM(A1)', notes: 'he said "hi"' };
+  layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1, notes: '=1+1' }), tier.id)).layout;
+  return { layout, binId };
+}
+
 describe('import / export', () => {
-  function sample() {
-    let { layout, tier } = setup();
-    const r = must(addBin(layout, T.XL, tier.id));
-    layout = r.layout;
-    const binId = (r.select as { binId: string }).binId;
-    const col = layout.units[0].shelves[1].columns[0] as StackColumn;
-    col.bins[0] = { ...col.bins[0], label: 'Cables, misc', contents: 'HDMI\n=SUM(A1)', notes: 'he said "hi"' };
-    layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1, notes: '=1+1' }), tier.id)).layout;
-    return { layout, binId };
-  }
 
   it('round-trips JSON', () => {
     const { layout } = sample();

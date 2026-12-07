@@ -113,11 +113,13 @@ test.describe('half-typed edits', () => {
   });
 });
 
+/** Where the lone "Paper" bin on Unit 2 › Tier 3 sits, in inches from the left. */
+const paperX = (l: Layout) => l.units[1].shelves[1].columns[1].x;
+
 test.describe('dragging', () => {
   test('moving a lone bin a little moves it (it does not "stack" on itself)', async ({ page }) => {
     await openWith(page);
     await gotoShelf(page, SHELF.U2_T3);
-    const paperX = (l: Layout) => l.units[1].shelves[1].columns[1].x;
     expect(paperX(DEMO)).toBe(16.75);
 
     // 3 inches to the right: less than half the bin's 11" width
@@ -323,18 +325,18 @@ test.describe('problems', () => {
   });
 });
 
+/** Load the page with the app's own script held back, so only index.html has run. */
+async function loadWithoutApp(page: Page) {
+  await page.route('**/assets/*.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#root')).toBeEmpty();
+}
+const background = (page: Page) => page.locator('body').evaluate((b) => getComputedStyle(b).backgroundColor);
+const brightness = (rgb: string) => rgb.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
+
 test.describe('theme', () => {
   test.describe('for someone whose system is dark', () => {
     test.use({ colorScheme: 'dark' });
-
-    /** Load the page with the app's own script held back, so only index.html has run. */
-    async function loadWithoutApp(page: Page) {
-      await page.route('**/assets/*.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
-      await page.goto('/', { waitUntil: 'load' });
-      await expect(page.locator('#root')).toBeEmpty();
-    }
-    const background = (page: Page) => page.locator('body').evaluate((b) => getComputedStyle(b).backgroundColor);
-    const brightness = (rgb: string) => rgb.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
 
     test('the page is dark before the app starts (no white flash)', async ({ page }) => {
       await loadWithoutApp(page);

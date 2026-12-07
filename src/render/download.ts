@@ -4,9 +4,10 @@ export function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
 }
 
+const p = (n: number) => String(n).padStart(2, '0');
+
 export function stamp(): string {
   const d = new Date();
-  const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 

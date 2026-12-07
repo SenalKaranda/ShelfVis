@@ -146,6 +146,9 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
 // Rack setup
 // ---------------------------------------------------------------------------
 
+/** How many stacks and items are on a unit. */
+const things = (u: Layout['units'][number]) => u.shelves.reduce((n, s) => n + s.columns.length, 0);
+
 export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => void; confirm: (c: ConfirmSpec) => void }) {
   const { layout } = api;
   const [bulk, setBulk] = useState({ w: 70, d: 22, h: 17, topH: 24 });
@@ -160,8 +163,6 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
       }
     api.commitChecked(touch(draft), kind === 'tiers' ? 'every tier size' : 'every open top');
   }
-
-  const things = (u: Layout['units'][number]) => u.shelves.reduce((n, s) => n + s.columns.length, 0);
 
   return (
     <Modal title="Rack setup" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>

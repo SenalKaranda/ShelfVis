@@ -1,23 +1,24 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { PALETTE } from '../model/defaults';
 import { fmt } from '../model/rules';
 import { parseInches } from '../model/units';
+import { useLatest } from '../state/useLatest';
 
 /** Open modals, bottom → top. Only the top one reacts to Esc and Tab. */
-const modalStack: Array<{ current: HTMLDivElement | null }> = [];
+const modalStack: HTMLDivElement[] = [];
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Modal(p: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(p.onClose);
-  close.current = p.onClose;
+  const close = useLatest(p.onClose);
   useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    modalStack.push(ref);
+    modalStack.push(box);
     const onKey = (e: KeyboardEvent) => {
-      const box = ref.current;
-      if (!box || modalStack[modalStack.length - 1] !== ref) return;
+      if (modalStack[modalStack.length - 1] !== box) return;
       if (e.key === 'Escape') {
         // A field that used Esc to undo its own edit has already handled it.
         if (e.defaultPrevented) return;
@@ -44,19 +45,19 @@ export function Modal(p: { title: string; onClose: () => void; children: ReactNo
     };
     // Bubble phase, so fields inside the dialog see the key first.
     window.addEventListener('keydown', onKey);
-    const first = ref.current?.querySelector<HTMLElement>('input, textarea, select, button:not(.modal-x)');
-    (first ?? ref.current)?.focus();
+    const first = box.querySelector<HTMLElement>('input, textarea, select, button:not(.modal-x)');
+    (first ?? box).focus();
     return () => {
       window.removeEventListener('keydown', onKey);
-      const i = modalStack.indexOf(ref);
+      const i = modalStack.indexOf(box);
       if (i >= 0) modalStack.splice(i, 1);
       // Give focus back to whatever opened the dialog. With another dialog still
       // open underneath, focus must land inside that one.
-      const under = modalStack[modalStack.length - 1]?.current;
+      const under = modalStack.at(-1);
       const back = opener && opener !== document.body && opener.isConnected && (!under || under.contains(opener)) ? opener : under;
       back?.focus();
     };
-  }, []);
+  }, [close]);
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
       <div className={'modal' + (p.wide ? ' modal-wide' : '')} role="dialog" aria-modal="true" aria-label={p.title} ref={ref} tabIndex={-1}>
@@ -95,18 +96,20 @@ export function InchField(p: {
   const shown = p.value === null ? '' : fmt(p.value);
   const [text, setText] = useState(shown);
   const [err, setErr] = useState<string | null>(null);
-  const valueRef = useRef(p.value);
-  valueRef.current = p.value;
-  const report = useRef(p.onValidity);
-  report.current = p.onValidity;
-  const fail = (msg: string | null) => {
-    setErr(msg);
-    report.current?.(msg === null);
-  };
+  const valueRef = useLatest(p.value);
+  const report = useLatest(p.onValidity);
+  const fail = useCallback(
+    (msg: string | null) => {
+      setErr(msg);
+      report.current?.(msg === null);
+    },
+    [report],
+  );
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- the field keeps its own text while typing; a new value from outside (undo, a refused edit) replaces it
     setText(p.value === null ? '' : fmt(p.value));
     fail(null);
-  }, [p.value]);
+  }, [p.value, fail]);
 
   function commit() {
     if (p.allowEmpty && text.trim() === '') {
@@ -315,7 +318,7 @@ export function ChipsInput({ value, onChange, placeholder }: { value: string; on
     setDraft('');
   }
   return (
-    <div className="chips" onClick={(e) => (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.focus()}>
+    <div className="chips" onClick={(e) => e.currentTarget.querySelector('input')?.focus()}>
       {items.map((it, i) => (
         <span className="chip-item" key={i + it}>
           {it}

@@ -33,8 +33,8 @@ export async function svgToPng(layout: Layout, scope: VisualScope, pxPerInch = 2
     const img = new Image();
     img.decoding = 'sync';
     await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error('Could not render the drawing.'));
+      img.addEventListener('load', () => resolve(), { once: true });
+      img.addEventListener('error', () => reject(new Error('Could not render the drawing.')), { once: true });
       img.src = url;
     });
     const canvas = document.createElement('canvas');

@@ -37,7 +37,7 @@ test.describe('exports', () => {
 
     const png = await grab(page, 'Download PNG image');
     expect(png.name).toMatch(/^demo-storage-room-\d{4}-\d{2}-\d{2}-all\.png$/);
-    expect([...png.bytes.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(Array.from(png.bytes.slice(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(png.bytes.length).toBeGreaterThan(50_000);
 
     const svg = await grab(page, 'Download SVG (scalable)');

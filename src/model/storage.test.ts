@@ -12,7 +12,7 @@ function fakeStorage(opts: { failWrites?: boolean; failReads?: boolean } = {}) {
     },
     setItem: (k: string, v: string) => {
       if (opts.failWrites) throw new Error('blocked');
-      data.set(k, String(v));
+      data.set(k, v);
     },
     removeItem: (k: string) => void data.delete(k),
   };
@@ -68,7 +68,7 @@ describe('storage', () => {
 
   it('sets unreadable layouts aside instead of dropping them, and names them', () => {
     const store = twoLayouts();
-    const broken = structuredClone(store) as Store;
+    const broken = structuredClone(store);
     broken.layouts[0].binTypes[0].w = 0; // XL width 0: cannot be read back
     data.set(STORE_KEY, JSON.stringify(broken));
 

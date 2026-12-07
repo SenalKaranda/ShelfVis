@@ -21,7 +21,7 @@ export function fmt(n: number): string {
 }
 export const inch = (n: number) => `${fmt(n)}"`;
 
-export function roundTo(n: number, step: number): number {
+function roundTo(n: number, step: number): number {
   if (!(step > 0)) return n;
   return Math.round(n / step) * step;
 }
@@ -180,7 +180,7 @@ export function freeWidth(layout: Layout, shelf: Shelf): number {
   return freeIntervals(layout, shelf).reduce((s, [a, b]) => s + (b - a), 0);
 }
 
-export function checkFit(layout: Layout, shelf: Shelf, c: Dims & { label: string }): Check {
+function checkFit(layout: Layout, shelf: Shelf, c: Dims & { label: string }): Check {
   const usable = usableHeight(layout, shelf);
   if (c.d > shelf.d + EPS)
     return { ok: false, reason: `Too deep: ${c.label} is ${inch(c.d)} deep, this shelf is ${inch(shelf.d)} deep.` };
@@ -218,7 +218,7 @@ export function checkFloor(layout: Layout, shelf: Shelf, c: Candidate, exclude: 
 }
 
 /** Leftmost x where something `w` wide fits, or null. */
-export function findFreeX(layout: Layout, shelf: Shelf, w: number, exclude?: ReadonlySet<string>): number | null {
+function findFreeX(layout: Layout, shelf: Shelf, w: number, exclude?: ReadonlySet<string>): number | null {
   for (const [a, b] of freeIntervals(layout, shelf, exclude)) if (b - a >= w - EPS) return a;
   return null;
 }

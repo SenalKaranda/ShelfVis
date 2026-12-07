@@ -1,0 +1,39 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // typescript, unicorn and oxc are Oxlint's defaults. react (which carries the react-hooks rules) and import are added.
+  "plugins": ["typescript", "unicorn", "oxc", "react", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "options": {
+    // Rules that need types (floating promises, pointless assertions …) run through oxlint-tsgolint.
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error",
+    "denyWarnings": true
+  },
+  "env": { "browser": true, "es2022": true },
+  "ignorePatterns": ["dist", "dist-e2e", "test-results", "playwright-report"],
+  "rules": {
+    // Hooks called conditionally or in loops. Oxlint files this under "pedantic", so it has to be asked for.
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "error",
+
+    // Side-effect imports are how the stylesheet and the font are loaded.
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css", "@fontsource-variable/*"] }],
+
+    // --- Rules from the enabled categories that are switched off, and why ---
+    // The project uses the automatic JSX runtime ("jsx": "react-jsx"), so React need not be imported.
+    "react/react-in-jsx-scope": "off",
+    // Second opinion on effect dependencies; react-hooks/exhaustive-deps above is the one enforced.
+    // This one also rejects "run again when X changes" dependencies that the effect does not read.
+    "react/exhaustive-effect-dependencies": "off",
+    // toSorted()/toReversed() are ES2023 and the project targets ES2022. Every call site sorts a copy.
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off",
+    // Flags every narrowing `as`, including the usual `e.target as HTMLInputElement`.
+    "typescript/no-unsafe-type-assertion": "off",
+    // Flags effects that return a cleanup on one path only; TypeScript already checks return types.
+    "typescript/consistent-return": "off"
+  }
+}

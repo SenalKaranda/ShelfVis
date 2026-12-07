@@ -21,6 +21,7 @@ import {
 import { readSkipped } from './model/storage';
 import type { Layout, Selection } from './model/types';
 import { download, type VisualScope } from './render/download';
+import { useLatest } from './state/useLatest';
 import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
 
@@ -122,19 +123,18 @@ export default function App() {
   const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // Always the newest layout, including one committed earlier in the same event.
-  const layoutRef = useRef(layout);
-  layoutRef.current = layout;
+  const layoutRef = useLatest(layout);
   const commit = (l: Layout, key?: string) => {
     layoutRef.current = l;
     st.commit(l, key);
   };
-  const shelfIdRef = useRef(shelfId);
-  shelfIdRef.current = shelfId;
+  const shelfIdRef = useLatest(shelfId);
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
   // keep the current shelf valid (layout switch, shelf removed, undo…)
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- resets the view when the layout changes under it; deriving it instead would change what undo does
     if (!shelfId || !findShelf(layout, shelfId)) setShelfId(firstShelfId(layout));
   }, [layout, shelfId]);
   useEffect(() => {
@@ -144,11 +144,13 @@ export default function App() {
       /* ignore */
     }
   }, [shelfId, mode]);
+  // oxlint-disable-next-line react/set-state-in-effect -- a different layout was opened: its ids mean nothing to the old selection
   useEffect(() => setSelection(null), [layout.id]);
   useEffect(() => {
     if (!selection) return;
     const alive =
       selection.kind === 'bin' ? !!findBin(layout, selection.binId) : selection.kind === 'column' ? !!findColumn(layout, selection.columnId) : !!findShelf(layout, selection.shelfId);
+    // oxlint-disable-next-line react/set-state-in-effect -- drops a selection whose bin or shelf no longer exists (undo, delete, import)
     if (!alive) setSelection(null);
   }, [layout, selection]);
 
@@ -259,7 +261,7 @@ export default function App() {
         s.result = resolveDrop(L, payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grabDX, y: hit.y });
         s.where = 'stage';
       } else {
-        const el = document.elementFromPoint(ev.clientX, ev.clientY) as Element | null;
+        const el = document.elementFromPoint(ev.clientX, ev.clientY);
         mini = el?.closest('[data-mini-shelf]')?.getAttribute('data-mini-shelf') ?? null;
         if (mini) {
           s.result = autoPlace(L, payload, mini);
@@ -344,8 +346,8 @@ export default function App() {
   }
 
   // ------------------------------------------------------------- keyboard
-  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  keyRef.current = (e: KeyboardEvent) => {
+  // The one window listener below calls whatever this holds, so it always sees the current state.
+  const keyRef = useLatest((e: KeyboardEvent) => {
     if (modal || confirmSpec || dragUI) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'k') {
@@ -401,12 +403,12 @@ export default function App() {
     } else if (e.key === '+' || e.key === '=') zoomBy(1);
     else if (e.key === '-' || e.key === '_') zoomBy(-1);
     else if (e.key === '0') setZoom(1);
-  };
+  });
   useEffect(() => {
     const h = (e: KeyboardEvent) => keyRef.current(e);
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, []);
+  }, [keyRef]);
 
   // --------------------------------------------------------------- print
   useEffect(() => {

@@ -4,6 +4,7 @@ import type { Layout, Selection, Shelf } from '../model/types';
 import { fitText } from '../render/geometry';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { binColors, type DrawTheme } from '../render/theme';
+import { useLatest } from '../state/useLatest';
 
 export type StageHit = { shelfId: string; x: number; y: number } | null;
 
@@ -43,6 +44,9 @@ const RULER = 2.4;
 const PLAN_LABEL = 2.2;
 const GAP = 2.6;
 
+/** Extra margin needed to show something that sticks out `n` inches where `room` inches are already free. */
+const extra = (n: number, room: number) => (n > 0 ? Math.max(0, n + 0.6 - room) : 0);
+
 function stageGeo(layout: Layout, shelf: Shelf, showPlan: boolean) {
   // Things that no longer fit (too tall, or past either end) still have to be
   // visible, so the drawing grows to hold them instead of cropping them.
@@ -56,7 +60,6 @@ function stageGeo(layout: Layout, shelf: Shelf, showPlan: boolean) {
     right = Math.max(right, c.x + d.w - shelf.w);
   }
   const SIDE = M + POST;
-  const extra = (n: number, room: number) => (n > 0 ? Math.max(0, n + 0.6 - room) : 0);
   const x0 = SIDE + extra(left, SIDE);
   const W = x0 + shelf.w + SIDE + extra(right, SIDE);
   const planTop = M + PLAN_LABEL;
@@ -73,10 +76,10 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   const hostRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ w: 900, h: 600 });
   const g = useMemo(() => stageGeo(layout, shelf, p.showPlan), [layout, shelf, p.showPlan]);
-  const gRef = useRef(g);
-  gRef.current = g;
-  const shelfRef = useRef(shelf);
-  shelfRef.current = shelf;
+  // Read by hitTest during a drag, which must see the shelf as it is now.
+  const gRef = useLatest(g);
+  const shelfRef = useLatest(shelf);
+  const selectionRef = useLatest(p.selection);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -99,11 +102,12 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   useEffect(() => {
     const host = hostRef.current;
     if (!host || (p.zoom ?? 1) <= 1) return;
-    const sel = p.selection;
+    // Only a zoom change scrolls; selecting something must not move the view.
+    const sel = selectionRef.current;
     const id = sel?.kind === 'bin' ? `[data-bin-id="${sel.binId}"]` : sel?.kind === 'column' ? `[data-col-id="${sel.columnId}"]` : null;
     const el = id ? host.querySelector(id) : null;
     el?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [p.zoom]);
+  }, [p.zoom, selectionRef]);
 
   const toSvg = (clientX: number, clientY: number) => {
     const svg = hostRef.current?.querySelector('svg');

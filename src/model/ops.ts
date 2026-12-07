@@ -12,7 +12,7 @@ import type { Bin, Column, CustomItem, ItemColumn, Layout, Selection, Shelf, Sta
 
 const clone = <T,>(x: T): T => structuredClone(x);
 
-export function newBin(patch: Partial<Bin> = {}): Bin {
+function newBin(patch: Partial<Bin> = {}): Bin {
   return { id: uid('b-'), label: '', contents: '', notes: '', color: null, ...patch };
 }
 

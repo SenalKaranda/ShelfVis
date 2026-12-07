@@ -29,19 +29,20 @@ export function layoutName(l: { name: string }): string {
 
 export const DEFAULT_SETTINGS: Settings = { gap: 0.25, headroom: 0.5, snap: 0.25 };
 
+const t = (code: string, name: string, w: number, d: number, h: number, color: string): BinType => ({
+  id: 'bt-' + code.toLowerCase(),
+  code,
+  name,
+  w,
+  d,
+  h,
+  overlap: 0,
+  owned: null,
+  color,
+});
+
 /** The owner's bins, as measured (W × L(depth) × H). Editable in the app. */
-export function defaultBinTypes(): BinType[] {
-  const t = (code: string, name: string, w: number, d: number, h: number, color: string): BinType => ({
-    id: 'bt-' + code.toLowerCase(),
-    code,
-    name,
-    w,
-    d,
-    h,
-    overlap: 0,
-    owned: null,
-    color,
-  });
+function defaultBinTypes(): BinType[] {
   return [
     t('XL', 'XL Stacking Bin', 16.5, 14.75, 7, '#2563eb'),
     t('L', 'L Stacking Bin', 8, 14, 7, '#0891b2'),
@@ -58,7 +59,7 @@ export function makeShelf(name: string, code: string, w: number, d: number, h: n
 }
 
 /** One unit: an open top plus `tiers` shelves, listed top → bottom. */
-export function makeUnit(name: string, tiers = 3, w = 70, d = 22, h = 17, topH = 24): Unit {
+function makeUnit(name: string, tiers = 3, w = 70, d = 22, h = 17, topH = 24): Unit {
   const shelves: Shelf[] = [makeShelf('Top', 'TOP', w, d, topH, true)];
   for (let i = tiers; i >= 1; i--) shelves.push(makeShelf(`Tier ${i}`, `T${i}`, w, d, h));
   return { id: uid('u-'), name, shelves };

@@ -167,7 +167,7 @@ export interface Row {
   x: number | '';
 }
 
-export function rows(layout: Layout): Row[] {
+function rows(layout: Layout): Row[] {
   const out: Row[] = [];
   const emit = (unit: Unit | null, shelf: Shelf | null, cols: Column[], colNo: (c: Column, i: number) => number) => {
     cols.forEach((c, i) => {

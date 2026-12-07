@@ -43,9 +43,16 @@ npm install
 | --- | --- |
 | `npm run dev` | Start the app with hot reload. |
 | `npm run typecheck` | Type-check the app and the tests. |
+| `npm run lint` | Lint with Oxlint (React, hooks, TypeScript and import rules, including the ones that need types), then look for unused files, exports and dependencies with knip. |
 | `npm test` | Unit tests (Vitest) for the model and the store. |
 | `npm run e2e` | Browser tests (Playwright): builds the app, serves it and drives it in Chromium. |
 | `npm run build` | Type-check, then build to `dist`. |
+
+### Linting
+
+- Rules are in `.oxlintrc.json`. Each rule that is switched off has its reason next to it.
+- The project is on TypeScript 7, which ESLint's TypeScript plugin cannot load, so linting uses Oxlint. Its type-aware rules come from the `oxlint-tsgolint` package.
+- To silence one line, say why: `// oxlint-disable-next-line <rule> -- <reason>`. A directive that silences nothing is itself reported.
 
 ### Browser tests
 

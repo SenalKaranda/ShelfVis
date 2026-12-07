@@ -69,13 +69,6 @@ export async function openEmpty(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-/** "Unit 1 › T2 Tier 2": the shelf the stage is showing. */
-export async function heading(page: Page): Promise<string> {
-  const unit = await page.locator('.crumb-unit').innerText();
-  const shelf = await page.locator('.crumb-shelf').innerText();
-  return `${unit} › ${shelf.replace(/\s+/g, ' ').trim()}`;
-}
-
 export const expectShelf = (page: Page, unit: string, code: string) =>
   expect(async () => {
     await expect(page.locator('.crumb-unit')).toHaveText(unit);

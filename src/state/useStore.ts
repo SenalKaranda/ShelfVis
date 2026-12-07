@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { defaultLayout, uid } from '../model/defaults';
 import { loadStore, saveStore, STORE_KEY, type Store } from '../model/storage';
 import type { Layout } from '../model/types';
+import { useLatest } from './useLatest';
 
 export interface State {
   store: Store;
@@ -93,8 +94,7 @@ export function useStore() {
   // What storage is known to hold: the store object last read or written, and its text.
   const saved = useRef(boot.store);
   const savedRaw = useRef(boot.raw);
-  const latest = useRef(st.store);
-  latest.current = st.store;
+  const latest = useLatest(st.store);
   const staleRef = useRef(false);
 
   const markStale = useCallback(() => {
@@ -113,7 +113,7 @@ export function useStore() {
       setSaveError(null);
     } else if (r.conflict) markStale();
     else setSaveError(r.error);
-  }, [markStale]);
+  }, [markStale, latest]);
 
   useEffect(() => {
     if (st.store === saved.current) return;
