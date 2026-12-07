@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { columnDims, fmt, sortedColumns, typeOf, usableHeight, type DragPayload, type DropResult } from '../model/rules';
+import type { StartDrag } from '../app/useDragController';
+import { columnDims, fmt, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
 import type { Layout, Selection, Shelf } from '../model/types';
 import { fitText } from '../render/geometry';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
@@ -29,7 +30,7 @@ interface Props {
   highlightIds: Set<string>;
   fadedIds: Set<string>;
   preview: StagePreview | null;
-  onStartDrag: (e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) => void;
+  onStartDrag: StartDrag;
   onSelect: (s: Selection) => void;
   onOpen: (s: Selection) => void;
   /** 1 = fit the shelf to the available space. */

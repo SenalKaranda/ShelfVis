@@ -99,6 +99,17 @@ test('a drop on the stage after the room map sprang open lands on that shelf, se
   await expect(selectedLabel(page)).toHaveValue('Paper');
 });
 
+test('holding over a room-map shelf until it opens, then dropping right there, selects the bin: it is in view', async ({ page }) => {
+  await gotoShelf(page, SHELF.U2_T3);
+  await dragTo(page, await centre(bin(page, 'Paper')), await centre(page.locator('[data-mini-shelf]').nth(SHELF.U2_T2)));
+  await expectShelf(page, 'Unit 2', 'T2'); // the shelf under the pointer is now the current one
+  await page.mouse.up();
+
+  await expect(stageBins(page)).toHaveCount(1);
+  await expect(selectedLabel(page)).toHaveValue('Paper');
+  await expect(toasts(page)).toHaveCount(0); // "Moved to …" is only for things sent out of view
+});
+
 test('dragging a new bin from the tray onto the stage selects it and puts the cursor in its label', async ({ page }) => {
   await gotoShelf(page, SHELF.U2_T2);
   const stage = await centre(page.locator('.stage-host'));

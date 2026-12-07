@@ -1,13 +1,15 @@
 import {
   ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Monitor, Moon, Redo2, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2, Warehouse, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { blurActive, focusOnStage, isTyping, swallowNextClick } from './app/focus';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { blurActive, focusOnStage, isTyping } from './app/focus';
+import { useDragController } from './app/useDragController';
 import { useNavigation } from './app/useNavigation';
 import { usePrint } from './app/usePrint';
 import { useToasts } from './app/useToasts';
 import { helpSeen, markHelpSeen, readView, saveView, type ViewMode } from './app/viewStore';
 import { Dock } from './components/Dock';
+import { DragGhost } from './components/DragGhost';
 import { Inspector, type Api } from './components/Inspector';
 import {
   BinTypesModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
@@ -19,10 +21,9 @@ import { Toasts } from './components/Toasts';
 import { Menu, Segmented } from './components/ui';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
-import { addBin, applyDrop, duplicate, nudge, removeSelection, touch, type OpResult } from './model/ops';
+import { addBin, duplicate, nudge, removeSelection, touch, type OpResult } from './model/ops';
 import {
-  autoPlace, countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, inch, payloadInfo, problemKey, resolveDrop, shelfLabel,
-  structuralProblems, validateLayout, type DragPayload, type DropResult,
+  countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, inch, problemKey, shelfLabel, structuralProblems, validateLayout,
 } from './model/rules';
 import { readSkipped } from './model/storage';
 import type { Layout } from './model/types';
@@ -32,17 +33,6 @@ import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
 
 type ModalKind = 'bins' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
-
-interface DragUI {
-  label: string;
-  x: number;
-  y: number;
-  result: DropResult | null;
-  where: 'stage' | 'mini' | 'hold' | null;
-  miniShelfId: string | null;
-  faded: Set<string>;
-  d: number;
-}
 
 export default function App() {
   const st = useStore();
@@ -58,16 +48,19 @@ export default function App() {
   const { toasts, toast, dismiss: dismissToast } = useToasts();
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [dragUI, setDragUI] = useState<DragUI | null>(null);
   const { printScope, print } = usePrint();
   const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // Always the newest layout, including one committed earlier in the same event.
   const layoutRef = useLatest(layout);
-  const commit = (l: Layout, key?: string) => {
-    layoutRef.current = l;
-    st.commit(l, key);
-  };
+  const storeCommit = st.commit;
+  const commit = useCallback(
+    (l: Layout, key?: string) => {
+      layoutRef.current = l;
+      storeCommit(l, key);
+    },
+    [layoutRef, storeCommit],
+  );
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
@@ -116,92 +109,7 @@ export default function App() {
 
   const api: Api = { layout, commit, commitChecked, run, select: nav.reveal, toast };
 
-  // ------------------------------------------------------------------ drag
-  function startDrag(e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) {
-    // The stage and the tray never take focus: clear it, so a field being edited commits now
-    // (to what it belongs to) and keyboard shortcuts apply to the shelf again.
-    blurActive();
-    const info = payloadInfo(layoutRef.current, payload);
-    if (!info) return;
-    const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'column' ? [payload.columnId] : []);
-    const s = {
-      active: false, result: null as DropResult | null, where: null as DragUI['where'], spring: null as string | null, springTimer: 0,
-      sx: e.clientX, sy: e.clientY,
-    };
-
-    const move = (ev: PointerEvent) => {
-      if (!s.active) {
-        if (Math.hypot(ev.clientX - s.sx, ev.clientY - s.sy) < 4) return;
-        s.active = true;
-        document.body.classList.add('is-dragging');
-      }
-      stageRef.current?.edgeScroll(ev.clientX, ev.clientY);
-      const L = layoutRef.current;
-      let mini: string | null = null;
-      s.result = null;
-      s.where = null;
-      const hit = stageRef.current?.hitTest(ev.clientX, ev.clientY) ?? null;
-      if (hit) {
-        s.result = resolveDrop(L, payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grabDX, y: hit.y });
-        s.where = 'stage';
-      } else {
-        const el = document.elementFromPoint(ev.clientX, ev.clientY);
-        mini = el?.closest('[data-mini-shelf]')?.getAttribute('data-mini-shelf') ?? null;
-        if (mini) {
-          s.result = autoPlace(L, payload, mini);
-          s.where = 'mini';
-        } else if (el?.closest('[data-hold-zone]')) {
-          s.result = { ok: true, mode: 'holding' };
-          s.where = 'hold';
-        }
-      }
-      // hover a mini shelf to open it
-      if (mini !== s.spring) {
-        clearTimeout(s.springTimer);
-        s.spring = mini;
-        if (mini) s.springTimer = window.setTimeout(() => nav.springOpen(mini), 650);
-      }
-      setDragUI({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: info.d });
-    };
-    const finish = (dropIt: boolean) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('keydown', key, true);
-      clearTimeout(s.springTimer);
-      document.body.classList.remove('is-dragging');
-      setDragUI(null);
-      if (!s.active) {
-        if (dropIt) click();
-        return;
-      }
-      swallowNextClick();
-      if (!dropIt || !s.result) return;
-      if (!s.result.ok) return toast(s.result.reason ?? 'That won’t fit there.', 'error');
-      const r = applyDrop(layoutRef.current, payload, s.result);
-      if (!r.ok) return toast(r.reason ?? 'That won’t fit there.', 'error');
-      commit(r.layout);
-      const target = s.result.shelfId ?? null;
-      const away = nav.afterDrop({ onMap: s.where === 'mini', shelfId: target, select: r.select });
-      if (away) {
-        const f = target ? findShelf(r.layout, target) : null;
-        toast(`Moved to ${f ? shelfLabel(f.unit, f.shelf) : 'that shelf'}.`);
-      } else if (payload.kind === 'new-bin') nav.focusLabel();
-    };
-    const up = () => finish(true);
-    const cancel = () => finish(false);
-    const key = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        ev.stopPropagation();
-        finish(false);
-      }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
-    window.addEventListener('keydown', key, true);
-  }
+  const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, commit, toast, nav });
 
   function addHere(typeId: string) {
     if (!shelfId) return;
@@ -292,7 +200,6 @@ export default function App() {
   const free = current ? freeWidth(layout, current.shelf) : 0;
   const miniDrop: MiniDrop | null = dragUI?.where === 'mini' && dragUI.miniShelfId ? { shelfId: dragUI.miniShelfId, ok: !!dragUI.result?.ok } : null;
   const ThemeIcon = theme.mode === 'system' ? Monitor : theme.dark ? Moon : Sun;
-  const ghostTarget = dragUI?.miniShelfId ? findShelf(layout, dragUI.miniShelfId) : null;
 
   return (
     <>
@@ -505,24 +412,7 @@ export default function App() {
         </aside>
       </div>
 
-      {dragUI && (
-        <div className={'drag-ghost ' + (dragUI.result ? (dragUI.result.ok ? 'ok' : 'bad') : '')} style={{ left: dragUI.x + 16, top: dragUI.y + 18 }}>
-          <b>{dragUI.label}</b>
-          <span>
-            {!dragUI.result
-              ? 'Drop on the shelf, the room map, or Holding'
-              : !dragUI.result.ok
-                ? dragUI.result.reason
-                : dragUI.where === 'hold'
-                  ? 'Put in holding'
-                  : dragUI.where === 'mini'
-                    ? `Send to ${ghostTarget ? `${ghostTarget.unit.name} › ${ghostTarget.shelf.code}` : 'shelf'} · hold to open`
-                    : dragUI.result.mode === 'stack'
-                      ? 'Stack it here'
-                      : `${fmt(dragUI.result.x ?? 0)}″ from the left`}
-          </span>
-        </div>
-      )}
+      {dragUI && <DragGhost drag={dragUI} layout={layout} />}
 
       <Toasts toasts={toasts} onDismiss={dismissToast} />
 

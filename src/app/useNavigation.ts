@@ -113,3 +113,5 @@ export function useNavigation(layout: Layout) {
 
   return { shelfId, selection, labelFocus, openShelf, step, stepUnit, springOpen, pick, clear, reveal, afterDrop, focusLabel };
 }
+
+export type Navigation = ReturnType<typeof useNavigation>;

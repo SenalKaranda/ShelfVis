@@ -1,0 +1,160 @@
+import { useCallback, useState, type RefObject } from 'react';
+import type { StageHandle } from '../components/ShelfStage';
+import { applyDrop } from '../model/ops';
+import { autoPlace, findShelf, payloadInfo, resolveDrop, shelfLabel, type DragPayload, type DropResult } from '../model/rules';
+import type { Layout } from '../model/types';
+import { useLatest } from '../state/useLatest';
+import { blurActive, swallowNextClick } from './focus';
+import type { Navigation } from './useNavigation';
+import type { ShowToast } from './useToasts';
+
+/** What a drag in progress looks like right now; null between drags. */
+export interface DragUI {
+  /** What is being dragged, e.g. "XL bin". */
+  label: string;
+  /** Pointer position (client px). */
+  x: number;
+  y: number;
+  /** Whether it could be dropped here, and where it would land. Null over nothing droppable. */
+  result: DropResult | null;
+  /** What the pointer is over: the shelf drawing, a shelf on the room map, or the holding area. */
+  where: 'stage' | 'mini' | 'hold' | null;
+  miniShelfId: string | null;
+  /** Bins / columns to draw faded because they are the ones being moved. */
+  faded: Set<string>;
+  /** Depth of the thing being dragged, for the top-down preview. */
+  d: number;
+}
+
+/**
+ * Begin a possible drag from a pointerdown.
+ * @param grabDX where the thing was grabbed, in inches from its left edge
+ * @param click  called instead if the pointer is released without having moved
+ */
+export type StartDrag = (e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) => void;
+
+interface Deps {
+  /** The newest layout, including one committed earlier in the same event. */
+  layoutRef: RefObject<Layout>;
+  stageRef: RefObject<StageHandle | null>;
+  commit: (layout: Layout) => void;
+  toast: ShowToast;
+  nav: Pick<Navigation, 'springOpen' | 'afterDrop' | 'focusLabel'>;
+}
+
+/** The pointer has to travel this far (px) before a press becomes a drag. */
+const DRAG_THRESHOLD = 4;
+/** Hovering a shelf on the room map for this long (ms) opens it. */
+const SPRING_OPEN_MS = 650;
+const WONT_FIT = 'That won’t fit there.';
+
+/**
+ * Drag and drop for bins, stacks and items: from the tray, the stage or the
+ * holding area, onto the stage, a room-map shelf or the holding area.
+ *
+ * One drag lives across many renders (every pointer move re-renders, and a
+ * spring-open changes the shelf underneath it), so nothing inside it may use
+ * values captured when it started. Everything it needs is read at the moment
+ * of use, through `latest`, the layout ref and the stage ref.
+ */
+export function useDragController(deps: Deps): { drag: DragUI | null; startDrag: StartDrag } {
+  const [drag, setDrag] = useState<DragUI | null>(null);
+  const latest = useLatest(deps);
+
+  const startDrag = useCallback<StartDrag>(
+    (e, payload, grabDX, click) => {
+      const now = () => latest.current;
+      const layoutNow = () => latest.current.layoutRef.current;
+      const stage = () => latest.current.stageRef.current;
+
+      // The stage and the tray never take focus: clear it, so a field being edited commits now
+      // (to what it belongs to) and keyboard shortcuts apply to the shelf again.
+      blurActive();
+      const info = payloadInfo(layoutNow(), payload);
+      if (!info) return;
+      const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'column' ? [payload.columnId] : []);
+      const s = {
+        active: false, result: null as DropResult | null, where: null as DragUI['where'], spring: null as string | null, springTimer: 0,
+        sx: e.clientX, sy: e.clientY,
+      };
+
+      const move = (ev: PointerEvent) => {
+        if (!s.active) {
+          if (Math.hypot(ev.clientX - s.sx, ev.clientY - s.sy) < DRAG_THRESHOLD) return;
+          s.active = true;
+          document.body.classList.add('is-dragging');
+        }
+        stage()?.edgeScroll(ev.clientX, ev.clientY);
+        const L = layoutNow();
+        let mini: string | null = null;
+        s.result = null;
+        s.where = null;
+        const hit = stage()?.hitTest(ev.clientX, ev.clientY) ?? null;
+        if (hit) {
+          s.result = resolveDrop(L, payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grabDX, y: hit.y });
+          s.where = 'stage';
+        } else {
+          const el = document.elementFromPoint(ev.clientX, ev.clientY);
+          mini = el?.closest('[data-mini-shelf]')?.getAttribute('data-mini-shelf') ?? null;
+          if (mini) {
+            s.result = autoPlace(L, payload, mini);
+            s.where = 'mini';
+          } else if (el?.closest('[data-hold-zone]')) {
+            s.result = { ok: true, mode: 'holding' };
+            s.where = 'hold';
+          }
+        }
+        // hover a mini shelf to open it
+        if (mini !== s.spring) {
+          clearTimeout(s.springTimer);
+          s.spring = mini;
+          if (mini) s.springTimer = window.setTimeout(() => now().nav.springOpen(mini), SPRING_OPEN_MS);
+        }
+        setDrag({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: info.d });
+      };
+
+      const finish = (dropIt: boolean) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+        window.removeEventListener('keydown', key, true);
+        clearTimeout(s.springTimer);
+        document.body.classList.remove('is-dragging');
+        setDrag(null);
+        if (!s.active) {
+          if (dropIt) click();
+          return;
+        }
+        swallowNextClick();
+        if (!dropIt || !s.result) return;
+        const { toast, commit, nav } = now();
+        if (!s.result.ok) return toast(s.result.reason ?? WONT_FIT, 'error');
+        const r = applyDrop(layoutNow(), payload, s.result);
+        if (!r.ok) return toast(r.reason ?? WONT_FIT, 'error');
+        commit(r.layout);
+        const target = s.result.shelfId ?? null;
+        const away = nav.afterDrop({ onMap: s.where === 'mini', shelfId: target, select: r.select });
+        if (away) {
+          const f = target ? findShelf(r.layout, target) : null;
+          toast(`Moved to ${f ? shelfLabel(f.unit, f.shelf) : 'that shelf'}.`);
+        } else if (payload.kind === 'new-bin') nav.focusLabel();
+      };
+      const up = () => finish(true);
+      const cancel = () => finish(false);
+      const key = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          finish(false);
+        }
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
+      window.addEventListener('keydown', key, true);
+    },
+    [latest],
+  );
+
+  return { drag, startDrag };
+}

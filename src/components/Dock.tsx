@@ -1,5 +1,6 @@
 import { Inbox, Plus } from 'lucide-react';
-import { columnDims, fmt, typeOf, type DragPayload } from '../model/rules';
+import type { StartDrag } from '../app/useDragController';
+import { columnDims, fmt, typeOf } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
 import { BinGlyph } from './ui';
 
@@ -8,7 +9,7 @@ interface Props {
   counts: Map<string, { total: number }>;
   selection: Selection;
   holdHot: boolean | null;
-  onStartDrag: (e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) => void;
+  onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
   onAddItem: () => void;
   onSelect: (s: Selection) => void;

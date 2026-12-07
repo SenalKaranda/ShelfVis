@@ -1,0 +1,26 @@
+import type { DragUI } from '../app/useDragController';
+import { findShelf, fmt } from '../model/rules';
+import type { Layout } from '../model/types';
+
+/** The label that follows the pointer during a drag and says what a drop here would do. */
+export function DragGhost({ drag, layout }: { drag: DragUI; layout: Layout }) {
+  const target = drag.miniShelfId ? findShelf(layout, drag.miniShelfId) : null;
+  return (
+    <div className={'drag-ghost ' + (drag.result ? (drag.result.ok ? 'ok' : 'bad') : '')} style={{ left: drag.x + 16, top: drag.y + 18 }}>
+      <b>{drag.label}</b>
+      <span>
+        {!drag.result
+          ? 'Drop on the shelf, the room map, or Holding'
+          : !drag.result.ok
+            ? drag.result.reason
+            : drag.where === 'hold'
+              ? 'Put in holding'
+              : drag.where === 'mini'
+                ? `Send to ${target ? `${target.unit.name} › ${target.shelf.code}` : 'shelf'} · hold to open`
+                : drag.result.mode === 'stack'
+                  ? 'Stack it here'
+                  : `${fmt(drag.result.x ?? 0)}″ from the left`}
+      </span>
+    </div>
+  );
+}
