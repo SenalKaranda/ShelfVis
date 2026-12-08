@@ -195,7 +195,11 @@ function TopNote({ api, typeId }: { api: Api; typeId: string }) {
     );
   return (
     <p className="muted small" data-top-note="">
-      {t.flatTop ? 'Flat top: anything no wider and no deeper can go on it.' : `Open top: only ${t.code} bins go on it.`}
+      {!t.flatTop
+        ? `Open top: only ${t.code} bins go on it.`
+        : api.layout.settings.freeStack
+          ? 'Flat top: anything no wider and no deeper can go on it.'
+          : 'Flat top, but smaller things on larger ones is switched off in this layout (Setup → Placement rules).'}
     </p>
   );
 }
