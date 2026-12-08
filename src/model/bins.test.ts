@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  addBlank, adoptTypes, asFileTypes, BINS_KEY, binTypes, binUsage, catalogTwin, codeProblem, copyToMine, emptyBin, emptyBins, freeCode, freeColor, loadBins, parseRegistry,
+  addBlank, addSize, adoptTypes, asFileTypes, BINS_KEY, binTypes, binUsage, catalogTwin, codeProblem, copyToMine, emptyBin, emptyBins, freeCode, freeColor, loadBins, parseRegistry,
   remapTypes, removeMine, restoreMine, sameSize, saveBins, setColor, setOwned, updateMine, usedTypes,
   type BinRegistry, type FileBinType, type MyBin,
 } from './bins';
@@ -30,14 +30,14 @@ function layoutWith(reg: BinRegistry, typeId: string, n: number, name = 'Garage'
   return bare(l);
 }
 
-describe('the bin sizes: the catalog, then My bins', () => {
-  it('My bins come after the catalog lines, in the order they were added, as their own group', () => {
+describe('the bin sizes: the catalog, then Custom bins', () => {
+  it('Custom bins come after the catalog lines, in the order they were added, as their own group', () => {
     const types = binTypes(withMine(TOTE, CRATE));
     expect(types).toHaveLength(21);
     expect(types.slice(19)).toEqual([{ ...TOTE, group: 'mine', owned: null }, { ...CRATE, group: 'mine', owned: null }]);
   });
 
-  it('one owned count per size, for catalog sizes and My bins alike', () => {
+  it('one owned count per size, for catalog sizes and Custom bins alike', () => {
     const reg: BinRegistry = { mine: [TOTE], owned: { 'rs-xl': 6, 'mb-tote': 0 }, colors: {} };
     const by = Object.fromEntries(binTypes(reg).map((t) => [t.id, t.owned]));
     expect([by['rs-xl'], by['mb-tote'], by['rs-l'], by['akro-30210']]).toEqual([6, 0, null, null]);
@@ -49,7 +49,7 @@ describe('the bin sizes: the catalog, then My bins', () => {
   });
 });
 
-describe('My bins: adding, changing, deleting', () => {
+describe('Custom bins: adding, changing, deleting', () => {
   it('a blank one has placeholder sizes and a code of its own: NEW, NEW2, NEW3', () => {
     const a = addBlank(emptyBins());
     expect(a.bin).toMatchObject({ code: 'NEW', name: 'New bin size', w: 10, d: 10, h: 5, overlap: 0 });
@@ -68,6 +68,29 @@ describe('My bins: adding, changing, deleting', () => {
     expect(validateLayout(sized(layoutWith(registry, bin.id, 2), binTypes(registry)))).toEqual([]);
   });
 
+  it('a size typed in whole is added as it is: code in capitals, the code for a name, a colour of its own, no overlap', () => {
+    const a = addSize(emptyBins(), { code: ' tote ', name: '', w: 15, d: 21.25, h: 12.5 })!;
+    expect(a.bin).toMatchObject({ code: 'TOTE', name: 'TOTE', w: 15, d: 21.25, h: 12.5, overlap: 0, color: hexes[0] });
+    expect(a.registry.mine).toEqual([a.bin]);
+    const b = addSize(a.registry, { code: 'CRATE', name: ' Milk crate ', w: 13, d: 13, h: 11 })!;
+    expect(b.bin).toMatchObject({ code: 'CRATE', name: 'Milk crate', color: hexes[1] });
+    expect(codes(b.registry)).toEqual(['TOTE', 'CRATE']);
+    expect(b.bin.id).not.toBe(a.bin.id);
+    // it is a size like any other: listed with the owner's own, not counted as owned, and a layout can place it
+    expect(binTypes(b.registry).filter((t) => t.group === 'mine').map((t) => [t.code, t.owned])).toEqual([['TOTE', null], ['CRATE', null]]);
+    expect(validateLayout(sized(layoutWith(b.registry, b.bin.id, 2), binTypes(b.registry)))).toEqual([]);
+    // a catalog size may have the same code
+    expect(addSize(b.registry, { code: 'xl', name: '', w: 20, d: 20, h: 10 })!.bin.code).toBe('XL');
+  });
+
+  it('a size typed in whole is refused without a usable code or with a size that is not one; nothing changes', () => {
+    const { registry } = addSize(emptyBins(), { code: 'TOTE', name: '', w: 15, d: 21.25, h: 12.5 })!;
+    expect(addSize(registry, { code: '  ', name: 'x', w: 1, d: 1, h: 1 })).toBeNull();
+    expect(addSize(registry, { code: 'tote', name: '', w: 1, d: 1, h: 1 })).toBeNull();
+    for (const bad of [0, -2, NaN, Infinity]) expect(addSize(registry, { code: 'B', name: '', w: 10, d: bad, h: 5 })).toBeNull();
+    expect(codes(registry)).toEqual(['TOTE']);
+  });
+
   it('a row for the setup starts with nothing in it, and a colour no other row has', () => {
     const row = emptyBin([]);
     expect(row).toMatchObject({ code: '', name: '', w: 0, d: 0, h: 0, overlap: 0, color: hexes[0] });
@@ -75,12 +98,12 @@ describe('My bins: adding, changing, deleting', () => {
     expect(emptyBin([]).id).not.toBe(row.id);
   });
 
-  it('a catalog size is copied to My bins to be corrected: same numbers, a name that says so, the catalog untouched', () => {
+  it('a catalog size is copied to Custom bins to be corrected: same numbers, a name that says so, the catalog untouched', () => {
     const made = copyToMine({ ...emptyBins(), colors: { 'rs-l': '#111111' } }, 'rs-l')!;
     expect(made.bin).toMatchObject({ code: 'L', name: 'ReadySpace Large (my size)', w: 8.25, d: 14.75, h: 7, overlap: 0, color: '#111111' });
     expect(made.bin.id).not.toBe('rs-l');
     expect(binTypes(made.registry).filter((t) => t.code === 'L').map((t) => t.group)).toEqual(['readyspace', 'mine']);
-    // a second copy cannot have the same code among My bins
+    // a second copy cannot have the same code among Custom bins
     expect(copyToMine(made.registry, 'rs-l')!.bin.code).toBe('L-2');
     expect(copyToMine(emptyBins(), 'mb-tote')).toBeNull();
   });
@@ -126,13 +149,13 @@ describe('owned counts and colours', () => {
     expect(reg.colors).toEqual({ 'rs-xl': '#000000' });
     expect(setColor(reg, 'rs-xl', '#2563EB').colors).toEqual({});
     expect(setColor(emptyBins(), 'rs-xl', '#2563eb')).toEqual(emptyBins());
-    // for one of My bins it is simply its colour
+    // for one of the Custom bins it is simply its colour
     expect(setColor(withMine(TOTE), TOTE.id, '#ff0000').mine[0].color).toBe('#ff0000');
   });
 });
 
 describe('codes', () => {
-  it('differ among My bins, by more than case and spaces', () => {
+  it('differ among Custom bins, by more than case and spaces', () => {
     const mine = [TOTE, CRATE];
     expect(codeProblem(mine, CRATE.id, ' tote ')).toBe('Another of your bins is called TOTE');
     expect(codeProblem(mine, CRATE.id, '')).toBe('Give it a code');
@@ -141,7 +164,7 @@ describe('codes', () => {
     expect(codeProblem(mine, CRATE.id, 'BOX')).toBeUndefined();
   });
 
-  it('a code that another of My bins has is never saved, nor an empty one', () => {
+  it('a code that another of the Custom bins has is never saved, nor an empty one', () => {
     const reg = withMine(TOTE, CRATE);
     expect(updateMine(reg, CRATE.id, { code: 'tote' })).toBe(reg);
     expect(updateMine(reg, CRATE.id, { code: ' ' })).toBe(reg);
@@ -193,7 +216,7 @@ describe('what counts as the same size', () => {
 });
 
 describe('sizes saved with the short AkroBin codes', () => {
-  it('a layout whose AkroBins were added under the old codes (bt-239, code 239) gets the built-in AkroBins, not copies in My bins', () => {
+  it('a layout whose AkroBins were added under the old codes (bt-239, code 239) gets the built-in AkroBins, not copies in Custom bins', () => {
     const r = adoptTypes(emptyBins(), [
       { id: 'bt-239', code: '239', name: 'AkroBin 30239', w: 8.25, d: 10.875, h: 7, overlap: 0, owned: 4, color: '#db2777' },
       { id: 'bt-210', code: '210', name: 'AkroBin 30210', w: 4.125, d: 5.375, h: 3, overlap: 0, owned: null, color: '#ca8a04' },
@@ -255,7 +278,7 @@ describe('taking sizes in from a file or an older layout', () => {
     expect([...r.ids]).toEqual([['bt-239', 'akro-30239'], ['mine-xl', 'rs-xl']]);
   });
 
-  it('anything else becomes one of My bins, keeping its id, code, name, numbers and colour', () => {
+  it('anything else becomes one of the Custom bins, keeping its id, code, name, numbers and colour', () => {
     const r = adoptTypes(emptyBins(), [file({ id: 'bt-tote', code: 'tote', name: ' ', w: 12, d: 15, h: 8, overlap: 0.5, color: '#475569' })]);
     expect(r.registry.mine).toEqual([{ id: 'bt-tote', code: 'TOTE', name: 'TOTE', w: 12, d: 15, h: 8, overlap: 0.5, color: '#475569' }]);
     expect(r.added).toEqual(r.registry.mine);
@@ -323,7 +346,7 @@ describe('taking sizes in from a file or an older layout', () => {
     expect(remapTypes(here, taken.ids)).toBe(here);
   });
 
-  it('a registry as a file carries it: My bins, and the catalog sizes with a count', () => {
+  it('a registry as a file carries it: Custom bins, and the catalog sizes with a count', () => {
     const reg: BinRegistry = { mine: [TOTE], owned: { 'rs-xl': 6 }, colors: { 'rs-l': '#000000' } };
     expect(asFileTypes(reg).map((t) => [t.id, t.owned])).toEqual([['rs-xl', 6], ['mb-tote', null]]);
     expect(asFileTypes(reg).every((t) => !('group' in t))).toBe(true);

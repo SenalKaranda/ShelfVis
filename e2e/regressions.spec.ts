@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
-  binCount, binRow, centre, DEMO, DEMO_BINS_TOTE, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  binCount, binRow, centre, DEMO, DEMO_BINS_TOTE, customNew, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, addCard,
 } from './helpers';
 
@@ -160,7 +160,7 @@ test.describe('dialogs', () => {
   test('Esc in a size field that was changed puts the number back and keeps the dialog open', async ({ page }) => {
     await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
     await openSetup(page, 'Bins');
-    const width = binRow(page, 'My bins', 'TOTE').locator('.inch-wrap input').first();
+    const width = binRow(page, 'Custom bins', 'TOTE').locator('.inch-wrap input').first();
     await expect(width).toHaveValue('15');
     await width.fill('99');
     await width.press('Escape');
@@ -172,7 +172,7 @@ test.describe('dialogs', () => {
 
   test('the custom-item form will not add an item while a size is unreadable', async ({ page }) => {
     await gotoShelf(page, SHELF.U3_T2);
-    await page.getByRole('region', { name: 'Custom items' }).getByRole('button', { name: 'New item' }).click();
+    await customNew(page, 'Item');
     const form = dialogs(page);
     const width = form.locator('.dims input').first();
     const add = form.getByRole('button', { name: 'Add to Unit 3 › Tier 2' });
@@ -228,7 +228,7 @@ test.describe('dialogs', () => {
 
       await openSetup(page, 'Bins');
       expect(await clipped(), `Bins at ${viewport.width}px`).toEqual([]);
-      const row = binRow(page, 'My bins', 'TOTE').locator('.inch-wrap input');
+      const row = binRow(page, 'Custom bins', 'TOTE').locator('.inch-wrap input');
       for (const [field, text] of [[1, '14 3/4'], [3, '0.375']] as const) {
         await row.nth(field).fill(text);
         expect(await clipped(), `Bins at ${viewport.width}px, typing ${text}`).toEqual([]);

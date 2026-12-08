@@ -11,7 +11,7 @@
 
 /**
  * Where a bin size comes from: one of the built-in lines (catalog.ts), which nobody edits, or the
- * owner's own sizes ("My bins"). Every layout sees all of them.
+ * owner's own sizes ("Custom bins"). Every layout sees all of them.
  */
 export type BinGroup = 'readyspace' | 'akrobins' | 'mine';
 
@@ -20,7 +20,7 @@ export type BinGroup = 'readyspace' | 'akrobins' | 'mine';
  * catalog and the bin registry of this browser; no layout holds one.
  */
 export interface BinType {
-  /** The same in every layout: "rs-xl", "akro-30210", or the id of one of My bins. */
+  /** The same in every layout: "rs-xl", "akro-30210", or the id of one of the Custom bins. */
   id: string;
   group: BinGroup;
   /** Short code shown on bins and in location codes, e.g. "XL". */
@@ -149,7 +149,7 @@ export interface Layout {
 
 /**
  * A layout together with the bin sizes in force: what the rules, the drawing and the exports work
- * on. `binTypes` is the one list every layout shares (the catalog and My bins), put beside the
+ * on. `binTypes` is the one list every layout shares (the catalog and Custom bins), put beside the
  * layout when it is read from the store (sized.ts). It is never saved with a layout and never
  * changed through one.
  */

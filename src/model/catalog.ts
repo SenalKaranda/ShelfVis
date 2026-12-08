@@ -1,7 +1,7 @@
 /**
  * The built-in catalog: two lines of front-opening stacking bins whose sizes every layout can use
  * without anyone typing them in. Nothing here can be edited in the app; a bin that differs from
- * its listing is copied to My bins and corrected there (bins.ts).
+ * its listing is copied to Custom bins and corrected there (bins.ts).
  *
  * Sizes are the makers' published OUTSIDE dimensions, in inches. w = across the front opening,
  * d = front to back (what Akro-Mils calls "length"), h = height. Both lines stack only on bins
@@ -103,9 +103,12 @@ const AKROBINS: CatalogLine = {
 export const CATALOG: readonly CatalogLine[] = [READYSPACE, AKROBINS];
 
 /** The groups a bin size can be in, in the order they are shown: the catalog lines, then the owner's own sizes. */
-export const BIN_GROUPS: ReadonlyArray<{ id: BinGroup; label: string }> = [...CATALOG.map((l) => ({ id: l.id, label: l.label })), { id: 'mine', label: 'My bins' }];
+export const BIN_GROUPS: ReadonlyArray<{ id: BinGroup; label: string }> = [...CATALOG.map((l) => ({ id: l.id, label: l.label })), { id: 'mine', label: 'Custom bins' }];
 
 export const groupLabel = (group: BinGroup): string => BIN_GROUPS.find((g) => g.id === group)!.label;
+
+/** The same in a word, for a line that is already about a bin: "Custom", "ReadySpace". */
+export const groupTag = (group: BinGroup): string => (group === 'mine' ? 'Custom' : groupLabel(group));
 
 const BY_ID = new Map(CATALOG.flatMap((line) => line.bins.map((bin) => [bin.id, { line, bin }] as const)));
 

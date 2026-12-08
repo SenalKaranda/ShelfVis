@@ -34,9 +34,9 @@ export function SetupScreen(p: {
   layouts: Layout[];
   /** The layout that is open now (`again` only). */
   current?: Layout;
-  /** My bins as they are: a row that is one of them is not added again, and a row cannot take the code of another one. */
+  /** Custom bins as they are: a row that is one of them is not added again, and a row cannot take the code of another one. */
   mine: ReadonlyArray<MyBin>;
-  /** The layout that was described, and the sizes typed on the bins step: those are for My bins, not for the layout. */
+  /** The layout that was described, and the sizes typed on the bins step: those are for Custom bins, not for the layout. */
   onFinish: (layout: Layout, bins: MyBin[]) => void;
   /** The developer's shortcut: skip the questions and load the room this app was first made for. */
   onDevSkip: () => void;
@@ -78,7 +78,7 @@ export function SetupScreen(p: {
     const note = binRowNote(b, p.mine);
     return note ? [[b.id, note] as const] : [];
   }));
-  /** The rows that become My bins: not the ones the app has already. */
+  /** The rows that become Custom bins: not the ones the app has already. */
   const newBins = bins.filter((b) => isNewSize(b, p.mine));
   /** A code used twice is said at once. A row that is only unfinished is marked when Next is pressed, not while it is being typed. */
   const rowsShown = new Map([...rowProblems].filter(([, pr]) => tried[1] || !pr.unfinished));
@@ -326,7 +326,7 @@ export function SetupScreen(p: {
                 <div className="setup-q">
                   <h2>Bins of your own</h2>
                   <p className="setup-lead">
-                    <b>ReadySpace</b> and <b>AkroBins</b> sizes are built in; you’ll find them under <b>Add</b>. Add here only bins that aren’t in those lists.
+                    <b>ReadySpace</b> and <b>AkroBins</b> sizes are built in; you’ll find them under <b>Add</b>. Add here only bins that aren’t in those lists: they appear under <b>Custom</b>, in every layout.
                   </p>
                   {bins.length > 0 && (
                     <BinTypeTable
@@ -343,7 +343,7 @@ export function SetupScreen(p: {
                   <p className="hint">
                     Outside sizes in inches: width across the front opening, depth front to back.
                     {p.mine.length > 0 && <> You have {plural(p.mine.length, 'size')} of your own already ({p.mine.map((m) => m.code).join(', ')}); {p.mine.length === 1 ? 'it is' : 'they are'} in every layout.</>}
-                    {' '}Sizes you add here are in every layout too. Stack overlap, how many you own and colours are in Setup → Bins.
+                    {' '}Sizes you add here appear under Custom in every layout. Stack overlap, how many you own and colours are in Setup → Bins.
                   </p>
                 </div>
               </section>
@@ -394,7 +394,7 @@ export function SetupScreen(p: {
               )}
               <span className="setup-foot-gap" />
               {tried[step] && (step === 0 ? Object.keys(errors).length > 0 : rowProblems.size > 0) && <span className="field-err">Fill in what is marked in red.</span>}
-              {step === 1 && bins.length === 0 && <span className="hint setup-foot-hint">You can add your own sizes later in Setup → Bins.</span>}
+              {step === 1 && bins.length === 0 && <span className="hint setup-foot-hint">You can add your own sizes later, under Custom.</span>}
               {step < 2 ? (
                 <button className="btn btn-primary" onClick={next}>{step === 1 && bins.length === 0 ? 'Skip for now' : 'Next'} <ArrowRight size={15} /></button>
               ) : (
@@ -404,7 +404,7 @@ export function SetupScreen(p: {
           </>
         )}
       </div>
-      <button className="dev-skip" onClick={p.onDevSkip} title="Skip the setup: 4 units of 70 × 22 (open top 24, three tiers of 17), with ReadySpace and My bins shown under Add">dev: load defaults</button>
+      <button className="dev-skip" onClick={p.onDevSkip} title="Skip the setup: 4 units of 70 × 22 (open top 24, three tiers of 17), with only ReadySpace shown under Add">dev: load defaults</button>
     </div>
   );
 }

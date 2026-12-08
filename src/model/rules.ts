@@ -547,7 +547,7 @@ export function problemKey(p: Problem): string {
 /**
  * Settings and bin sizes that make no physical sense. The UI and file import
  * refuse to create these; data saved by older versions may still contain them.
- * (Only My bins can be wrong this way: catalog sizes have no stack overlap.)
+ * (Only Custom bins can be wrong this way: catalog sizes have no stack overlap.)
  */
 export function structuralProblems(layout: SizedLayout): string[] {
   const out: string[] = [];

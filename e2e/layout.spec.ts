@@ -762,7 +762,7 @@ test.describe('the rail', () => {
       const cards = addCards(page);
       // the built-in sizes: 7 ReadySpace and 12 AkroBins, each group under its heading, the checklist above them
       await expect(cards).toHaveCount(19);
-      await expect(rail(page).locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins', 'My bins']);
+      await expect(rail(page).locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
       const filter = (await rail(page).getByRole('button', { name: /^Bins shown under Add/ }).boundingBox())!;
       expect(filter.y + filter.height).toBeLessThanOrEqual((await rail(page).locator('.add-group-title').first().boundingBox())!.y);
       // every card is whole, inside the rail, with nothing on it cut short

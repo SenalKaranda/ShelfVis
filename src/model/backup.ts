@@ -1,8 +1,8 @@
 /**
  * The full backup: one file with everything needed to put the whole app back in another browser.
- * All layouts, which one was open, the bin registry (My bins, how many of each size are owned,
+ * All layouts, which one was open, the bin registry (Custom bins, how many of each size are owned,
  * the colours chosen for catalog sizes), the Custom library, and the preferences (theme, the view
- * that was open, which groups ADD shows). One-time flags such as "this hint was seen" are not
+ * that was open, which built-in lines ADD shows). One-time flags such as "this hint was seen" are not
  * part of it.
  *
  * It is a different file from a single layout (io.ts, "schema": "shelfvis"): it has its own
@@ -10,13 +10,13 @@
  * saved with, and goes through the same migration and checks as one read from browser storage.
  */
 import { adoptTypes, asFileTypes, emptyBins, parseRegistry, remapTypes, usedTypes, type BinRegistry, type FileBinType, type MyBin } from './bins';
-import { BIN_GROUPS, CATALOG } from './catalog';
+import { CATALOG, type CatalogLine } from './catalog';
 import { layoutName, uid } from './defaults';
 import { parseLayout, parseSavedLayout } from './io';
 import { LIBRARY_FIELD, libraryFromFile, parseLibrary, type LibraryEntry } from './library';
 import { ImportError, LAYOUT_VERSION } from './migrate';
 import type { Store } from './storage';
-import type { BinGroup, Layout } from './types';
+import type { Layout } from './types';
 
 const BACKUP_SCHEMA = 'shelfvis-backup';
 /** The name of the bin registry in a backup file. */
@@ -27,21 +27,29 @@ const BINS_FIELD = 'bins';
  *  1  schema, version, exportedAt, activeId, layouts[], customLibrary[], preferences { theme, view }.
  *     Every layout has its own bin sizes (layout versions 1 and 2).
  *  2  Adds `bins`: the registry the layouts refer to (layout version 3, which has no sizes of
- *     its own), and `preferences.add`: which groups of bin sizes ADD shows.
+ *     its own), and `preferences.add`: which built-in lines ADD shows (readyspace, akrobins). Files written
+ *     while ADD also listed the owner's own sizes have a `mine` flag there too; it is ignored.
  */
 export const BACKUP_VERSION = 2;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-/** Which groups of bin sizes ADD shows. A group that is not mentioned is shown. */
-export type AddGroups = Record<BinGroup, boolean>;
+/**
+ * Which built-in lines ADD shows. A line that is not mentioned is shown.
+ * (The owner's own sizes are not ADD's to show: they are under CUSTOM, always.)
+ */
+export type AddGroups = Record<CatalogLine['id'], boolean>;
 
-export const ALL_GROUPS: AddGroups = { readyspace: true, akrobins: true, mine: true };
+export const ALL_GROUPS: AddGroups = { readyspace: true, akrobins: true };
 
-/** Read which groups ADD shows from anything saved; whatever is not a clear "no" is shown. */
+/**
+ * Read which lines ADD shows from anything saved; whatever is not a clear "no" is shown.
+ * Anything else in there is left out: what was saved while ADD also listed the owner's own
+ * sizes has a `mine` flag, which means nothing any more.
+ */
 export function parseAddGroups(v: unknown): AddGroups {
   const o = isObj(v) ? v : {};
-  return Object.fromEntries(BIN_GROUPS.map((g) => [g.id, o[g.id] !== false])) as AddGroups;
+  return Object.fromEntries(CATALOG.map((line) => [line.id, o[line.id] !== false])) as AddGroups;
 }
 
 /** What a backup carries besides the data: how the app was set, and where you were. */
@@ -246,7 +254,7 @@ export function replaceWithBackup(backup: ParsedBackup): Store {
  * Each gets a new id, and a name that says it was imported if a layout by that name exists
  * already. The layout that was open in the backup is the one opened.
  *
- * The backup's bin sizes join the registry here (`bins`): My bins that are not here yet are added,
+ * The backup's bin sizes join the registry here (`bins`): Custom bins that are not here yet are added,
  * the same size is kept once, and of two owned counts for a size the larger one stays. The added
  * layouts point at the sizes as they are called here. Colours chosen here for catalog sizes stay.
  */

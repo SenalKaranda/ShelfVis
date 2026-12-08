@@ -227,7 +227,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     expect(readNotice()!.problems).toEqual([{ layout: 'Demo storage room', count: now.length }]);
   });
 
-  it('other sizes become My bins; the same size from two layouts is kept once; an exact catalog size is the catalog’s', () => {
+  it('other sizes become Custom bins; the same size from two layouts is kept once; an exact catalog size is the catalog’s', () => {
     const r = loadEverything();
     expect(r.bins.mine).toEqual([{ ...TOTE, id: 'bt-box' }]);
     expect(r.store.layouts[1].holding.map((c) => c.kind === 'stack' && c.typeId)).toEqual(['bt-box', 'akro-30239']);

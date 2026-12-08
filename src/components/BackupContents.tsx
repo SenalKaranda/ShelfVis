@@ -16,7 +16,7 @@ export function BackupContents({ backup, newItems, newBins }: {
   backup: ParsedBackup;
   /** How many of the file's saved custom items are not in this browser yet; leave out where that does not matter (nothing is here). */
   newItems?: number;
-  /** The same for the file's own bin sizes (My bins). */
+  /** The same for the file's own bin sizes (Custom bins). */
   newBins?: number;
 }) {
   const { layouts, invalid, library, preferences, exportedAt, bins } = backup;
@@ -40,7 +40,7 @@ export function BackupContents({ backup, newItems, newBins }: {
         })}
       </ul>
       <p className="backup-extras">
-        My bins: <b>{bins.mine.length}</b>
+        Custom bins: <b>{bins.mine.length}</b>
         {notHere(newBins, bins.mine.length)}
         {' · '}Saved custom items: <b>{library.length}</b>
         {notHere(newItems, library.length)}

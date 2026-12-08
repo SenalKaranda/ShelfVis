@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { binTypes, emptyBins } from './bins';
-import { BIN_GROUPS, CATALOG, catalogEntry, catalogLinesWithCode, groupLabel, isCatalogId, LEGACY_READYSPACE } from './catalog';
+import { BIN_GROUPS, CATALOG, catalogEntry, catalogLinesWithCode, groupLabel, groupTag, isCatalogId, LEGACY_READYSPACE } from './catalog';
 import { defaultLayout, PALETTE } from './defaults';
 import { structuralProblems, validateLayout } from './rules';
 import { sized } from './sized';
@@ -80,9 +80,12 @@ describe('the built-in catalog', () => {
     expect(catalogLinesWithCode('')).toEqual([]);
   });
 
-  it('the groups a size can be in: the two lines, then My bins', () => {
-    expect(BIN_GROUPS).toEqual([{ id: 'readyspace', label: 'ReadySpace' }, { id: 'akrobins', label: 'AkroBins' }, { id: 'mine', label: 'My bins' }]);
-    expect(groupLabel('mine')).toBe('My bins');
+  it('the groups a size can be in: the two lines, then Custom bins', () => {
+    expect(BIN_GROUPS).toEqual([{ id: 'readyspace', label: 'ReadySpace' }, { id: 'akrobins', label: 'AkroBins' }, { id: 'mine', label: 'Custom bins' }]);
+    expect(groupLabel('mine')).toBe('Custom bins');
+    // in a word, where the line is about a bin already
+    expect(groupTag('mine')).toBe('Custom');
+    expect(groupTag('akrobins')).toBe('AkroBins');
   });
 
   it('the ids older layouts used for the ReadySpace sizes each lead to the entry with the same code', () => {

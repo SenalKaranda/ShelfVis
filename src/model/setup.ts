@@ -4,7 +4,7 @@
  * layout with the same shelves as an existing one.
  *
  * The setup also asks for the owner's own bin sizes. Those do not go into the layout: they are
- * added to My bins (bins.ts), where every layout finds them.
+ * added to Custom bins (bins.ts), where every layout finds them.
  */
 import { catalogTwin, codeKey, sameSize, type MyBin } from './bins';
 import { catalogLinesWithCode, groupLabel } from './catalog';
@@ -99,10 +99,10 @@ const sizesOf = (t: Pick<MyBin, 'w' | 'd' | 'h'>) => `${fmt(t.w)} × ${fmt(t.d)}
 
 /**
  * What stops each row of the setup's bins step from being used, by row id: no code, a code
- * another row has, a code one of My bins has for a different size (codes are what tell My bins
+ * another row has, a code one of the Custom bins has for a different size (codes are what tell Custom bins
  * apart), or a size that is missing. Rows with nothing wrong are not in the map.
  *
- * A row that is exactly one of My bins is fine: it is that one, and is not added again.
+ * A row that is exactly one of the Custom bins is fine: it is that one, and is not added again.
  */
 export function binProblems(rows: ReadonlyArray<MyBin>, mine: ReadonlyArray<MyBin> = []): Map<string, BinRowProblem> {
   const out = new Map<string, BinRowProblem>();
@@ -129,20 +129,20 @@ export function binRowNote(row: MyBin, mine: ReadonlyArray<MyBin> = []): string 
   if (![row.w, row.d, row.h].every((n) => n > 0)) return catalogCodeNote(row.code);
   const builtIn = catalogTwin(row);
   if (builtIn) return `This is the built-in ${groupLabel(builtIn.group)} ${builtIn.code}. It is under Add already, so it is not added again.`;
-  if (mine.some((m) => sameSize(m, row))) return `You have this size already, under My bins. It is not added again.`;
+  if (mine.some((m) => sameSize(m, row))) return `You have this size already, under Custom. It is not added again.`;
   return catalogCodeNote(row.code);
 }
 
-/** Whether a finished row is a size the app does not have yet. One that is built in, or in My bins already, is not added again. */
+/** Whether a finished row is a size the app does not have yet. One that is built in, or in Custom bins already, is not added again. */
 export const isNewSize = (row: MyBin, mine: ReadonlyArray<MyBin> = []): boolean => !catalogTwin(row) && !mine.some((m) => sameSize(m, row));
 
 /** What to say about a code of one's own that a catalog size has too; undefined when none has it. */
 export function catalogCodeNote(code: string): string | undefined {
   const lines = catalogLinesWithCode(code);
-  return lines.length ? `${lines.map((l) => l.label).join(' and ')} also ${lines.length === 1 ? 'uses' : 'use'} the code ${codeKey(code)}. Yours is listed under My bins.` : undefined;
+  return lines.length ? `${lines.map((l) => l.label).join(' and ')} also ${lines.length === 1 ? 'uses' : 'use'} the code ${codeKey(code)}. Yours is listed under Custom.` : undefined;
 }
 
-/** The rows of the setup's bins step as My bins take them: codes in capitals, and a name for each. */
+/** The rows of the setup's bins step as Custom bins take them: codes in capitals, and a name for each. */
 export const tidyRows = (rows: ReadonlyArray<MyBin>): MyBin[] => rows.map((t) => ({ ...t, code: codeKey(t.code), name: t.name.trim() || codeKey(t.code) }));
 
 /**

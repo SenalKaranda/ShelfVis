@@ -1,5 +1,5 @@
 import {
-  addBinButton, addCards, addGroup, binCount, binsSection, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  addBinButton, addCards, binCount, binsSection, centre, customBins, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, addCard,
 } from './helpers';
 
@@ -141,7 +141,7 @@ test.describe('getting around', () => {
   test('Setup → Bins lists every bin size: one’s own, and the two built-in lines', async ({ page }) => {
     await openSetup(page, 'Bins');
     await expect(dialogs(page)).toHaveAccessibleName('Bins');
-    await expect(binsSection(page, 'My bins')).toContainText('Add a bin here only if it is not in the lists below.');
+    await expect(binsSection(page, 'Custom bins')).toContainText('Add a bin here only if it is not in the lists below.');
     await expect(binsSection(page, 'ReadySpace').locator('.fixed-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
     await expect(binsSection(page, 'AkroBins').locator('.fixed-code')).toHaveCount(12);
     // the built-in sizes are as the maker publishes them: there is nothing to type a code or a size into
@@ -154,17 +154,17 @@ test.describe('getting around', () => {
 test.describe('bin sizes', () => {
   test.beforeEach(({ page }) => openWith(page));
 
-  test('a new size of one’s own appears among the ADD cards, under My bins', async ({ page }) => {
+  test('a new size of one’s own appears under CUSTOM, not among the ADD cards', async ({ page }) => {
     await expect(addCards(page)).toHaveCount(19);
     await openSetup(page, 'Bins');
     for (let i = 0; i < 2; i++) await addBinButton(page).click();
-    const codes = binsSection(page, 'My bins').getByRole('textbox', { name: 'Code' });
+    const codes = binsSection(page, 'Custom bins').getByRole('textbox', { name: 'Code' });
     await expect(codes).toHaveCount(2);
     await expect(codes.nth(0)).toHaveValue('NEW');
     await expect(codes.nth(1)).toHaveValue('NEW2');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['NEW', 'NEW2']);
-    await expect(addCards(page)).toHaveCount(21);
+    await expect(customBins(page).locator('.bin-card-code')).toHaveText(['NEW', 'NEW2']);
+    await expect(addCards(page)).toHaveCount(19);
     await addCard(page, 'NEW2').click();
     await expectSaved(page, (l) => expect(binCount(l)).toBe(binCount(DEMO) + 1));
   });

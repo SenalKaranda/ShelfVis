@@ -116,9 +116,9 @@ const NOTICE_KEY = 'shelfvis.notice';
 export interface BinsNotice {
   /** Codes of the ReadySpace sizes whose numbers changed to the catalog's. */
   resized: string[];
-  /** Codes of the sizes that are now among My bins. */
+  /** Codes of the sizes that are now among Custom bins. */
   mine: string[];
-  /** Sizes that could not keep their code, because another of My bins had it. */
+  /** Sizes that could not keep their code, because another of the Custom bins had it. */
   renamed: Array<{ from: string; to: string }>;
   /** Layouts in which things no longer fit with the catalog's numbers, each with how many. */
   problems: Array<{ layout: string; count: number }>;

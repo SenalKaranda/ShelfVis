@@ -1,21 +1,21 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ParsedBackup } from '../model/backup';
-import { addBlank, binTypes, codeProblem, copyToMine, setColor, setOwned, updateMine, usedTypes, type FileBinType, type MyBin } from '../model/bins';
+import { addBlank, binTypes, codeProblem, copyToMine, freeColor, setColor, setOwned, updateMine, usedTypes, type FileBinType, type MyBin } from '../model/bins';
 import { CATALOG } from '../model/catalog';
 import { layoutName, uid } from '../model/defaults';
 import { exportCSV, exportText } from '../model/io';
 import type { LibraryEntry } from '../model/library';
 import { addItem, addShelf, addUnit, moveShelf, newItem, removeShelf, removeUnit, touch, updateShelf, updateUnit } from '../model/ops';
 import { countBins, showsIds, type Problem } from '../model/rules';
-import { catalogCodeNote, emptyCopy, freeName } from '../model/setup';
+import { binProblems, binRowNote, catalogCodeNote, emptyCopy, freeName, isNewSize } from '../model/setup';
 import type { CodeStyle, CustomItem, Layout, Settings } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
 import type { BackupStatus } from '../state/useBackupState';
 import { BackupPane } from './BackupPane';
-import { BinTypeTable, type BinRow } from './BinTypeTable';
+import { BinTypeTable, cleanCode, type BinRow } from './BinTypeTable';
 import type { Api } from './Inspector';
-import { InchField, Modal, Swatches, TextField, useFormValidity } from './ui';
+import { InchField, MiniBin, Modal, Swatches, TextField, useFormValidity } from './ui';
 
 // ---------------------------------------------------------------------------
 // Confirm
@@ -65,11 +65,13 @@ export function ProblemList({ problems }: { problems: Problem[] }) {
 // ---------------------------------------------------------------------------
 
 /**
- * Setup → Bins: every bin size there is, and how many of each are owned. My bins can be added,
- * changed and deleted; the catalog lines are shown as they are. Nothing here belongs to one
- * layout: a change is a change in all of them.
+ * Setup → Bins: every bin size there is, and how many of each are owned. The owner's own sizes
+ * ("Custom bins") can be added, changed and deleted; the catalog lines are shown as they are.
+ * Nothing here belongs to one layout: a change is a change in all of them.
+ *
+ * `focus` is the id of a size to start on: the one whose card under CUSTOM asked to be changed.
  */
-export function BinsModal({ api, onClose }: { api: Api; onClose: () => void }) {
+export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | null; onClose: () => void }) {
   const { layout, bins } = api;
   const reg = bins.registry;
   const counts = countBins(layout);
@@ -79,6 +81,12 @@ export function BinsModal({ api, onClose }: { api: Api; onClose: () => void }) {
     const note = catalogCodeNote(m.code);
     return note ? [[m.id, note] as const] : [];
   }));
+
+  // Only as it opens: the row may be gone, or the cursor elsewhere, by the time anything else changes.
+  const startOn = useRef(focus);
+  useEffect(() => {
+    if (startOn.current) focusRow(startOn.current);
+  }, []);
 
   function change(t: BinRow, patch: Partial<Omit<MyBin, 'id'>>, what: string) {
     const next = updateMine(reg, t.id, patch);
@@ -95,17 +103,17 @@ export function BinsModal({ api, onClose }: { api: Api; onClose: () => void }) {
     const made = copyToMine(reg, t.id);
     if (!made) return;
     bins.set(made.registry);
-    api.toast(`Copied ${t.code} to My bins${made.bin.code === t.code ? '' : ` as ${made.bin.code}`}. Correct its sizes there.`);
+    api.toast(`Copied ${t.code} to Custom bins${made.bin.code === t.code ? '' : ` as ${made.bin.code}`}. Correct its sizes there.`);
     focusRow(made.bin.id);
   }
 
   return (
     <Modal title="Bins" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p className="hint">
-        Every size here is under <b>Add</b> in every layout. <b>Owned</b> is optional: how many you have in all. Fill it in and each layout tells you when its plan needs more.
+        Every size here is in every layout: the built-in lines under <b>Add</b>, your own under <b>Custom</b>. <b>Owned</b> is optional: how many you have in all. Fill it in and each layout tells you when its plan needs more.
       </p>
-      <section className="bin-group" aria-label="My bins">
-        <h4>My bins <span className="muted">sizes of your own, shared by all your layouts</span></h4>
+      <section className="bin-group" aria-label="Custom bins">
+        <h4>Custom bins <span className="muted">sizes of your own, shared by all your layouts</span></h4>
         {reg.mine.length > 0 ? (
           <BinTypeTable types={rows('mine')} counts={counts} notes={notes} checkCode={(t, code) => codeProblem(reg.mine, t.id, code)}
             onChange={change} onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))}
@@ -127,7 +135,7 @@ export function BinsModal({ api, onClose }: { api: Api; onClose: () => void }) {
             onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))} onCopy={copy} />
         </section>
       ))}
-      <p className="hint">Built-in sizes cannot be changed. If your bin measures differently, <b>Copy to My bins</b> and correct the copy.</p>
+      <p className="hint">Built-in sizes cannot be changed. If your bin measures differently, <b>Copy to Custom bins</b> and correct the copy.</p>
     </Modal>
   );
 }
@@ -140,6 +148,105 @@ function focusRow(id: string) {
     code?.focus();
     code?.select();
   });
+}
+
+/**
+ * A bin size of one's own, typed in whole without leaving the shelf (CUSTOM → New → Bin size):
+ * code, width, depth, height and, if wanted, a name. The colour is chosen for it. Everything
+ * else about a size (stack overlap, how many are owned, another colour) is in Setup → Bins.
+ *
+ * The checks are those of the setup's bins step: a code, one that no other of the owner's sizes
+ * has, three sizes; and a size the app has already is said to be so, and not added again.
+ */
+export function BinSizeModal({ api, onClose }: { api: Api; onClose: () => void }) {
+  const mine = api.bins.registry.mine;
+  const [bin, setBin] = useState({ code: '', name: '', w: 0, d: 0, h: 0 });
+  // The ref is always current, even for a size committed (on blur) by the very click that submits.
+  const binRef = useRef(bin);
+  const set = (p: Partial<typeof bin>) => {
+    binRef.current = { ...binRef.current, ...p };
+    setBin(binRef.current);
+  };
+  /** "Add" was pressed with something missing: from then on, what is missing is marked. */
+  const [tried, setTried] = useState(false);
+  const form = useFormValidity();
+  const [color] = useState(() => freeColor(mine));
+
+  const asRow = (b: typeof bin): MyBin => ({ ...b, id: '', overlap: 0, color });
+  /** What stops this from being added, if anything: a code that cannot be used, or sizes that are missing. */
+  const problemOf = (b: typeof bin) => {
+    const row = asRow(b);
+    const found = binProblems([row], mine).get('');
+    // A code another of the owner's sizes has is worth saying before the sizes are typed, too.
+    const code = found?.code ?? (found?.sizes ? codeProblem(mine, '', b.code) : undefined);
+    return code || found?.sizes ? { code, sizes: !!found?.sizes } : null;
+  };
+  const row = asRow(bin);
+  const problem = problemOf(bin);
+  const note = binRowNote(row, mine);
+  /** All typed, and it is a size the app has already: built in, or one of the owner's own. */
+  const known = !problem && !isNewSize(row, mine);
+  const codeSaid = problem?.code && (tried || bin.code) ? problem.code : undefined;
+
+  function add() {
+    // Commit a size that is still being typed, then refuse while any size is unreadable.
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    if (form.check()) return api.toast('Fix the size marked in red first.', 'error');
+    const b = binRef.current;
+    if (problemOf(b)) return setTried(true);
+    if (!isNewSize(asRow(b), mine)) return;
+    const made = api.bins.add(b);
+    if (!made) return api.toast('That size could not be added. Check its code and try again.', 'error');
+    api.toast(`Added ${made.code} to Custom. Click or drag it to place a bin; it is there in every layout.`);
+    onClose();
+    // Its card is in the rail once this event has been handled: bring it into view.
+    requestAnimationFrame(() => document.querySelector(`.rail-custom [data-bin-type="${CSS.escape(made.id)}"]`)?.scrollIntoView({ block: 'nearest' }));
+  }
+
+  const dim = (k: 'w' | 'd' | 'h', label: string) => (
+    <InchField label={label} value={bin[k] > 0 ? bin[k] : null} allowEmpty onEmpty={() => set({ [k]: 0 })} onCommit={(v) => set({ [k]: v })}
+      onValidity={form.field(k)} error={tried && !(bin[k] > 0) ? 'Needed' : undefined} />
+  );
+  return (
+    <Modal
+      title="Add a bin size"
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={form.invalid || known} onClick={add}>Add to Custom</button>
+        </>
+      }
+    >
+      <p className="hint">
+        For a bin you have several of that is in neither built-in list. Bins of one size stack on each other and are counted, and the size is there in every layout.
+        For a one-off thing (a monitor, a bag), use <b>New → Item</b> instead.
+      </p>
+      <div className="bin-quick">
+        <label className={'field' + (codeSaid ? ' has-err' : '')}>
+          <span className="field-label">Code</span>
+          <input className="w-code" value={bin.code} aria-invalid={!!codeSaid} aria-describedby={codeSaid ? 'bin-quick-code-err' : undefined} placeholder="e.g. TOTE"
+            onChange={(e) => set({ code: cleanCode(e.target.value) })} />
+        </label>
+        <TextField label="Name (optional)" value={bin.name} onChange={(name) => set({ name })} placeholder="e.g. Grey 27 gal tote" />
+        {/* under both fields: it is a sentence, and the code's column is narrow */}
+        {codeSaid && <span className="field-err bin-quick-err" id="bin-quick-code-err">{codeSaid}</span>}
+      </div>
+      <div className="dims">
+        {dim('w', 'Width')}
+        {dim('d', 'Depth')}
+        {dim('h', 'Height')}
+      </div>
+      {note && !codeSaid && <p className="bin-quick-note" role="status">{note}</p>}
+      <p className="hint">
+        The <b>outside</b> size in inches, rims and lips included: width across the front opening, depth front to back. Fractions are fine (<code>14 3/4</code>).
+      </p>
+      <p className="hint bin-quick-colour">
+        <MiniBin color={color} w={bin.w || 12} h={bin.h || 8} />
+        <span>A colour is picked for it. Stack overlap, how many you own and the colour are in <i>Setup → Bins</i>.</span>
+      </p>
+    </Modal>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -396,7 +503,7 @@ export function ExportModal({ api, onClose, onPrint, onImport, onImportBackup, o
   onClose: () => void;
   onPrint: (scope: VisualScope) => void;
   /**
-   * `types` are the bin sizes the file carries (they join My bins, or are recognised as catalog sizes);
+   * `types` are the bin sizes the file carries (they join Custom bins, or are recognised as catalog sizes);
    * `library` is what it carries of saved custom items (empty for most files): it is merged into Custom either way.
    */
   onImport: (layout: Layout, types: FileBinType[], mode: 'replace' | 'new', library: LibraryEntry[]) => void;
@@ -558,10 +665,10 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
         <li><b>Measure first.</b> The setup asked for your shelving; change it in <i>Setup → Rack & shelves</i>, with real outside dimensions. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
-        <li><b>Bin sizes are built in.</b> The ReadySpace and AkroBins sizes are always there, in every layout. A bin that is in neither list goes under <i>My bins</i>: add it in <i>Setup → Bins</i> (or in the setup) and it is there in every layout too. <i>Setup → Bins</i> is also where you say how many of each size you own: one count per size, which every layout’s plan is checked against. If a built-in bin measures differently, <i>Copy to My bins</i> there and correct the copy.</li>
+        <li><b>Bin sizes are built in.</b> The ReadySpace and AkroBins sizes are always there, in every layout. <i>Setup → Bins</i> is where you say how many of each size you own: one count per size, which every layout’s plan is checked against. If a built-in bin measures differently, <i>Copy to Custom bins</i> there and correct the copy.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
-        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which groups are shown (ReadySpace, AkroBins, My bins); unticking one hides its cards, never the bins on your shelves. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
-        <li><b>Things that aren't in bins</b> (a monitor, a bag): <i>Custom → New item</i>, with your own measurements. Saved ones stay under <i>Custom</i> in every layout: click or drag one to place another. Each one placed is its own item.</li>
+        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which built-in lines are shown (ReadySpace, AkroBins); unticking one hides its cards, never the bins on your shelves. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
+        <li><b>Anything of your own</b> is under <i>Custom</i>, in every layout, and is clicked or dragged like the cards under <i>Add</i>. <i>Custom → New → Bin size</i> is for a bin that is in neither built-in list: its bins stack on each other and are counted, like the built-in ones. The pencil on its card opens <i>Setup → Bins</i>, where a size is changed. <i>Custom → New → Item</i> is for a one-off thing that isn't a bin (a monitor, a bag): nothing is stacked on it, and each one placed is its own item.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
       </ol>
@@ -569,7 +676,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <tbody>{keys.map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}</tbody>
       </table>
       <p className="hint">Sizes are in inches. Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your bins, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
-      <p className="hint">Layouts from before bin sizes were built in: their ReadySpace sizes are now the built-in ones (L, MT, S and XS got the maker’s numbers), and any other size they had is under My bins. No bin was moved or deleted; what no longer fits is listed under Problems.</p>
+      <p className="hint">Layouts from before bin sizes were built in: their ReadySpace sizes are now the built-in ones (L, MT, S and XS got the maker’s numbers), and any other size they had is under Custom. No bin was moved or deleted; what no longer fits is listed under Problems.</p>
       <p className="hint">The drawing is to scale, so what you see matches the real proportions.</p>
     </Modal>
   );

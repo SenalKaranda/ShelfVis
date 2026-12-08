@@ -4,7 +4,7 @@ import { emptyBins } from '../src/model/bins';
 import { defaultLayout } from '../src/model/defaults';
 import { ownerRoom } from '../src/model/setup';
 import {
-  addCard, backedUp, BACKUP_KEY, chooseFile, DEMO, DEMO_BINS, dialogs, downloadFrom, expect, LIBRARY_KEY, openBackupTab, openFresh, openWith, savedBins, savedStore, setup, stageBins, STORE_KEY, test, toastText,
+  addCard, backedUp, BACKUP_KEY, chooseFile, DEMO, DEMO_BINS, customNew, dialogs, downloadFrom, expect, LIBRARY_KEY, openBackupTab, openFresh, openWith, savedBins, savedStore, setup, stageBins, STORE_KEY, test, toastText,
 } from './helpers';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -141,7 +141,7 @@ test.describe('importing a full backup', () => {
     const rows = box.locator('.backup-layouts li');
     await expect(rows.nth(0)).toContainText(/^Demo storage room4 units · \d+ bins · \d+ items · changed /);
     await expect(rows.nth(1)).toHaveText('Garagewas open4 units · 0 bins · 0 items · changed Nov 20, 2026');
-    await expect(box.locator('.backup-extras')).toHaveText('My bins: 0 · Saved custom items: 2 (1 not here yet) · Preferences (theme and view): included');
+    await expect(box.locator('.backup-extras')).toHaveText('Custom bins: 0 · Saved custom items: 2 (1 not here yet) · Preferences (theme and view): included');
     // nothing has changed yet
     expect((await savedStore(page)).layouts).toHaveLength(1);
     expect(await stored<object[]>(page, LIBRARY_KEY)).toHaveLength(1);
@@ -334,7 +334,7 @@ test.describe('the backup reminder', () => {
   test('a saved custom item is a change too', async ({ page }) => {
     await openWith(page, DEMO, backedUp(12));
     await expect(nudge(page)).toHaveCount(0);
-    await page.getByRole('button', { name: 'New item' }).click();
+    await customNew(page, 'Item');
     await dialogs(page).getByLabel('Label').fill('Toolbox');
     await dialogs(page).getByRole('button', { name: 'Add to holding area' }).click();
     await expect(nudge(page)).toContainText('Last backup 12 days ago');
@@ -387,7 +387,7 @@ test.describe('saved custom items that cannot be written', () => {
         Reflect.apply(write, this, [k, v]);
       };
     }, LIBRARY_KEY);
-    await page.getByRole('button', { name: 'New item' }).click();
+    await customNew(page, 'Item');
     await dialogs(page).getByLabel('Label').fill('Toolbox');
     await dialogs(page).getByRole('button', { name: 'Add to holding area' }).click();
     await expect(page.locator('.banner')).toHaveText('Your saved custom items could not be written to browser storage, so the latest change to them is not saved. Download a backup to keep it.');

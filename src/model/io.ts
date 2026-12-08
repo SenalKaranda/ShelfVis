@@ -366,7 +366,7 @@ export function exportText(layout: SizedLayout): string {
     if (!t || (n.total === 0 && t.owned === null)) continue;
     listed++;
     const owned = t.owned === null ? '' : `  | owned ${t.owned}${n.total > t.owned ? `  → BUY ${n.total - t.owned} MORE` : ''}`;
-    // Where the size comes from is said for My bins: one of them may have the code of a catalog size.
+    // Where the size comes from is said for Custom bins: one of them may have the code of a catalog size.
     const name = t.group === 'mine' ? `${t.name} (${groupLabel(t.group)})` : t.name;
     L.push(`  ${t.code.padEnd(4)} ${name.padEnd(24)} ${String(n.total).padStart(3)} used (${n.placed} on shelves, ${n.holding} holding)${owned}`);
   }

@@ -7,7 +7,7 @@ import demoLayout from './fixtures/demo.shelfvis.json' with { type: 'json' };
 /** Keys the app keeps in localStorage. */
 export const STORE_KEY = 'shelfvis.v1';
 export const LIBRARY_KEY = 'shelfvis.custom.v1';
-/** The bin registry: My bins, how many of each size are owned, colours chosen for built-in sizes. One for every layout. */
+/** The bin registry: Custom bins, how many of each size are owned, colours chosen for built-in sizes. One for every layout. */
 export const BINS_KEY = 'shelfvis.bins.v1';
 /** Where you were and what is switched on, including which groups ADD shows. */
 export const VIEW_KEY = 'shelfvis.view';
@@ -29,9 +29,9 @@ export const DEMO_BINS: BinRegistry = adoptTypes(emptyBins(), demoTypes).registr
 /** The demo room as a layout file: an exported layout carries the sizes it uses. */
 export const DEMO_FILE = JSON.stringify(demoLayout);
 
-/** A bin size of one's own, as My bins hold it: a grey tote, 15 × 21.25 × 12.5. */
+/** A bin size of one's own, as Custom bins hold it: a grey tote, 15 × 21.25 × 12.5. */
 export const TOTE: MyBin = { id: 'mb-tote', code: 'TOTE', name: 'Grey tote', w: 15, d: 21.25, h: 12.5, overlap: 0, color: '#475569' };
-/** The demo room's registry with that tote among My bins. */
+/** The demo room's registry with that tote among Custom bins. */
 export const DEMO_BINS_TOTE: BinRegistry = { ...DEMO_BINS, mine: [TOTE] };
 
 /** Position of a shelf on the room map (units left → right, shelves top → bottom). */
@@ -145,11 +145,32 @@ export async function openSetup(page: Page, item: 'Bins' | 'Rack & shelves' | 'P
   await expect(dialogs(page)).toHaveCount(1);
 }
 
-/** The "Add a bin" button under a list of one's own bin sizes (in the setup, and under My bins in Setup → Bins): it adds a row. */
+/** The "Add a bin" button under a list of one's own bin sizes (in the setup, and under Custom bins in Setup → Bins): it adds a row. */
 export const addBinButton = (page: Page): Locator => page.getByRole('button', { name: 'Add a bin', exact: true });
 
-/** A group of sizes under ADD ("ReadySpace", "AkroBins", "My bins"): its heading and its cards. */
+/** A built-in line under ADD ("ReadySpace", "AkroBins"): its heading and its cards. */
 export const addGroup = (page: Page, name: string): Locator => page.getByRole('region', { name: 'Add bins' }).getByRole('group', { name, exact: true });
+/** CUSTOM, in the left rail under ADD: the owner's own bin sizes, then the saved custom items. */
+export const customPanel = (page: Page): Locator => page.getByRole('region', { name: 'Custom', exact: true });
+/** The owner's own bin sizes under CUSTOM: one row each, with the same card as under ADD (`.bin-card-code`, `.bin-card-n`, `.bin-card-dims`). */
+export const customBins = (page: Page): Locator => customPanel(page).getByRole('group', { name: 'Custom bins' });
+/** Open "New" at the top of CUSTOM and choose "Bin size" or "Item". */
+export async function customNew(page: Page, what: 'Bin size' | 'Item') {
+  await customPanel(page).getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: new RegExp(`^${what}`) }).click();
+}
+/** Fill in the quick form for a bin size (CUSTOM → New → Bin size) and add it. */
+export async function addBinSize(page: Page, code: string, [w, d, h]: [number | string, number | string, number | string], name?: string) {
+  await customNew(page, 'Bin size');
+  const form = page.getByRole('dialog', { name: 'Add a bin size' });
+  await form.getByLabel('Code').fill(code);
+  if (name) await form.getByLabel('Name (optional)').fill(name);
+  await form.getByLabel('Width').fill(String(w));
+  await form.getByLabel('Depth').fill(String(d));
+  await form.getByLabel('Height').fill(String(h));
+  await form.getByRole('button', { name: 'Add to Custom' }).click();
+  await expect(form).toHaveCount(0);
+}
 /** The cards under ADD, all groups. */
 export const addCards = (page: Page): Locator => page.locator('.rail-add .bin-card');
 /** The button at the top of ADD that opens the checklist of groups. */
@@ -162,7 +183,7 @@ export async function showGroup(page: Page, label: RegExp, on: boolean) {
   await expect(page.getByRole('group', { name: 'Bins shown under Add' })).toHaveCount(0);
 }
 
-/** A section of Setup → Bins: "My bins", "ReadySpace" or "AkroBins". */
+/** A section of Setup → Bins: "Custom bins", "ReadySpace" or "AkroBins". */
 export const binsSection = (page: Page, name: string): Locator => page.getByRole('dialog', { name: 'Bins' }).getByRole('region', { name, exact: true });
 /** The row of a size in Setup → Bins, by its code. */
 export const binRow = (page: Page, section: string, code: string): Locator =>

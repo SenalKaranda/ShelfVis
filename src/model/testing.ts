@@ -37,7 +37,7 @@ export function fourUnits(): SizedLayout {
 }
 
 /**
- * A layout file read back, seen with the sizes the file itself carries (as My bins would be):
+ * A layout file read back, seen with the sizes the file itself carries (as Custom bins would be):
  * what importing it into an empty browser gives.
  */
 export function reopen(text: string, opts?: Parameters<typeof parseLayout>[1]): SizedLayout {

@@ -7,17 +7,18 @@ import { InchField, MiniBin } from './ui';
 /** A row of the table: a size, and how many of it are owned where that is shown. */
 export type BinRow = MyBin & { owned?: number | null };
 
-const cleanCode = (text: string) => text.toUpperCase().replace(/\s+/g, '').slice(0, 6);
+/** A code as it may be typed: capitals, no spaces, six characters at most. */
+export const cleanCode = (text: string) => text.toUpperCase().replace(/\s+/g, '').slice(0, 6);
 
 /**
  * The table of bin sizes, one row per size. Three uses:
  *
  *  - the setup's bins step (`blanks`): a list that is still being written, with nothing but code,
  *    name and sizes;
- *  - My bins in Setup → Bins (`counts`): everything can be changed, and a row can be deleted;
+ *  - Custom bins in Setup → Bins (`counts`): everything can be changed, and a row can be deleted;
  *  - a catalog line in Setup → Bins (`counts` and `fixed`): code, name and sizes are the
  *    catalog's and are only shown. How many are owned and the colour can still be set, and a row
- *    can be copied to My bins.
+ *    can be copied to Custom bins.
  *
  * The caller holds the list and decides what a change does.
  */
@@ -48,7 +49,7 @@ export function BinTypeTable(p: {
   checkCode?: (t: BinRow, code: string) => string | undefined;
   onOwned?: (t: BinRow, owned: number | null) => void;
   onColor?: (t: BinRow, color: string) => void;
-  /** Copy a catalog size to My bins. */
+  /** Copy a catalog size to Custom bins. */
   onCopy?: (t: BinRow) => void;
 }) {
   const full = !!p.counts;
@@ -115,8 +116,8 @@ export function BinTypeTable(p: {
                 )}
                 <td className="nowrap">
                   {p.onCopy && (
-                    <button className="btn btn-sm btn-ghost" onClick={() => p.onCopy!(t)} title={`Make a copy of ${t.code} under My bins, to correct where your bin differs from the listing`} aria-label={`Copy ${t.code} to My bins`}>
-                      <Copy size={14} /> Copy to My bins
+                    <button className="btn btn-sm btn-ghost" onClick={() => p.onCopy!(t)} title={`Make a copy of ${t.code} under Custom bins, to correct where your bin differs from the listing`} aria-label={`Copy ${t.code} to Custom bins`}>
+                      <Copy size={14} /> Copy to Custom bins
                     </button>
                   )}
                   {p.onRemove && <button className="btn-icon btn-danger-icon" onClick={() => p.onRemove!(t)} title={`Delete ${called}`} aria-label={`Delete ${called}`}><Trash2 size={16} /></button>}

@@ -130,7 +130,7 @@ describe('the bins step: only sizes of one’s own', () => {
     );
   });
 
-  it('a code that one of My bins has already, for another size, is refused with that size named', () => {
+  it('a code that one of the Custom bins has already, for another size, is refused with that size named', () => {
     const mine = [TOTE];
     const other = row({ id: 'r', code: 'tote', w: 20 });
     expect(binProblems([other], mine)).toEqual(new Map([['r', { code: 'You already have a TOTE (15 × 21.25 × 12.5″). Give this one another code.', sizes: false, unfinished: false }]]));
@@ -143,19 +143,19 @@ describe('the bins step: only sizes of one’s own', () => {
   it('a catalog code is allowed, with a note that says where each is listed', () => {
     const xl = row({ id: 'r', code: 'xl', w: 17 });
     expect(binProblems([xl])).toEqual(new Map());
-    expect(binRowNote(xl)).toBe('ReadySpace also uses the code XL. Yours is listed under My bins.');
-    expect(catalogCodeNote('30250')).toBe('AkroBins also uses the code 30250. Yours is listed under My bins.');
+    expect(binRowNote(xl)).toBe('ReadySpace also uses the code XL. Yours is listed under Custom.');
+    expect(catalogCodeNote('30250')).toBe('AkroBins also uses the code 30250. Yours is listed under Custom.');
     expect(catalogCodeNote('TOTE')).toBeUndefined();
     // the note is there as soon as the code is, before the sizes are
-    expect(binRowNote(row({ code: 'XL', w: 0, d: 0, h: 0 }))).toBe('ReadySpace also uses the code XL. Yours is listed under My bins.');
+    expect(binRowNote(row({ code: 'XL', w: 0, d: 0, h: 0 }))).toBe('ReadySpace also uses the code XL. Yours is listed under Custom.');
     expect(binRowNote(row({ code: '', w: 0 }))).toBeUndefined();
     expect(binRowNote(TOTE)).toBeUndefined();
   });
 
-  it('a row that is a built-in size, or one of My bins, says it will not be added again', () => {
+  it('a row that is a built-in size, or one of the Custom bins, says it will not be added again', () => {
     expect(binRowNote(row({ code: 'XL', w: 16.5, d: 14.75, h: 7 }))).toBe('This is the built-in ReadySpace XL. It is under Add already, so it is not added again.');
     expect(binRowNote(row({ code: '30239', w: 8.25, d: 10.875, h: 7 }))).toBe('This is the built-in AkroBins 30239. It is under Add already, so it is not added again.');
-    expect(binRowNote(row({ id: 'again' }), [TOTE])).toBe('You have this size already, under My bins. It is not added again.');
+    expect(binRowNote(row({ id: 'again' }), [TOTE])).toBe('You have this size already, under Custom. It is not added again.');
   });
 
   it('only a size the app does not have yet counts as new, which is what the summary names', () => {
@@ -166,7 +166,7 @@ describe('the bins step: only sizes of one’s own', () => {
     expect(isNewSize(row({ code: 'XL', w: 20, d: 20, h: 10 }), [TOTE])).toBe(true);
   });
 
-  it('the rows go to My bins tidied: codes in capitals, a name for each; an identical one is not doubled', () => {
+  it('the rows go to Custom bins tidied: codes in capitals, a name for each; an identical one is not doubled', () => {
     const rows = tidyRows([row({ id: 'a', code: ' tote ', name: '  ' }), row({ id: 'b', code: 'xl', name: 'Mine', w: 16.5, d: 14.75, h: 7 }), row({ id: 'c', code: 'CRATE', name: 'Milk crate', w: 13, d: 13, h: 11 })]);
     expect(rows.map((r) => [r.code, r.name])).toEqual([['TOTE', 'TOTE'], ['XL', 'Mine'], ['CRATE', 'Milk crate']]);
     const adopt = (mine: MyBin[]) => adoptTypes({ ...emptyBins(), mine }, rows.map((r) => ({ ...r, owned: null })));

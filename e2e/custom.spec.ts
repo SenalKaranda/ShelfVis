@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import type { ItemColumn } from '../src/model/types';
 import {
-  addCard, centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
+  addCard, centre, DEMO, customNew, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
 } from './helpers';
 
 const LIBRARY_KEY = 'shelfvis.custom.v1';
@@ -32,7 +32,7 @@ async function openWithLibrary(page: Page, library: Entry[]) {
 
 /** Open the item dialog from CUSTOM and fill it in. */
 async function fillNewItem(page: Page, label: string, [w, d, h]: [number, number, number]) {
-  await custom(page).getByRole('button', { name: 'New item' }).click();
+  await customNew(page, 'Item');
   const form = dialogs(page);
   await expect(form).toContainText('Add a custom item');
   await form.getByLabel('Label').fill(label);
@@ -44,8 +44,8 @@ async function fillNewItem(page: Page, label: string, [w, d, h]: [number, number
 test.describe('the Custom library', () => {
   test('starts empty, with a line that says what it is for', async ({ page }) => {
     await openWith(page);
-    await expect(page.getByRole('region', { name: 'Custom items' })).toBeVisible();
-    await expect(custom(page).locator('.custom-empty')).toHaveText('Items you save appear here.');
+    await expect(page.getByRole('region', { name: 'Custom', exact: true })).toBeVisible();
+    await expect(custom(page).locator('.custom-empty')).toHaveText('Your own bins and saved items.');
     await expect(entries(page)).toHaveCount(0);
     // in the rail, under ADD
     const add = (await page.getByRole('region', { name: 'Add bins' }).boundingBox())!;
@@ -347,14 +347,16 @@ test.describe('the Custom library', () => {
     expect(await rail.evaluate((el) => el.scrollHeight <= el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
     const list = custom(page).locator('.custom-list');
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    // the first entries show without scrolling, and "New item" stays in reach
+    // the first entries show without scrolling, and "New" stays in reach
     await expect(entry(page, 'Thing 1')).toBeInViewport({ ratio: 1 });
     await expect(entry(page, 'Thing 2')).toBeInViewport({ ratio: 0.5 });
-    await expect(custom(page).getByRole('button', { name: 'New item' })).toBeInViewport();
+    await expect(custom(page).getByRole('button', { name: 'New', exact: true })).toBeInViewport();
     await expect(entry(page, 'Thing 14')).not.toBeInViewport();
-    // the list takes its two rows and no more: the bin sizes above keep three rows of cards in view
-    expect((await custom(page).boundingBox())!.height).toBeLessThanOrEqual(110);
-    for (const code of ['XL', 'MT', 'S']) await expect(addCard(page, code)).toBeInViewport({ ratio: 1 });
+    // however long the list, ADD keeps the larger part of what the two share, with two rows of its cards whole
+    const add = (await page.locator('.rail-add').boundingBox())!.height;
+    expect((await custom(page).boundingBox())!.height).toBeLessThan(add);
+    for (const code of ['XL', 'MT']) await expect(addCard(page, code)).toBeInViewport({ ratio: 1 });
+    await expect(entry(page, 'Thing 3')).toBeInViewport({ ratio: 1 });
     // the last one can be reached and used
     await gotoShelf(page, SHELF.U3_T2);
     await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));

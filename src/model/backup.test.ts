@@ -28,7 +28,7 @@ const LIBRARY: LibraryEntry[] = [
   { id: 't-1', label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#475569' },
   { id: 't-2', label: 'Backpack', w: 12, d: 8, h: 18, color: '#16a34a' },
 ];
-const PREFS: Preferences = { theme: 'dark', view: { shelfId: 's-u2-t3', depth: true }, add: { readyspace: true, akrobins: false, mine: true } };
+const PREFS: Preferences = { theme: 'dark', view: { shelfId: 's-u2-t3', depth: true }, add: { readyspace: true, akrobins: false } };
 const WHEN = new Date('2026-12-08T10:30:00Z');
 
 /** Two layouts, the second one open: a garage with things in it (two XL, a tote, a laptop in holding), and the demo room. */
@@ -183,15 +183,30 @@ describe('the full backup file', () => {
     expect(prefs({ theme: 'light' })).toEqual({ theme: 'light', view: { shelfId: null, depth: false }, add: null });
   });
 
-  it('which groups ADD shows travels with the preferences; whatever is not a clear "no" is shown', () => {
+  it('which built-in lines ADD shows travels with the preferences; whatever is not a clear "no" is shown', () => {
     const file = buildBackup(twoLayouts(), BINS, LIBRARY, PREFS, WHEN);
     const add = (v: unknown) => read({ ...file, preferences: { theme: 'light', add: v } }).preferences!.add;
-    expect(add({ readyspace: true, akrobins: false, mine: true })).toEqual({ readyspace: true, akrobins: false, mine: true });
-    expect(add({ akrobins: false, somethingElse: false, mine: 'no' })).toEqual({ readyspace: true, akrobins: false, mine: true });
+    expect(add({ readyspace: true, akrobins: false })).toEqual({ readyspace: true, akrobins: false });
+    expect(add({ akrobins: false, somethingElse: false })).toEqual({ readyspace: true, akrobins: false });
     expect(add('all')).toBeNull();
-    // a first-time user, and anything unreadable: every group
+    // a first-time user, and anything unreadable: both lines
     expect(parseAddGroups(undefined)).toEqual(ALL_GROUPS);
-    expect(ALL_GROUPS).toEqual({ readyspace: true, akrobins: true, mine: true });
+    expect(ALL_GROUPS).toEqual({ readyspace: true, akrobins: true });
+  });
+
+  it('a `mine` flag from when ADD also listed the owner’s own sizes is read without complaint, and means nothing', () => {
+    const file = buildBackup(twoLayouts(), BINS, LIBRARY, PREFS, WHEN);
+    const add = (v: unknown) => read({ ...file, preferences: { theme: 'light', add: v } }).preferences!.add;
+    for (const mine of [true, false, 'no', null]) {
+      expect(add({ readyspace: true, akrobins: false, mine })).toEqual({ readyspace: true, akrobins: false });
+      expect(parseAddGroups({ readyspace: false, mine })).toEqual({ readyspace: false, akrobins: true });
+    }
+    // everything else in the file is read as ever
+    const back = read({ ...file, preferences: { ...PREFS, add: { readyspace: true, akrobins: true, mine: false } } });
+    expect(back.layouts).toHaveLength(2);
+    expect(back.bins.mine).toEqual([TOTE]);
+    // and what is written from now on has no such flag
+    expect(Object.keys(JSON.parse(exportBackup(twoLayouts(), BINS, LIBRARY, { ...PREFS, add: back.preferences!.add }, WHEN)).preferences.add)).toEqual(['readyspace', 'akrobins']);
   });
 
   it('the bins, the Custom library and the export time are optional; a registry that cannot be read is an empty one', () => {
@@ -311,7 +326,7 @@ describe('Replace everything', () => {
     const next = replaceWithBackup(backup);
     expect(next).toEqual(store);
     expect(next.activeId).toBe(DEMO.id);
-    // My bins, owned counts and colours are taken as they are in the file: nothing of what was here is mixed in
+    // Custom bins, owned counts and colours are taken as they are in the file: nothing of what was here is mixed in
     expect(backup.bins).toEqual(BINS);
   });
 });
@@ -333,7 +348,7 @@ describe('Add to what I have', () => {
     expect(here.layouts).toHaveLength(1);
   });
 
-  it('My bins in the file join the ones here; into an empty browser they arrive as they are', () => {
+  it('Custom bins in the file join the ones here; into an empty browser they arrive as they are', () => {
     const { bins, newBins } = addFromBackup(shed(), emptyBins(), backupOf(twoLayouts()));
     expect(bins.mine).toEqual([TOTE]);
     expect(newBins).toEqual([TOTE]);
@@ -408,7 +423,7 @@ describe('a single layout as a file', () => {
     expect(file.binTypes.every((t) => !('group' in t))).toBe(true);
   });
 
-  it('opens in a browser that has never seen its sizes: catalog sizes are the catalog’s, the rest join My bins', () => {
+  it('opens in a browser that has never seen its sizes: catalog sizes are the catalog’s, the rest join Custom bins', () => {
     const file = readImportFile(exportJSON(sizedGarage()));
     if (file.kind !== 'layout') throw new Error('not a layout');
     const taken = takeLayout(emptyBins(), file.layout, file.types);

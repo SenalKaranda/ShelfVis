@@ -66,7 +66,7 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
 
   /** How many of the file's saved items are not in Custom yet. */
   const fresh = pending ? mergeLibrary(library, pending.kind === 'backup' ? pending.backup.library : pending.library).added : 0;
-  /** The file's bin sizes that are not here yet: they would join My bins. */
+  /** The file's bin sizes that are not here yet: they would join Custom bins. */
   const newBins = !pending ? [] : pending.kind === 'backup' ? addFromBackup({ activeId: '', layouts: [] }, api.bins.registry, pending.backup).newBins : takeLayout(api.bins.registry, pending.layout, pending.types).newBins;
   const blocked = pending?.kind === 'backup' && pending.backup.invalid.length > 0 && !anyway;
 
@@ -118,7 +118,7 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
           <p>Ready to import <b>{pending.layout.name}</b>: {plural(pending.layout.units.length, 'unit')}, last changed {new Date(pending.layout.updatedAt).toLocaleString()}.</p>
           {newBins.length > 0 && (
             <p className="import-library">
-              {newBins.length === 1 ? 'One of its bin sizes is' : `${newBins.length} of its bin sizes are`} not here yet ({newBins.map((b) => b.code).join(', ')}): {newBins.length === 1 ? 'it' : 'they'} will be added to My bins.
+              {newBins.length === 1 ? 'One of its bin sizes is' : `${newBins.length} of its bin sizes are`} not here yet ({newBins.map((b) => b.code).join(', ')}): {newBins.length === 1 ? 'it' : 'they'} will be added to Custom bins.
             </p>
           )}
           <ResizedNote codes={pending.resized} />

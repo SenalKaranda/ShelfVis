@@ -18,7 +18,7 @@ import { DragGhost } from './components/DragGhost';
 import { HoldingBar } from './components/HoldingBar';
 import { Inspector, inspects, type Api, type BinsApi } from './components/Inspector';
 import {
-  BinsModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
+  BinSizeModal, BinsModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
 } from './components/Modals';
 import { PrintView } from './components/PrintView';
 import { Rail, type RailHandle } from './components/Rail';
@@ -29,7 +29,7 @@ import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Toasts } from './components/Toasts';
 import { Menu } from './components/ui';
 import { addFromBackup, exportBackup, replaceWithBackup, takeLayout, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
-import { adoptTypes, binTypes, binUsage, usedTypes, type BinRegistry, type MyBin } from './model/bins';
+import { addSize, adoptTypes, binTypes, binUsage, usedTypes, type BinRegistry, type MyBin } from './model/bins';
 import { DEFAULT_LAYOUT_NAME, layoutName } from './model/defaults';
 import { search } from './model/io';
 import type { LibraryEntry } from './model/library';
@@ -38,10 +38,11 @@ import {
   countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
   type DragPayload,
 } from './model/rules';
+import type { CatalogLine } from './model/catalog';
 import { freeName, ownerRoom } from './model/setup';
 import { sized } from './model/sized';
 import { clearNotice, loadEverything, originalAsBackup, readNotice, readSkipped, type BinsNotice } from './model/storage';
-import type { BinGroup, Layout, Selection, SizedLayout } from './model/types';
+import type { Layout, Selection, SizedLayout } from './model/types';
 import { download, stamp } from './render/download';
 import { useBackupState } from './state/useBackupState';
 import { useBins } from './state/useBins';
@@ -50,7 +51,7 @@ import { useLibrary } from './state/useLibrary';
 import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
 
-type ModalKind = 'bins' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
+type ModalKind = 'bins' | 'bin' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -61,7 +62,7 @@ export default function App() {
   const { toasts, toast, dismiss: dismissToast } = useToasts();
   /** What this browser had saved when the page loaded: read once, and brought up to date if it was from an older version. */
   const [boot] = useState(loadEverything);
-  /** The bin sizes: the built-in catalog and My bins, the same for every layout. */
+  /** The bin sizes: the built-in catalog and Custom bins, the same for every layout. */
   const bins = useBins(boot, backup.changed, () => toast('Your bins were changed in another tab at the same moment. This tab now shows that change; yours was not applied.', 'error'));
   const st = useStore(boot, bins.types, backup.changed);
   /**
@@ -75,7 +76,7 @@ export default function App() {
   const { shelfId, selection } = nav;
   /** The depth strip above the front view. Off until asked for. */
   const [depth, setDepth] = useState(() => readView().depth);
-  /** Which groups of bin sizes ADD shows: a preference of this browser, whichever layout is open. */
+  /** Which built-in lines ADD shows: a preference of this browser, whichever layout is open. */
   const [addGroups, setAddGroups] = useState(() => readView().add);
   /** What happened to the sizes of layouts saved by an older version: shown until it is dismissed. */
   const [binsNotice, setBinsNotice] = useState(readNotice);
@@ -102,6 +103,8 @@ export default function App() {
   /** The entry of the Custom library being edited (in the item dialog), if any. */
   const [editing, setEditing] = useState<LibraryEntry | null>(null);
   const [modal, setModal] = useState<ModalKind>(null);
+  /** The size Setup → Bins opens on, when it was opened from that size's card under CUSTOM. */
+  const [binsFocus, setBinsFocus] = useState<string | null>(null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -273,7 +276,7 @@ export default function App() {
     setConfirmSpec({ title, body, confirm: 'OK', notice: true, onConfirm: () => {} });
   }
 
-  /** Delete one of My bins. Never while bins of that size are in any layout: those could not be drawn or counted any more. */
+  /** Delete one of the Custom bins. Never while bins of that size are in any layout: those could not be drawn or counted any more. */
   function deleteBin(id: string) {
     const bin = bins.current().mine.find((m) => m.id === id);
     if (!bin) return;
@@ -293,7 +296,7 @@ export default function App() {
         </>
       ));
     }
-    if (bins.remove(id)) toast(`Deleted ${bin.code} from My bins.`, 'info', { label: 'Undo', run: () => void bins.restore(id) });
+    if (bins.remove(id)) toast(`Deleted ${bin.code} from Custom bins.`, 'info', { label: 'Undo', run: () => void bins.restore(id) });
   }
 
   // A size that went away while bins of it are (again) in a layout: undo brought them back, or another
@@ -304,11 +307,22 @@ export default function App() {
     const missing = new Set(st.layouts.flatMap((l) => [...usedTypes(l).keys()]).filter((id) => !known.has(id)));
     for (const id of missing) {
       const back = restoreBin(id);
-      if (back) toast(`${back.code} is back in My bins: bins of that size are on your shelves again.`);
+      if (back) toast(`${back.code} is back in Custom bins: bins of that size are on your shelves again.`);
     }
   }, [st.layouts, allTypes, restoreBin, toast]);
 
-  const binsApi: BinsApi = { registry: bins.registry, set: (next) => void bins.put(next), resize: resizeBins, remove: deleteBin };
+  /** A size typed into the quick form under CUSTOM joins the registry; null if it did not (the form says why it could not). */
+  function addBinSize(size: Parameters<typeof addSize>[1]): MyBin | null {
+    let made: MyBin | null = null;
+    const ok = changeBins((reg) => {
+      const r = addSize(reg, size);
+      made = r?.bin ?? null;
+      return r?.registry ?? reg;
+    });
+    return ok ? made : null;
+  }
+
+  const binsApi: BinsApi = { registry: bins.registry, set: (next) => void bins.put(next), resize: resizeBins, add: addBinSize, remove: deleteBin };
 
   const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast, custom, bins: binsApi };
 
@@ -358,7 +372,7 @@ export default function App() {
     railRef.current?.showProblems();
   }
 
-  const showGroup = useCallback((group: BinGroup, on: boolean) => setAddGroups((g) => (g[group] === on ? g : { ...g, [group]: on })), []);
+  const showGroup = useCallback((group: CatalogLine['id'], on: boolean) => setAddGroups((g) => (g[group] === on ? g : { ...g, [group]: on })), []);
 
   useShortcuts({
     suspended: !!(modal || confirmSpec || dragUI || setup),
@@ -441,7 +455,7 @@ export default function App() {
 
   /** A room was made: by the setup, or by the developer's shortcut. On a first visit it is the room; later it is one more layout. */
   function roomMade(room: Layout, rows: MyBin[] = []) {
-    // The sizes typed in the setup join My bins: they are for every layout. One that is there already (or is a built-in size) is not added again.
+    // The sizes typed in the setup join the owner's own (listed under Custom): they are for every layout. One that is there already (or is a built-in size) is not added again.
     if (rows.length) changeBins((reg) => adoptTypes(reg, rows.map((r) => ({ ...r, owned: null }))).registry);
     if (setup === 'first') {
       st.replaceStore({ activeId: room.id, layouts: [room] });
@@ -456,9 +470,9 @@ export default function App() {
     toast(`Now editing "${layoutName(room)}". "${layoutName(layout)}" is still there, under its name in the top bar.`);
   }
 
-  /** The developer's shortcut: the owner's room, with ReadySpace and My bins under Add. */
+  /** The developer's shortcut: the owner's room, with only ReadySpace under Add. */
   function devRoom(name?: string) {
-    setAddGroups({ readyspace: true, akrobins: false, mine: true });
+    setAddGroups({ readyspace: true, akrobins: false });
     roomMade(ownerRoom(name));
   }
 
@@ -649,7 +663,12 @@ export default function App() {
         <Rail ref={railRef} layout={layout} theme={theme.draw} currentShelfId={shelfId} problems={problems} errorShelfIds={errorShelfIds} counts={counts}
           drop={miniDrop} tip={!hints.map} addHint={!hints.tray} onOpen={openFromMap} onSelect={nav.reveal}
           onStartDrag={startDrag} onAdd={addHere}
-          addGroups={addGroups} onShowGroup={showGroup} onManageBins={() => setModal('bins')}
+          addGroups={addGroups} onShowGroup={showGroup}
+          onNewBin={() => setModal('bin')} onDeleteBin={(t) => deleteBin(t.id)}
+          onEditBin={(t) => {
+            setBinsFocus(t.id);
+            setModal('bins');
+          }}
           custom={custom.entries} onPlaceCustom={placeCustom} onNewCustom={() => setModal('item')} onEditCustom={setEditing} onDeleteCustom={deleteCustom} />
 
         {/* ------------------------------------------------------ stage */}
@@ -734,7 +753,13 @@ export default function App() {
 
       <Toasts toasts={toasts} onDismiss={dismissToast} />
 
-      {modal === 'bins' && <BinsModal api={api} onClose={() => setModal(null)} />}
+      {modal === 'bins' && (
+        <BinsModal api={api} focus={binsFocus} onClose={() => {
+          setModal(null);
+          setBinsFocus(null);
+        }} />
+      )}
+      {modal === 'bin' && <BinSizeModal api={api} onClose={() => setModal(null)} />}
       {modal === 'rack' && <RackModal api={api} onClose={() => setModal(null)} confirm={setConfirmSpec} />}
       {modal === 'rules' && <SettingsModal api={api} onClose={() => setModal(null)} />}
       {modal === 'item' && (
@@ -755,13 +780,13 @@ export default function App() {
             print(scope);
           }}
           onImport={(file, types, how, library) => {
-            // The sizes the file came with join My bins (a size that is here already is not doubled), and so do its saved custom items.
+            // The sizes the file came with join Custom bins (a size that is here already is not doubled), and so do its saved custom items.
             const taken = takeLayout(bins.current(), file, types);
             if (!bins.put(taken.bins)) return;
             const l = taken.layout;
             const items = custom.merge(library);
             const also = [
-              taken.newBins.length ? ` ${plural(taken.newBins.length, 'bin size')} added to My bins.` : '',
+              taken.newBins.length ? ` ${plural(taken.newBins.length, 'bin size')} added to Custom bins.` : '',
               items ? ` ${plural(items, 'saved item')} added to Custom.` : '',
             ].join('');
             if (how === 'new') {
@@ -825,7 +850,7 @@ function BinsNoticeBanner({ notice, onProblems, onDismiss }: { notice: BinsNotic
       <span>
         <b>Bin sizes are now built in, and the same in every layout.</b>{' '}
         {resized.length > 0 && <>Your ReadySpace bins now have the maker’s sizes ({resized.join(', ')} changed). </>}
-        {mine.length > 0 && <>Your other sizes ({mine.join(', ')}) are in <b>My bins</b>. </>}
+        {mine.length > 0 && <>Your other sizes ({mine.join(', ')}) are under <b>Custom</b>. </>}
         {renamed.length > 0 && <>Two sizes had the same code, so {renamed.map((r) => `${r.from} is now ${r.to}`).join(', ')}. </>}
         {count > 0
           ? <>Nothing was moved or deleted, but {plural(count, 'thing')} no longer {count === 1 ? 'fits' : 'fit'} ({problems.map((x) => `${x.count} in “${x.layout}”`).join(', ')}): see <b>Problems</b>.</>

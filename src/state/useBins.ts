@@ -4,9 +4,9 @@ import type { BinType } from '../model/types';
 import { useLatest } from './useLatest';
 
 export interface Bins {
-  /** My bins, the owned counts and the colours chosen for catalog sizes, as this browser has them. */
+  /** Custom bins, the owned counts and the colours chosen for catalog sizes, as this browser has them. */
   registry: BinRegistry;
-  /** Every bin size there is (the catalog, then My bins): the list each layout is seen with. */
+  /** Every bin size there is (the catalog, then Custom bins): the list each layout is seen with. */
   types: BinType[];
   /** The registry as it is right now, including a change made earlier in the same event. */
   current: () => BinRegistry;
@@ -15,10 +15,10 @@ export interface Bins {
    * changed the registry at the same moment, and what that tab saved is now shown instead.
    */
   put: (next: BinRegistry) => boolean;
-  /** Take one of My bins out. Returns false if it was not there, or the change was not applied. */
+  /** Take one of the Custom bins out. Returns false if it was not there, or the change was not applied. */
   remove: (id: string) => boolean;
   /**
-   * Put back one of My bins that went away during this visit (deleted here or in another tab),
+   * Put back one of the Custom bins that went away during this visit (deleted here or in another tab),
    * where it was. Returns it, or null if no such size was seen going.
    */
   restore: (id: string) => MyBin | null;
@@ -47,7 +47,7 @@ export function useBins(boot: { bins: BinRegistry; binsRaw: string | null | unde
   /** The text storage is known to hold: what this tab last read or wrote. */
   const savedRaw = useRef(boot.binsRaw);
   /**
-   * My bins that went away in this visit, by id, as they last were. Undoing a change in a layout
+   * Custom bins that went away in this visit, by id, as they last were. Undoing a change in a layout
    * can bring back a bin of one, and another tab can delete a size this one was about to use:
    * either way the size can be put back.
    */

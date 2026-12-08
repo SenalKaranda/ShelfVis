@@ -4,7 +4,7 @@ import type { BinRegistry } from '../src/model/bins';
 import { ownerRoom } from '../src/model/setup';
 import type { Layout } from '../src/model/types';
 import {
-  addBinButton, addCard, addCards, addFilter, addGroup, BACKUP_KEY, BINS_KEY, chooseFile, DEMO, DEMO_BINS, DEMO_BINS_TOTE, dialogs, expect, expectSaved, expectShelf, inspector, LIBRARY_KEY, openFresh, openSetup, openWith, savedBins, savedLayout,
+  addBinButton, addCard, addCards, addFilter, addGroup, BACKUP_KEY, BINS_KEY, chooseFile, DEMO, DEMO_BINS, DEMO_BINS_TOTE, customBins, customPanel, dialogs, expect, expectSaved, expectShelf, inspector, LIBRARY_KEY, openFresh, openSetup, openWith, savedBins, savedLayout,
   savedStore, setup, stageBins, STORE_KEY, test, toastButton, toastText, TOTE, VIEW_KEY,
 } from './helpers';
 
@@ -13,7 +13,7 @@ const skipBins = (page: Page) => setup(page).getByRole('button', { name: 'Skip f
 const nudge = (page: Page) => page.getByRole('status', { name: 'Backup reminder' });
 /** Each unit as [code, width, depth, clear height, open?] per shelf, top to bottom. */
 const shape = (l: Layout) => l.units.map((u) => u.shelves.map((s) => [s.code, s.w, s.d, s.h, s.open]));
-/** My bins as [code, name, width, depth, height, stack overlap]; nothing when no registry was ever saved. */
+/** Custom bins as [code, name, width, depth, height, stack overlap]; nothing when no registry was ever saved. */
 const mine = (reg: BinRegistry | null) => (reg?.mine ?? []).map((t) => [t.code, t.name, t.w, t.d, t.h, t.overlap]);
 const empty = (l: Layout) => l.holding.length === 0 && l.units.every((u) => u.shelves.every((s) => s.columns.length === 0));
 
@@ -168,7 +168,7 @@ test.describe('first visit', () => {
     // every built-in size is under Add, in its group, and there is a place for one's own
     await expect(addGroup(page, 'ReadySpace').locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
     await expect(addGroup(page, 'AkroBins').locator('.bin-card')).toHaveCount(12);
-    await expect(addGroup(page, 'My bins')).toContainText('Sizes of your own appear here. Add one in Setup → Bins.');
+    await expect(customPanel(page).locator('.custom-empty')).toHaveText('Your own bins and saved items.');
     expect(mine(await savedBins(page))).toEqual([]);
 
     // it is an ordinary room, and the setup is done for good
@@ -231,11 +231,18 @@ test.describe('first visit', () => {
     await expectSaved(page, (l) => {
       expect(shape(l)).toEqual([[['T4', 31.5, 11, 9, false], ['T3', 31.5, 11, 12, false], ['T2', 31.5, 11, 13.25, false], ['T1', 31.5, 11, 18, false]]]);
     });
-    // the size typed in is one of My bins: it is not part of the layout
+    // the size typed in is one of the Custom bins: it is not part of the layout
     const bins = await savedBins(page);
     expect(mine(bins)).toEqual([['TOTE', 'Grey tote', 15, 21.25, 12.5, 0]]);
     expect(bins!.owned).toEqual({});
-    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
+    // it is under CUSTOM, not ADD, whose checklist has the two built-in lines and nothing else
+    await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
+    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
+    await expect(addCards(page)).toHaveCount(19);
+    await expect(page.getByRole('region', { name: 'Add bins' }).getByText('TOTE')).toHaveCount(0);
+    await addFilter(page).click();
+    await expect(page.getByRole('group', { name: 'Bins shown under Add' }).locator('label')).toHaveText(['ReadySpace (7)', 'AkroBins (12)']);
+    await page.keyboard.press('Escape');
   });
 
   test('going back keeps what was typed; a row that is a built-in size is not added again, and a built-in code on a size of one’s own is said', async ({ page }) => {
@@ -247,7 +254,7 @@ test.describe('first visit', () => {
     await addOwn(page, 'xl', 'Big crate', ['20', '20', '10']);
     const rows = binRows(page);
     await expect(rows.nth(0).locator('.field-note')).toHaveText('This is the built-in ReadySpace L. It is under Add already, so it is not added again.');
-    await expect(rows.nth(1).locator('.field-note')).toHaveText('ReadySpace also uses the code XL. Yours is listed under My bins.');
+    await expect(rows.nth(1).locator('.field-note')).toHaveText('ReadySpace also uses the code XL. Yours is listed under Custom.');
     await expect(setup(page).locator('.field-err')).toHaveCount(0);
     // back a step and forward: the list is still there
     await setup(page).getByRole('button', { name: 'Back' }).click();
@@ -263,12 +270,12 @@ test.describe('first visit', () => {
     expect(mine(await savedBins(page))).toEqual([['XL', 'Big crate', 20, 20, 10, 0]]);
     // two sizes are called XL now, and Add says which is which
     await expect(addGroup(page, 'ReadySpace').locator('.bin-card')).toHaveCount(7);
-    await expect(addGroup(page, 'My bins').locator('.bin-card')).toHaveCount(1);
+    await expect(customBins(page).locator('.custom-bin')).toHaveCount(1);
     await expect(page.getByRole('button', { name: /^Add XL bin \(ReadySpace\), 16\.5 by 14\.75 by 7 inches/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Add XL bin \(My bins\), 20 by 20 by 10 inches/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Add XL bin \(Custom bins\), 20 by 20 by 10 inches/ })).toBeVisible();
   });
 
-  test('the developer’s shortcut loads the owner’s room: 4 units of 70 × 22, open top 24 over three tiers of 17, ReadySpace and My bins under Add', async ({ page }) => {
+  test('the developer’s shortcut loads the owner’s room: 4 units of 70 × 22, open top 24 over three tiers of 17, only ReadySpace under Add', async ({ page }) => {
     await openFresh(page);
     await setup(page).getByRole('button', { name: 'Wire shelving 36 × 14' }).click();
     await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
@@ -282,16 +289,15 @@ test.describe('first visit', () => {
       expect(empty(l)).toBe(true);
       expect(l.lastRef).toEqual({ bin: 0, item: 0 });
     });
-    // Add shows the ReadySpace sizes and one's own; AkroBins are a tick away
+    // Add shows the ReadySpace sizes; AkroBins are a tick away
     const add = async () => {
       await expect(addGroup(page, 'ReadySpace').locator('.bin-card')).toHaveCount(7);
-      await expect(addGroup(page, 'My bins')).toBeVisible();
       await expect(addGroup(page, 'AkroBins')).toHaveCount(0);
-      await expect(addFilter(page)).toHaveText('ReadySpace, My bins');
+      await expect(addFilter(page)).toHaveText('ReadySpace');
     };
     await add();
     await expect(async () => {
-      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false, mine: true });
+      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false });
     }).toPass();
     await page.reload();
     await expect(page.locator('.room-unit')).toHaveCount(4);
@@ -319,7 +325,7 @@ test.describe('bins of your own', () => {
 
   test('the step asks only for sizes that are not built in: nothing to pick from, just "Add a bin"', async ({ page }) => {
     const card = setup(page).getByRole('region', { name: 'Your bins' });
-    await expect(card.locator('.setup-lead')).toHaveText('ReadySpace and AkroBins sizes are built in; you’ll find them under Add. Add here only bins that aren’t in those lists.');
+    await expect(card.locator('.setup-lead')).toHaveText('ReadySpace and AkroBins sizes are built in; you’ll find them under Add. Add here only bins that aren’t in those lists: they appear under Custom, in every layout.');
     await expect(binRows(page)).toHaveCount(0);
     // one plain button: no menu behind it, and no list of the makers' sizes anywhere
     await expect(card.getByRole('button')).toHaveText(['Add a bin']);
@@ -343,20 +349,20 @@ test.describe('bins of your own', () => {
     await expect(binRows(page)).toHaveCount(1);
   });
 
-  test('one size of one’s own: Add then has ReadySpace, AkroBins and My bins, and a bin of each goes on the same shelf', async ({ page }) => {
+  test('one size of one’s own: Add has ReadySpace and AkroBins, Custom has the size, and a bin of each goes on the same shelf', async ({ page }) => {
     await addOwn(page, 'tote', 'Grey tote', ['15', '21 1/4', '12.5']);
     await next(page).click();
     await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 1 size of your own (TOTE)`);
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Default');
 
-    // every group is shown to someone new
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins', 'My bins']);
-    await expect(addFilter(page)).toHaveText('All bins');
+    // both built-in lines are shown to someone new
+    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
+    await expect(addFilter(page)).toHaveText('ReadySpace, AkroBins');
     await expect(addGroup(page, 'ReadySpace').locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
     await expect(addGroup(page, 'AkroBins').locator('.bin-card-code')).toHaveText(['30210', '30220', '30224', '30230', '30234', '30235', '30239', '30240', '30250', '30255', '30260', '30270']);
-    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
-    await expect(addCards(page)).toHaveCount(20);
+    await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
+    await expect(addCards(page)).toHaveCount(19);
     const tote = (await savedBins(page))!.mine[0];
     expect([tote.code, tote.name, tote.w, tote.d, tote.h]).toEqual(['TOTE', 'Grey tote', 15, 21.25, 12.5]);
 
@@ -366,7 +372,7 @@ test.describe('bins of your own', () => {
     await addCard(page, 'XL').click();
     await expect(inspector(page)).toContainText('XL bin · ReadySpace');
     await addCard(page, 'TOTE').click();
-    await expect(inspector(page)).toContainText('TOTE bin · My bins');
+    await expect(inspector(page)).toContainText('TOTE bin · Custom');
     await expect(stageBins(page)).toHaveCount(3);
     await expectSaved(page, (l) => {
       expect(l.units[0].shelves[1].columns.map((c) => (c.kind === 'stack' ? [c.typeId, c.x] : null))).toEqual([['akro-30239', 0], ['rs-xl', 8.25], [tote.id, 24.75]]);
@@ -378,7 +384,8 @@ test.describe('bins of your own', () => {
     for (const code of ['30239', 'XL', 'TOTE']) await expect(addCard(page, code).locator('.bin-card-n')).toHaveText('1');
     await page.reload();
     await expect(stageBins(page)).toHaveCount(3);
-    await expect(addCards(page)).toHaveCount(20);
+    await expect(addCards(page)).toHaveCount(19);
+    await expect(addCard(page, 'TOTE').locator('.bin-card-n')).toHaveText('1');
   });
 
   test('a code typed twice stops Next; a code that a built-in size has is allowed', async ({ page }) => {
@@ -393,14 +400,14 @@ test.describe('bins of your own', () => {
     await expect(codes.nth(0)).toBeFocused();
     await codes.nth(1).fill('30239');
     await expect(setup(page).locator('.field-err')).toHaveCount(0);
-    await expect(binRows(page).nth(1).locator('.field-note')).toHaveText('AkroBins also uses the code 30239. Yours is listed under My bins.');
+    await expect(binRows(page).nth(1).locator('.field-note')).toHaveText('AkroBins also uses the code 30239. Yours is listed under Custom.');
     await next(page).click();
     await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 2 sizes of your own (CRATE, 30239)`);
   });
 
   test('no bins of one’s own is fine: "Skip for now", and one can be added in the app later', async ({ page }) => {
     await expect(next(page)).toHaveCount(0);
-    await expect(setup(page).locator('.setup-foot-hint')).toHaveText('You can add your own sizes later in Setup → Bins.');
+    await expect(setup(page).locator('.setup-foot-hint')).toHaveText('You can add your own sizes later, under Custom.');
     // with a row in the list it is "Next" again, and without it "Skip for now"
     await addBinButton(page).click();
     await expect(next(page)).toBeVisible();
@@ -418,9 +425,9 @@ test.describe('bins of your own', () => {
       expect(shape(l)).toEqual([[['TOP', 48, 24, 20, true], ['T3', 48, 24, 15, false], ['T2', 48, 24, 15, false], ['T1', 48, 24, 15, false]]]);
     });
     expect(mine(await savedBins(page))).toEqual([]);
-    // My bins says where sizes of one's own are added, and goes there
-    await addGroup(page, 'My bins').getByRole('button', { name: 'Add one in Setup → Bins' }).click();
-    await expect(dialogs(page)).toHaveAccessibleName('Bins');
+    // CUSTOM says what will be listed there; Setup → Bins is one of the two places a size of one's own is added
+    await expect(customPanel(page).locator('.custom-empty')).toHaveText('Your own bins and saved items.');
+    await openSetup(page, 'Bins');
     await addBinButton(page).click();
     const code = dialogs(page).getByRole('textbox', { name: 'Code' });
     await expect(code).toBeFocused();
@@ -464,7 +471,7 @@ test.describe('first visit, with a backup file', () => {
     await expect(rows.nth(0)).toContainText('Demo storage room');
     await expect(rows.nth(0)).toContainText(/4 units · \d+ bins · \d+ items · changed /);
     await expect(rows.nth(1)).toContainText('Garagewas open4 units · 0 bins · 0 items · changed Nov 20, 2026');
-    await expect(setup(page).locator('.backup-extras')).toHaveText('My bins: 1 · Saved custom items: 1 · Preferences (theme and view): included');
+    await expect(setup(page).locator('.backup-extras')).toHaveText('Custom bins: 1 · Saved custom items: 1 · Preferences (theme and view): included');
     // nothing has happened yet
     expect(await page.evaluate((key) => localStorage.getItem(key), STORE_KEY)).toBeNull();
 
@@ -485,7 +492,7 @@ test.describe('first visit, with a backup file', () => {
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), LIBRARY_KEY)).toEqual(LIBRARY);
     // the bin sizes of one's own, how many are owned, and which groups Add shows are back as well
     expect(await savedBins(page)).toEqual(BINS);
-    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
+    await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await expect(addGroup(page, 'ReadySpace').locator('.bin-card')).toHaveCount(7);
     await expect(addGroup(page, 'AkroBins')).toHaveCount(0);
     // the file counts as the last backup, and nothing has changed since: no reminder, now or on the next visit
@@ -553,7 +560,7 @@ test.describe('later', () => {
     for (const [label, v] of [['Width', '15'], ['Depth', '21 1/4'], ['Height', '12.5']]) await row.getByLabel(label).fill(v);
     await row.getByLabel('Height').blur();
     await expect(setup(page).locator('.field-err')).toHaveCount(0);
-    await expect(row.locator('.field-note')).toHaveText('You have this size already, under My bins. It is not added again.');
+    await expect(row.locator('.field-note')).toHaveText('You have this size already, under Custom. It is not added again.');
     await addOwn(page, 'crate', 'Parts crate', ['12', '12', '8']);
     await next(page).click();
     await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 1 size of your own (CRATE)`);
@@ -573,12 +580,12 @@ test.describe('later', () => {
       expect('binTypes' in store.layouts[1]).toBe(false);
       expect(store.activeId).toBe(store.layouts[1].id);
     }).toPass();
-    // My bins: the tote as it was, and the crate; what is owned is untouched
+    // Custom bins: the tote as it was, and the crate; what is owned is untouched
     const bins = (await savedBins(page))!;
     expect(bins.mine[0]).toEqual(TOTE);
     expect(mine(bins)).toEqual([['TOTE', 'Grey tote', 15, 21.25, 12.5, 0], ['CRATE', 'Parts crate', 12, 12, 8, 0]]);
     expect(bins.owned).toEqual(DEMO_BINS.owned);
-    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE', 'CRATE']);
+    await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE', 'CRATE']);
 
     // the developer's shortcut, there, also makes a new layout: with a name of its own
     await openSetup(page, 'Run setup again…');
@@ -615,9 +622,9 @@ test.describe('later', () => {
     expect(fresh.settings).toEqual(room.settings);
     expect(empty(fresh)).toBe(true);
     expect(fresh.lastRef).toEqual({ bin: 0, item: 0 });
-    // the sizes under Add are the same ones, one's own included, with the same number owned; the count is this layout's
-    await expect(addCards(page)).toHaveCount(20);
-    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
+    // the sizes under Add and Custom are the same ones, with the same number owned; the count is this layout's
+    await expect(addCards(page)).toHaveCount(19);
+    await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await expect(addCard(page, 'XL').locator('.bin-card-n')).toHaveText('0/6');
     // the first bin placed there is B-001 again, and the layout it came from is untouched
     await addCard(page, 'XL').click();

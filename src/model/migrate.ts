@@ -74,7 +74,7 @@ function v1to2(raw: Json): Json {
  * opens the layout can say which sizes changed. Nothing is moved: a shelf that no longer fits
  * shows up as a problem.
  *
- * Every other bin type is left as it is, for adoptTypes (bins.ts) to make one of My bins, or to
+ * Every other bin type is left as it is, for adoptTypes (bins.ts) to make one of the Custom bins, or to
  * recognise as a catalog size. A type with one of those ids whose code was changed is no longer
  * that ReadySpace bin, and is treated like any other.
  */

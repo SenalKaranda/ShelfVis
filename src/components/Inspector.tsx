@@ -1,7 +1,7 @@
 import { ArrowRightLeft, BookmarkCheck, BookmarkPlus, Copy, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import type { BinRegistry } from '../model/bins';
-import { groupLabel } from '../model/catalog';
+import type { BinRegistry, MyBin } from '../model/bins';
+import { groupTag } from '../model/catalog';
 import { duplicate, moveToHolding, updateBin, updateItem, type OpResult } from '../model/ops';
 import { columnDims, findBin, findColumn, fmt, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
 import type { SizedLayout, Selection, StackColumn } from '../model/types';
@@ -35,7 +35,9 @@ export interface BinsApi {
   set: (next: BinRegistry) => void;
   /** Apply a change to a size. Every layout that uses it is checked first, and the change is asked about if things stop fitting. */
   resize: (next: BinRegistry, what: string) => void;
-  /** Delete one of My bins. Refused, with the reason, while bins of that size are in any layout. */
+  /** Add a size the owner typed in whole. Returns it, or null when it was not added. */
+  add: (size: Pick<MyBin, 'code' | 'name' | 'w' | 'd' | 'h'>) => MyBin | null;
+  /** Delete one of the Custom bins. Refused, with the reason, while bins of that size are in any layout. */
   remove: (id: string) => void;
 }
 
@@ -125,7 +127,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       // Keyed by what is selected: a half-typed field never carries over to the next bin.
       return (
         <div className="panel" key={`bin:${b.id}`}>
-          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupLabel(t.group)} · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
+          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupTag(t.group)} · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
           <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
             onChange={(e) => set({ label: e.target.value }, 'label')}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.closest('.panel')?.querySelector<HTMLInputElement>('.chips input')?.focus())} />

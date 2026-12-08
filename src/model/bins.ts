@@ -1,7 +1,7 @@
 /**
  * Bin sizes: the one place they live, for every layout.
  *
- * There are two kinds. The catalog (catalog.ts) is built in and the same for everybody. "My bins"
+ * There are two kinds. The catalog (catalog.ts) is built in and the same for everybody. "Custom bins"
  * are the sizes the owner typed in; they are kept in this browser under their own storage key,
  * like the Custom library, and are shared by every layout. Beside them the registry keeps how
  * many of each size are owned (one count per size, whatever layout it is used in) and the
@@ -24,9 +24,9 @@ const DEFAULT_COLOR = '#64748b';
 export type MyBin = Omit<BinType, 'group' | 'owned'>;
 
 export interface BinRegistry {
-  /** My bins, in the order they were added. Their codes differ from each other (not necessarily from the catalog's). */
+  /** Custom bins, in the order they were added. Their codes differ from each other (not necessarily from the catalog's). */
   mine: MyBin[];
-  /** How many are owned, by size id, for catalog sizes and My bins alike. A size that is not here is not tracked. */
+  /** How many are owned, by size id, for catalog sizes and Custom bins alike. A size that is not here is not tracked. */
   owned: Record<string, number>;
   /** The colour chosen for a catalog size, by id, where it is not the catalog's own. */
   colors: Record<string, string>;
@@ -37,7 +37,7 @@ export const emptyBins = (): BinRegistry => ({ mine: [], owned: {}, colors: {} }
 const has = (o: Record<string, unknown>, key: string) => Object.hasOwn(o, key);
 
 /**
- * Every bin size there is, in the order they are shown: the catalog lines, then My bins.
+ * Every bin size there is, in the order they are shown: the catalog lines, then Custom bins.
  * This list is what "the bin sizes" means anywhere in the app.
  */
 export function binTypes(reg: BinRegistry): BinType[] {
@@ -100,7 +100,7 @@ export function catalogTwin(t: Size): BinType | undefined {
 }
 
 /**
- * What is wrong with a code for one of My bins: it is missing, or another of My bins has it.
+ * What is wrong with a code for one of the Custom bins: it is missing, or another of the Custom bins has it.
  * (A catalog size may have the same code: the two are told apart by where they are listed.)
  */
 export function codeProblem(mine: ReadonlyArray<Pick<MyBin, 'id' | 'code'>>, id: string, code: string): string | undefined {
@@ -129,7 +129,20 @@ export function addBlank(reg: BinRegistry): { registry: BinRegistry; bin: MyBin 
   return { registry: { ...reg, mine: [...reg.mine, bin] }, bin };
 }
 
-/** A copy of a catalog size among My bins, to correct where the owner's bin differs from the listing. */
+/**
+ * Add a size the owner typed in whole (the quick form under CUSTOM): the code in capitals, the
+ * name the code unless one was given, a colour no other of their sizes has. Refused (null) for a
+ * code that cannot be used, a size that is not one, and when the list is full.
+ */
+export function addSize(reg: BinRegistry, size: Pick<MyBin, 'code' | 'name' | 'w' | 'd' | 'h'>): { registry: BinRegistry; bin: MyBin } | null {
+  if (codeProblem(reg.mine, '', size.code) || reg.mine.length >= MAX_MINE) return null;
+  if (![size.w, size.d, size.h].every((n) => Number.isFinite(n) && n > 0)) return null;
+  const code = codeKey(size.code);
+  const bin: MyBin = { id: uid('mb-'), code, name: size.name.trim() || code, w: size.w, d: size.d, h: size.h, overlap: 0, color: freeColor(reg.mine) };
+  return { registry: { ...reg, mine: [...reg.mine, bin] }, bin };
+}
+
+/** A copy of a catalog size among Custom bins, to correct where the owner's bin differs from the listing. */
 export function copyToMine(reg: BinRegistry, catalogId: string): { registry: BinRegistry; bin: MyBin } | null {
   const entry = catalogEntry(catalogId);
   if (!entry) return null;
@@ -142,8 +155,8 @@ export function copyToMine(reg: BinRegistry, catalogId: string): { registry: Bin
 }
 
 /**
- * Change one of My bins. Refused (the same registry comes back) for an id that is not one of
- * them, and for a code that is empty or that another of My bins has.
+ * Change one of the Custom bins. Refused (the same registry comes back) for an id that is not one of
+ * them, and for a code that is empty or that another of the Custom bins has.
  */
 export function updateMine(reg: BinRegistry, id: string, patch: Partial<Omit<MyBin, 'id'>>): BinRegistry {
   const at = reg.mine.findIndex((m) => m.id === id);
@@ -154,14 +167,14 @@ export function updateMine(reg: BinRegistry, id: string, patch: Partial<Omit<MyB
   return { ...reg, mine: reg.mine.map((m, i) => (i === at ? next : m)) };
 }
 
-/** Take one of My bins out, with its owned count. Whether anything still uses it is for the caller to check (binUsage). */
+/** Take one of the Custom bins out, with its owned count. Whether anything still uses it is for the caller to check (binUsage). */
 export function removeMine(reg: BinRegistry, id: string): BinRegistry {
   if (!reg.mine.some((m) => m.id === id)) return reg;
   const { [id]: _gone, ...owned } = reg.owned;
   return { ...reg, mine: reg.mine.filter((m) => m.id !== id), owned };
 }
 
-/** Put back one of My bins that was removed, where it was. A no-op if its id is there again; a code that was taken meanwhile is changed. */
+/** Put back one of the Custom bins that was removed, where it was. A no-op if its id is there again; a code that was taken meanwhile is changed. */
 export function restoreMine(reg: BinRegistry, bin: MyBin, index: number, owned: number | null): BinRegistry {
   if (reg.mine.some((m) => m.id === bin.id) || isCatalogId(bin.id)) return reg;
   const at = Math.max(0, Math.min(index, reg.mine.length));
@@ -169,7 +182,7 @@ export function restoreMine(reg: BinRegistry, bin: MyBin, index: number, owned: 
   return { ...reg, mine: [...reg.mine.slice(0, at), back, ...reg.mine.slice(at)], owned: owned === null ? reg.owned : { ...reg.owned, [bin.id]: owned } };
 }
 
-/** How many of a size are owned; null stops tracking it. For a catalog size or one of My bins. */
+/** How many of a size are owned; null stops tracking it. For a catalog size or one of the Custom bins. */
 export function setOwned(reg: BinRegistry, id: string, owned: number | null): BinRegistry {
   if (!isCatalogId(id) && !reg.mine.some((m) => m.id === id)) return reg;
   if (owned === null) {
@@ -235,9 +248,9 @@ export interface Adoption {
   registry: BinRegistry;
   /** The id each incoming size has here. A stack that refers to the first now means the second. */
   ids: Map<string, string>;
-  /** The sizes that were not here and are now among My bins. */
+  /** The sizes that were not here and are now among Custom bins. */
   added: MyBin[];
-  /** Sizes whose code another of My bins had: the code the file used, and the one given instead. */
+  /** Sizes whose code another of the Custom bins had: the code the file used, and the one given instead. */
   renamed: Array<{ from: string; to: string }>;
 }
 
@@ -246,9 +259,9 @@ export interface Adoption {
  *
  *  1. A catalog id means that catalog size, whatever numbers came with it.
  *  2. A size that is exactly a catalog size (code, width, depth, height, no overlap) is that one.
- *  3. A size that is exactly one of My bins is that one: the same size from two layouts is kept once.
- *  4. Anything else becomes a new one of My bins. It keeps its id where that is free, and its code
- *     unless another of My bins has it (then it is XL-2, XL-3…).
+ *  3. A size that is exactly one of the Custom bins is that one: the same size from two layouts is kept once.
+ *  4. Anything else becomes a new one of the Custom bins. It keeps its id where that is free, and its code
+ *     unless another of the Custom bins has it (then it is XL-2, XL-3…).
  *
  * Owned counts: the larger of the count here and the one that came with the size. With `colors`,
  * a colour that differs from the catalog's is kept for a catalog size that has none chosen yet

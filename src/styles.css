@@ -506,10 +506,16 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .rail > * { flex: none; }
 .rail > .rail-map { flex: 0 1 auto; min-height: 128px; overflow: hidden auto; scrollbar-width: thin; }
 .rail > .rail-problems { flex: 0 1 auto; min-height: 34px; max-height: 34%; overflow: hidden auto; scrollbar-width: thin; }
-/* CUSTOM gives way first (down to two of its rows), then the ADD cards (down to two rows of them), the map last */
-.rail > .rail-add { flex: 0 1000 auto; min-height: 170px; }
-/* (the second of them not quite whole, which also says there is more to scroll to) */
-.rail > .rail-custom.has-list { flex: 0 10000000 auto; min-height: 108px; }
+/* ADD and CUSTOM give way first, as a pair that shares what the map and the problems leave. In
+   the pair ADD gives way first, but only down to a little over half of it (and never under two
+   rows of its cards, the second not quite whole); the rest is CUSTOM's, which scrolls inside
+   itself. So a long CUSTOM list cannot crowd ADD out, and a short one takes only what it needs.
+   CUSTOM's own least is a row and part of the next, which also says there is more to scroll to
+   (less when it has less: see customLeast). The map is last. */
+.rail > .rail-pair { flex: 0 1000 auto; display: flex; flex-direction: column; gap: 8px; min-height: calc(178px + var(--custom-least, 56px)); }
+.rail-pair > * { flex: none; }
+.rail-pair > .rail-add { flex: 0 1000 auto; min-height: max(170px, 55%); }
+.rail-pair > .rail-custom.has-list { flex: 0 1 auto; min-height: var(--custom-least); }
 .rail-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; padding: 0 2px; }
 .rail-head .pill { cursor: pointer; text-transform: none; letter-spacing: 0; }
 .room-grid { display: grid; grid-template-columns: 1fr 1fr; }
@@ -598,12 +604,25 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .bin-card.over .bin-card-n { color: var(--warn); font-weight: 750; }
 .bin-card-dims { min-width: 0; font-size: 10px; line-height: 1.3; letter-spacing: -0.02em; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* CUSTOM: the saved custom items, one to a row. The title (with "New item") stays put; the rows scroll. */
+/* CUSTOM: the owner's own bin sizes, then the saved custom items, one to a row. The title (with
+   "New") stays put; the rows scroll, both kinds as one list. */
 .rail-custom { grid-template-rows: auto minmax(0, 1fr); }
 .rail-custom .rail-title { min-height: 24px; }
-.custom-new { margin-left: auto; height: 24px; padding: 0 7px 0 4px; gap: 3px; font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--accent-text); }
+.custom-new-wrap { margin-left: auto; display: inline-flex; }
+.custom-new { height: 24px; padding: 0 7px 0 4px; gap: 3px; font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--accent-text); }
+/* placed on the page by the component (fixed): the rail clips what hangs out of it */
+.custom-new-menu { position: fixed; top: auto; min-width: 0; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.custom-new-item { display: grid; gap: 2px; height: auto; padding: 7px 9px; text-align: left; white-space: normal; }
+.custom-new-item b { font-size: 13px; font-weight: 650; color: var(--ink); }
+.custom-new-item span { font-size: 12px; line-height: 1.35; color: var(--ink-3); }
+.custom-new-item:focus-visible { background: var(--surface-3); }
 .custom-empty { margin: 0 2px; font-size: 12px; line-height: 1.4; color: var(--ink-4); }
-.custom-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }
+.custom-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-content: start; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }
+.custom-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+/* only where there are both kinds: which rows are bins (they stack and are counted) and which are items */
+.custom-sub { display: flex; align-items: baseline; gap: 6px; margin: 0 2px; font-size: 11px; font-weight: 650; line-height: 14px; color: var(--ink-3); letter-spacing: 0.01em; }
+.custom-sub span { font-weight: 450; color: var(--ink-4); }
+.custom-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .custom-row { display: flex; align-items: center; gap: 1px; min-width: 0; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-2); transition: border-color 0.12s, box-shadow 0.12s, background 0.12s; }
 .custom-row:hover { border-color: var(--accent); background: var(--surface); box-shadow: var(--shadow-md); }
 .custom-card {
@@ -626,9 +645,25 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .custom-card .dot { margin: 0; width: 10px; height: 10px; }
 .custom-name { min-width: 0; font-size: 12.5px; font-weight: 650; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .custom-dims { grid-column: 2; min-width: 0; font-size: 10.5px; line-height: 1.25; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A bin size: a drawing of it, its code over its size, and how many the plan uses (out of how many owned), as on an ADD card. */
+.custom-bin { grid-template-columns: 26px minmax(0, 1fr) auto; padding-left: 6px; }
+.custom-bin .glyph { grid-row: 1 / span 2; width: 26px; height: 20px; }
+.custom-bin .bin-card-code { line-height: 1.25; font-size: 12.5px; }
+.custom-bin .bin-card-n { grid-column: 3; margin: 0 2px 0 0; line-height: 1.25; }
+.custom-bin .bin-card-dims { grid-column: 2 / span 2; font-size: 10.5px; line-height: 1.25; letter-spacing: 0; }
+.custom-bin.none .bin-card-n { color: var(--ink-4); font-weight: 450; }
+.custom-bin.over .bin-card-n { color: var(--warn); font-weight: 750; }
 .custom-act { flex: none; width: 22px; height: 26px; border-radius: 6px; color: var(--ink-4); }
 .custom-act:last-child { margin-right: 3px; }
 .custom-row:hover .custom-act, .custom-act:focus-visible { color: var(--ink-2); }
+
+/* The quick form for a bin size of one's own: code and name on a line, then the three sizes. */
+.bin-quick { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: start; }
+.bin-quick input.w-code { font-weight: 700; font-family: var(--mono); }
+.bin-quick-err { grid-column: 1 / -1; }
+.bin-quick-colour svg { flex: none; }
+.bin-quick-colour { display: flex; align-items: center; gap: 8px; }
+.bin-quick-note { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
 
 /* ---------------------------------------------------------------- stage */
 .stage { grid-area: stage; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }

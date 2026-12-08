@@ -1,13 +1,14 @@
 import { CircleAlert, CircleCheck } from 'lucide-react';
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useRef, type CSSProperties } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import type { AddGroups } from '../model/backup';
+import type { CatalogLine } from '../model/catalog';
 import type { LibraryEntry } from '../model/library';
 import type { Problem } from '../model/rules';
-import type { BinGroup, Selection, SizedLayout } from '../model/types';
+import type { BinType, Selection, SizedLayout } from '../model/types';
 import type { DrawTheme } from '../render/theme';
 import { AddPanel } from './AddPanel';
-import { CustomPanel } from './CustomPanel';
+import { CustomPanel, customLeast } from './CustomPanel';
 import { RoomMap, type MiniDrop } from './RoomMap';
 
 export interface RailHandle {
@@ -31,12 +32,14 @@ interface Props {
   onSelect: (s: Selection) => void;
   onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
-  /** Which groups of bin sizes ADD lists, and the checklist that changes it. */
+  /** Which built-in lines ADD lists, and the checklist that changes it. */
   addGroups: AddGroups;
-  onShowGroup: (group: BinGroup, on: boolean) => void;
-  /** Open Setup → Bins. */
-  onManageBins: () => void;
-  /** The Custom library: saved custom items, and what can be done with them. */
+  onShowGroup: (line: CatalogLine['id'], on: boolean) => void;
+  /** CUSTOM, the owner's own bin sizes: a new one, changing one (in Setup → Bins), deleting one. */
+  onNewBin: () => void;
+  onEditBin: (bin: BinType) => void;
+  onDeleteBin: (bin: BinType) => void;
+  /** CUSTOM, the saved custom items, and what can be done with them. */
   custom: LibraryEntry[];
   onPlaceCustom: (entry: LibraryEntry) => void;
   onNewCustom: () => void;
@@ -45,15 +48,19 @@ interface Props {
 }
 
 /**
- * The left rail, top to bottom: the room map, what is wrong, ADD (a card per bin size, in the
- * groups that are ticked, with how many of each the plan uses), then CUSTOM (the saved custom items). The rail is never taller
- * than the window: a section that does not fit scrolls inside itself.
+ * The left rail, top to bottom: the room map, what is wrong, ADD (a card per built-in bin size,
+ * for the lines that are ticked, with how many of each the plan uses), then CUSTOM (the owner's
+ * own bin sizes and saved custom items). The rail is never taller than the window: a section
+ * that does not fit scrolls inside itself.
  */
 export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
   const { layout, problems } = p;
   const problemsRef = useRef<HTMLElement>(null);
   const errors = problems.filter((x) => x.level === 'error');
   const warnings = problems.filter((x) => x.level === 'warning');
+  /** The owner's own sizes: CUSTOM lists them, not ADD. */
+  const mine = layout.binTypes.filter((t) => t.group === 'mine');
+  const least = customLeast(mine.length, p.custom.length);
 
   function showProblems() {
     const el = problemsRef.current;
@@ -103,8 +110,13 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
         )}
       </section>
 
-      <AddPanel types={layout.binTypes} counts={p.counts} shown={p.addGroups} onShow={p.onShowGroup} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} onManage={p.onManageBins} />
-      <CustomPanel entries={p.custom} onStartDrag={p.onStartDrag} onPlace={p.onPlaceCustom} onNew={p.onNewCustom} onEdit={p.onEditCustom} onDelete={p.onDeleteCustom} />
+      {/* The two share what the map and the problems leave: see styles.css. */}
+      <div className="rail-pair" style={least === undefined ? undefined : ({ '--custom-least': `${least}px` } as CSSProperties)}>
+        <AddPanel types={layout.binTypes} counts={p.counts} shown={p.addGroups} onShow={p.onShowGroup} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} />
+        <CustomPanel bins={mine} counts={p.counts} entries={p.custom} onStartDrag={p.onStartDrag}
+          onAddBin={p.onAdd} onNewBin={p.onNewBin} onEditBin={p.onEditBin} onDeleteBin={p.onDeleteBin}
+          onPlace={p.onPlaceCustom} onNewItem={p.onNewCustom} onEdit={p.onEditCustom} onDelete={p.onDeleteCustom} />
+      </div>
     </aside>
   );
 });
