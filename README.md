@@ -96,7 +96,7 @@ Until layout version 3, every layout carried its own list of bin sizes. When She
 
 The first time this happens to the data in a browser, a message at the top says so (which sizes changed, what went to Custom, how many new problems) until you press **Got it**. For a file, the import preview says it before anything changes.
 
-Before the browser's data is rewritten, the text as it was is kept, once, under `shelfvis.v1.before-v3`. **Download data from before** in that message gives it as a full backup file (backup version 1, with your Custom library), which Export → Backup & import can read. Importing it goes through the same steps again, so it is a copy to keep, not a way back to the old numbers.
+Before the browser's data is rewritten, the text as it was is kept, once, under `shelfvis.v1.before-v3`. **Download data from before** in that message gives it as a full backup file (backup version 1, with your Custom library), which Export → Backup & import can read. Importing it goes through the same steps again, so it is a copy to keep, not a way back to the old numbers. Later format upgrades do the same without a message: data saved by version 3 is kept under `shelfvis.v1.before-v4` before the first load rewrites it as version 4.
 
 ## Screen sizes
 

@@ -26,6 +26,11 @@ const SKIPPED_KEY = STORE_KEY + '.skipped';
  * something wrong, the original is still here (and the notice offers it as a backup file).
  */
 const BEFORE_V3_KEY = STORE_KEY + '.before-v3';
+/**
+ * The same, for any later upgrade of the layout format (layouts saved in an older version that
+ * already shared sizes): the saved text before this build rewrote it, once per version.
+ */
+const beforeKey = (version: number) => `${STORE_KEY}.before-v${version}`;
 
 /** The layout version from which bin sizes are shared (migrate.ts): a layout older than this brought its own. */
 const SHARED_SIZES = 3;
@@ -145,10 +150,10 @@ export function readNotice(): BinsNotice | null {
   }
 }
 
-/** Keep the text saved before the upgrade, unless a copy is kept already (the first one is the original). */
-function keepOriginal(raw: string): void {
+/** Keep the text saved before an upgrade under this key, unless a copy is kept there already (the first one is the original). */
+function keepOriginal(key: string, raw: string): void {
   try {
-    if (localStorage.getItem(BEFORE_V3_KEY) === null) localStorage.setItem(BEFORE_V3_KEY, raw);
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, raw);
   } catch {
     /* storage is full: the upgrade goes ahead, as it would have on the next change anyway */
   }
@@ -208,6 +213,8 @@ interface Read extends LoadResult {
   bins: BinRegistry;
   /** Something read is not in today's shape (an older layout, sizes inside a layout): storage should be rewritten. */
   upgraded: boolean;
+  /** Some layout was saved by an older version of the layout format. */
+  outdated: boolean;
   /** Set when layouts from before sizes were shared were brought up to date. */
   notice: BinsNotice | null;
   /** Layouts that could not be read could not be set aside either: storage must be left as it is. */
@@ -215,7 +222,7 @@ interface Read extends LoadResult {
 }
 
 function readStore(registry: BinRegistry): Read {
-  const plain = { bins: registry, upgraded: false, notice: null, keep: false };
+  const plain = { bins: registry, upgraded: false, outdated: false, notice: null, keep: false };
   let raw: string | null;
   try {
     raw = localStorage.getItem(STORE_KEY);
@@ -231,6 +238,7 @@ function readStore(registry: BinRegistry): Read {
     const skipped: SkippedLayout[] = [];
     let bins = registry;
     let upgraded = false;
+    let outdated = false;
     /** Layouts from before sizes were shared, with what they brought. */
     const older: Array<{ layout: Layout; types: FileBinType[]; ids: Map<string, string> }> = [];
     const mine = new Set<string>();
@@ -245,6 +253,7 @@ function readStore(registry: BinRegistry): Read {
           const layout = remapTypes(read.layout, taken.ids);
           layouts.push(layout);
           if (read.from < LAYOUT_VERSION || read.types.length) upgraded = true;
+          if (read.from < LAYOUT_VERSION) outdated = true;
           if (read.from < SHARED_SIZES) {
             older.push({ layout, types: read.types, ids: taken.ids });
             for (const t of read.types) {
@@ -288,7 +297,7 @@ function readStore(registry: BinRegistry): Read {
           ? `Nothing was deleted: the data is kept in this browser under "${SKIPPED_KEY}".`
           : 'It could not be set aside in this browser, so download it now — it will be gone after your next change.');
     }
-    return { store: { activeId, layouts }, raw, canSave, skipped, warning, bins, upgraded, notice, keep };
+    return { store: { activeId, layouts }, raw, canSave, skipped, warning, bins, upgraded, outdated, notice, keep };
   } catch {
     try { localStorage.setItem(CORRUPT_KEY, raw); } catch { /* ignore */ }
     return { ...plain, store: fresh(), raw, canSave, skipped: [], warning: blocked ?? `Saved data was corrupted, so a fresh layout was started. The old data was kept under "${CORRUPT_KEY}".` };
@@ -315,7 +324,7 @@ export interface Boot extends LoadResult {
 export function loadEverything(): Boot {
   for (let attempt = 0; ; attempt++) {
     const saved = loadBins();
-    const { bins, upgraded, notice, keep, ...read } = readStore(saved.registry);
+    const { bins, upgraded, outdated, notice, keep, ...read } = readStore(saved.registry);
     const boot: Boot = { ...read, bins, binsRaw: saved.raw };
     if (!upgraded || !read.canSave || keep || saved.raw === undefined) return boot;
     const wroteBins = bins === saved.registry ? ({ ok: true, raw: saved.raw } as const) : saveBins(bins, saved.raw);
@@ -323,7 +332,8 @@ export function loadEverything(): Boot {
       if (wroteBins.conflict && attempt < 2) continue;
       return boot;
     }
-    if (notice && read.raw) keepOriginal(read.raw);
+    // What was saved is kept before it is rewritten: from before shared sizes under the key the notice offers for download, otherwise under the version it is being brought up to.
+    if (outdated && read.raw) keepOriginal(notice ? BEFORE_V3_KEY : beforeKey(LAYOUT_VERSION), read.raw);
     const wroteStore = saveStore(read.store, read.raw);
     if (!wroteStore.ok) {
       if (wroteStore.conflict && attempt < 2) continue;

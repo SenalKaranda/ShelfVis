@@ -263,6 +263,8 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     data.set(LIBRARY_KEY, JSON.stringify([{ id: 't-1', label: 'Monitor', w: 25, d: 6, h: 18, color: '#0d9488' }]));
     const r = loadEverything();
     expect(data.get(STORE_KEY + '.before-v3')).toBe(original);
+    // one copy, not one per version it passed through on the way
+    expect(data.has(STORE_KEY + '.before-v4')).toBe(false);
     // a later upgrade (another old layout put into storage) does not replace the first copy
     data.set(STORE_KEY, original);
     loadEverything();
@@ -280,6 +282,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     data.set(STORE_KEY, JSON.stringify(twoLayouts()));
     loadEverything();
     expect(originalAsBackup()).toBeNull();
+    expect([...data.keys()].filter((k) => k.startsWith(STORE_KEY + '.before-'))).toEqual([]);
   });
 
   it('leaves a note of what happened, once: it is there until dismissed, and is not written again', () => {
@@ -408,6 +411,17 @@ describe('opening what version 3 saved: each bin takes the size its stack named'
       expect('turned' in c).toBe(false);
       expect(c.bins.map((b) => [b.id, b.ref, b.label, b.typeId])).toEqual(before[i].bins!.map((b) => [b.id, b.ref, b.label, before[i].typeId]));
     });
+  });
+
+  it('keeps the text saved before, once, under the version it was brought up to; nothing is offered for download', () => {
+    const original = data.get(STORE_KEY)!;
+    loadEverything();
+    expect(data.get(STORE_KEY + '.before-v4')).toBe(original);
+    expect(data.has(STORE_KEY + '.before-v3')).toBe(false);
+    expect(originalAsBackup()).toBeNull();
+    // a second load has nothing to upgrade and leaves the copy as it was
+    loadEverything();
+    expect(data.get(STORE_KEY + '.before-v4')).toBe(original);
   });
 
   it('the layout stacks only identical bins, as it always did; its other rules are as they were', () => {
