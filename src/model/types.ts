@@ -77,6 +77,15 @@ export interface CustomItem {
   contents: string;
   notes: string;
   color: string;
+  /**
+   * The saved item (an entry of the Custom library, by its id) this one is a copy of. A copy
+   * follows its saved item: its label, size, colour and `stacks` are the saved item's, and are
+   * rewritten here whenever that changes (links.ts). Contents, notes, the ID and where it stands
+   * are its own. Absent for an item that stands alone.
+   */
+  link?: string;
+  /** Copies of its saved item may be stacked on each other ("Copies stack"). Only ever set on a copy (see `link`). */
+  stacks?: boolean;
 }
 
 /**
@@ -96,12 +105,21 @@ export interface StackColumn {
   turned?: boolean;
 }
 
-/** A custom item sits directly on a shelf; nothing stacks on it. */
+/**
+ * A custom item on a shelf, or a stack of them, bottom → top. Never empty. Nothing goes on an
+ * item except more copies of the same saved item, and only where that saved item says its copies
+ * stack (CustomItem.stacks): every other item column holds one item.
+ */
 export interface ItemColumn {
   id: string;
   kind: 'item';
   x: number;
-  item: CustomItem;
+  items: CustomItem[];
+  /**
+   * Turned 90° on the shelf, as for a stack of bins: every item of it has its depth across the
+   * front. The sizes kept on the items are as they are listed, not as they stand.
+   */
+  turned?: boolean;
 }
 
 export type Column = StackColumn | ItemColumn;
@@ -158,7 +176,7 @@ export type CodeStyle = 'id+position' | 'position';
 export interface Layout {
   schema: 'shelfvis';
   /** Version of this shape. Older files are brought up to date by migrate.ts. */
-  version: 4;
+  version: 5;
   id: string;
   name: string;
   settings: Settings;
@@ -195,6 +213,8 @@ export interface ColumnRef {
 
 export type Selection =
   | { kind: 'bin'; binId: string }
+  /** One item of a stack of items. (An item that stands alone is selected as its column.) */
+  | { kind: 'item'; itemId: string }
   | { kind: 'column'; columnId: string }
   | { kind: 'shelf'; shelfId: string }
   | null;

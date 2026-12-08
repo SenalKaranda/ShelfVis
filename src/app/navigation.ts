@@ -17,7 +17,7 @@
  * useNavigation.ts holds the state and applies these; nothing else decides
  * where the view goes.
  */
-import { allShelves, findBin, findColumn, findShelf, shelfLabel } from '../model/rules';
+import { allShelves, findBin, findColumn, findItem, findShelf, shelfLabel } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
 
 export interface View {
@@ -38,6 +38,7 @@ export function shelfOf(layout: Layout, sel: Selection): string | null {
   if (!sel) return null;
   if (sel.kind === 'shelf') return sel.shelfId;
   if (sel.kind === 'bin') return findBin(layout, sel.binId)?.ref.shelf?.id ?? null;
+  if (sel.kind === 'item') return findItem(layout, sel.itemId)?.ref.shelf?.id ?? null;
   return findColumn(layout, sel.columnId)?.shelf?.id ?? null;
 }
 
@@ -45,6 +46,7 @@ export function shelfOf(layout: Layout, sel: Selection): string | null {
 function selectionExists(layout: Layout, sel: Selection): boolean {
   if (!sel) return false;
   if (sel.kind === 'bin') return !!findBin(layout, sel.binId);
+  if (sel.kind === 'item') return !!findItem(layout, sel.itemId);
   if (sel.kind === 'column') return !!findColumn(layout, sel.columnId);
   return !!findShelf(layout, sel.shelfId);
 }

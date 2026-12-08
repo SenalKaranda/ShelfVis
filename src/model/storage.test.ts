@@ -122,12 +122,12 @@ describe('storage', () => {
   it('sets aside a layout saved by a newer version instead of guessing at it', () => {
     const store = twoLayouts();
     const raw = JSON.parse(JSON.stringify(store));
-    raw.layouts[0].version = 5;
+    raw.layouts[0].version = 6;
     data.set(STORE_KEY, JSON.stringify(raw));
     const r = loadEverything();
     expect(r.store.layouts.map((l) => l.name)).toEqual(['Other']);
     expect(r.skipped.map((s) => s.name)).toEqual(['Precious layout']);
-    expect(r.warning).toMatch(/"Precious layout" \(This layout was saved by a newer version of ShelfVis \(layout version 5; this one reads up to version 4/);
+    expect(r.warning).toMatch(/"Precious layout" \(This layout was saved by a newer version of ShelfVis \(layout version 6; this one reads up to version 5/);
     expect(readSkipped()).toHaveLength(1);
   });
 
@@ -179,9 +179,11 @@ function ownersStore() {
   return { activeId: first.id, layouts: [first, second] };
 }
 const OLD = demoV2 as unknown as Layout;
+/** The one item of an item column, in a layout of today (`items`) or of an older version (`item`). */
+const only = (c: unknown) => { const o = c as { items?: Array<{ id: string; ref: string }>; item?: { id: string; ref: string } }; return (o.items?.[0] ?? o.item)!; };
 /** Where everything is: per shelf, each column's id and position, and each bin's id and permanent ID bottom to top. */
 const places = (l: Layout) => [
-  ...l.units.map((u) => u.shelves.map((s) => s.columns.map((c) => [c.id, c.x, c.kind === 'stack' ? c.bins.map((b) => [b.id, b.ref, b.label]) : [c.item.id, c.item.ref]]))),
+  ...l.units.map((u) => u.shelves.map((s) => s.columns.map((c) => [c.id, c.x, c.kind === 'stack' ? c.bins.map((b) => [b.id, b.ref, b.label]) : [only(c).id, only(c).ref]]))),
   l.holding.map((c) => c.id),
 ];
 
@@ -189,7 +191,10 @@ const places = (l: Layout) => [
 function asToday(old: unknown): Layout {
   const l = structuredClone(old) as { units: Array<{ shelves: Array<{ columns: unknown[] }> }>; holding: unknown[] };
   const stacks = [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding] as Array<{ kind: string; typeId?: string; bins?: Array<Record<string, unknown>> }>;
-  for (const c of stacks) if (c.kind === 'stack') c.bins = c.bins!.map((b) => ({ ...b, typeId: c.typeId }));
+  for (const c of stacks as Array<(typeof stacks)[number] & { item?: unknown; items?: unknown[] }>) {
+    if (c.kind === 'stack') c.bins = c.bins!.map((b) => ({ ...b, typeId: c.typeId }));
+    else if (c.item) c.items = [c.item];
+  }
   return l as unknown as Layout;
 }
 
@@ -207,7 +212,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     expect(r.skipped).toEqual([]);
     expect(r.warning).toBeUndefined();
     const [demo] = r.store.layouts;
-    expect(demo).toMatchObject({ id: OLD.id, name: OLD.name, version: 4 });
+    expect(demo).toMatchObject({ id: OLD.id, name: OLD.name, version: 5 });
     expect('binTypes' in demo).toBe(false);
     expect([...usedTypes(demo).keys()].sort()).toEqual(['bt-box', 'rs-l', 'rs-m', 'rs-mt', 'rs-mw', 'rs-s', 'rs-xl', 'rs-xs']);
     const now = Object.fromEntries(binTypes(r.bins).map((t) => [t.id, [t.w, t.d, t.h]]));
@@ -249,7 +254,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     const r = loadEverything();
     expect(r.raw).toBe(data.get(STORE_KEY));
     expect(r.binsRaw).toBe(data.get(BINS_KEY));
-    expect(stored(data).layouts.map((l) => [l.version, 'binTypes' in l])).toEqual([[4, false], [4, false]]);
+    expect(stored(data).layouts.map((l) => [l.version, 'binTypes' in l])).toEqual([[5, false], [5, false]]);
     expect(storedBins(data)).toEqual(r.bins);
     const before = new Map(data);
     const again = loadEverything();
@@ -264,7 +269,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     const r = loadEverything();
     expect(data.get(STORE_KEY + '.before-v3')).toBe(original);
     // one copy, not one per version it passed through on the way
-    expect(data.has(STORE_KEY + '.before-v4')).toBe(false);
+    expect(data.has(STORE_KEY + '.before-v5')).toBe(false);
     // a later upgrade (another old layout put into storage) does not replace the first copy
     data.set(STORE_KEY, original);
     loadEverything();
@@ -309,11 +314,11 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     const r = loadEverything();
     expect(r.skipped).toEqual([]);
     const [l] = r.store.layouts;
-    expect(l).toMatchObject({ id: old.id, name: old.name, version: 4, lastRef: { bin: 48, item: 6 } });
+    expect(l).toMatchObject({ id: old.id, name: old.name, version: 5, lastRef: { bin: 48, item: 6 } });
     expect(l.settings).toEqual({ gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position', stacking: 'identical' });
     const first = l.units[0].shelves[1].columns[0];
     expect(first.kind === 'stack' && [first.bins[0].typeId, first.bins.map((b) => [b.ref, b.label])]).toEqual(['rs-xl', [['B-004', 'Network gear'], ['B-005', 'Adapters & dongles']]]);
-    expect(stored(data).layouts[0].version).toBe(4);
+    expect(stored(data).layouts[0].version).toBe(5);
     expect(loadEverything().store.layouts[0].units).toEqual(l.units);
     expect(readNotice()!.resized).toEqual(['L', 'MT', 'S', 'XS']);
   });
@@ -324,7 +329,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     const before = blocked.get(STORE_KEY);
     const r = loadEverything();
     expect(r.canSave).toBe(false);
-    expect(r.store.layouts.map((l) => l.version)).toEqual([4, 4]);
+    expect(r.store.layouts.map((l) => l.version)).toEqual([5, 5]);
     expect(r.bins.mine).toHaveLength(1);
     expect(blocked.get(STORE_KEY)).toBe(before);
     expect(blocked.has(BINS_KEY)).toBe(false);
@@ -401,7 +406,7 @@ describe('opening what version 3 saved: each bin takes the size its stack named'
     expect(r.skipped).toEqual([]);
     expect(r.warning).toBeUndefined();
     const [now] = r.store.layouts;
-    expect(now).toMatchObject({ id: v3.id, name: v3.name, version: 4, lastRef: v3.lastRef, updatedAt: v3.updatedAt });
+    expect(now).toMatchObject({ id: v3.id, name: v3.name, version: 5, lastRef: v3.lastRef, updatedAt: v3.updatedAt });
     const before = oldColumns();
     const after = columnsOf(now);
     expect(after.map((c) => [c.id, c.kind, c.x])).toEqual(before.map((c) => [c.id, c.kind, c.x]));
@@ -416,12 +421,12 @@ describe('opening what version 3 saved: each bin takes the size its stack named'
   it('keeps the text saved before, once, under the version it was brought up to; nothing is offered for download', () => {
     const original = data.get(STORE_KEY)!;
     loadEverything();
-    expect(data.get(STORE_KEY + '.before-v4')).toBe(original);
+    expect(data.get(STORE_KEY + '.before-v5')).toBe(original);
     expect(data.has(STORE_KEY + '.before-v3')).toBe(false);
     expect(originalAsBackup()).toBeNull();
     // a second load has nothing to upgrade and leaves the copy as it was
     loadEverything();
-    expect(data.get(STORE_KEY + '.before-v4')).toBe(original);
+    expect(data.get(STORE_KEY + '.before-v5')).toBe(original);
   });
 
   it('the layout stacks only identical bins, as it always did; its other rules are as they were', () => {
@@ -438,7 +443,7 @@ describe('opening what version 3 saved: each bin takes the size its stack named'
 
   it('is written back once, in today’s shape, and the next visit has nothing to do', () => {
     const r = loadEverything();
-    expect(stored(data).layouts[0].version).toBe(4);
+    expect(stored(data).layouts[0].version).toBe(5);
     expect(stored(data).layouts[0]).toEqual(r.store.layouts[0]);
     const before = new Map(data);
     expect(loadEverything().store).toEqual(r.store);

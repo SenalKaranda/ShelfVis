@@ -3,11 +3,11 @@
  * they also render to static markup for exports. Interactive elements carry
  * data-* attributes; the canvas handles events.
  */
-import { columnDims, freeWidth, showsIds, stackBoxes, usableHeight } from '../model/rules';
+import { columnDims, freeWidth, itemBoxes, showsIds, stackBoxes, usableHeight } from '../model/rules';
 import { fmt, lenText, unitSymbol } from '../model/units';
 import type { Column, SizedLayout, Selection } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
-import { fitLabel, truncate, type LabelLine } from './text';
+import { emWidth, fitLabel, truncate, type LabelLine } from './text';
 import { binColors, LIGHT, mix, type DrawTheme } from './theme';
 
 export const FONT = '"Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -50,10 +50,12 @@ export interface ColumnStyle {
    * For the static drawings; on screen those are in the tooltip and the inspector.
    */
   extras?: boolean;
+  /** How large the badge on a turned stack or item is drawn (inches): a fixed number of px on screen. */
+  badge: number;
 }
 
 /** Label sizes for the static drawings (exports, print), where a pixel size is not known. */
-const EXPORT_TEXT = { minFont: 0.5, maxFont: 1.5, extras: true };
+const EXPORT_TEXT = { minFont: 0.5, maxFont: 1.5, extras: true, badge: 1.1 };
 
 export function HatchDefs({ theme, id = 'hatch' }: { theme: DrawTheme; id?: string }) {
   return (
@@ -75,6 +77,45 @@ function Label({ lines, cx, cy, ink, dim, plain }: { lines: LabelLine[]; cx: num
   );
 }
 
+/** What the badge on something turned says when it is pointed at (and what the drawing calls it for a screen reader). */
+const TURNED_TIP = 'Turned 90°';
+
+/**
+ * The badge on a turned stack or item: a small "rotated" mark on the top box of the column, in
+ * its top right corner. It never lies over what is written on the box: where the label reaches
+ * that corner, or the box is too small to hold the badge, it sits just above the box instead.
+ *
+ * `x, y, w, h` are the top box; `label` is what is written on it and where; `callout` is the
+ * height taken above the box by a name written there (a thin item).
+ */
+function TurnedBadge({ x, y, w, h, st, label, callout }: {
+  x: number; y: number; w: number; h: number; st: ColumnStyle;
+  label: { lines: LabelLine[] | null; cx: number; cy: number } | null; callout: number;
+}) {
+  const th = st.theme;
+  const s = st.badge;
+  const pad = s * 0.16;
+  const left = x + w - s - pad;
+  const bottom = y + pad + s;
+  const covered = (label?.lines ?? []).some((l) => label!.cx + (emWidth(l.s) * l.size) / 2 > left - pad && label!.cy + l.dy - l.size / 2 < bottom + pad * 0.5);
+  const inside = !covered && w >= s + 2 * pad && h >= s + 2 * pad;
+  // Outside, it stands on the top edge at the right, clear of a name written above the box.
+  const bx = inside ? left : Math.max(x, x + w - s);
+  const by = inside ? y + pad : y - s - pad * 0.6 - callout;
+  const k = s / 24;
+  return (
+    <g data-turned-badge="" data-badge-place={inside ? 'inside' : 'above'} transform={`translate(${bx} ${by}) scale(${k})`} role="img" aria-label={TURNED_TIP}>
+      <title>{TURNED_TIP}</title>
+      <circle cx={12} cy={12} r={12} fill={th.dark ? '#0b0d12' : '#ffffff'} fillOpacity={0.94} stroke={th.ink} strokeOpacity={th.dark ? 0.55 : 0.4} strokeWidth={1} />
+      {/* the "rotate clockwise" arrow, drawn in the middle of the disc */}
+      <g transform="translate(12 12) scale(0.6) translate(-12 -12)" fill="none" stroke={th.ink} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+        <path d="M21 3v5h-5" />
+      </g>
+    </g>
+  );
+}
+
 /** One column (bin stack or custom item) drawn in front view, bottom at floorY. */
 export function ColumnFront({ layout, c, x, floorY, st }: { layout: SizedLayout; c: Column; x: number; floorY: number; st: ColumnStyle }) {
   const th = st.theme;
@@ -82,36 +123,58 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: SizedLayout;
   const min = st.minFont;
   const err = st.errorIds?.has(c.id);
   if (c.kind === 'item') {
-    const it = c.item;
-    const y = floorY - it.h;
-    const isSel = sel?.kind === 'column' && sel.columnId === c.id;
-    const hl = st.highlightIds?.has(c.id);
-    const k = binColors(it.color, th);
-    const strip = Math.min(0.5, it.w / 6);
-    const name = it.label || 'Custom item';
-    const lines = fitLabel(name, st.ids ? it.ref : null, st.extras ? `${fmt(it.w)} × ${fmt(it.d)} × ${fmt(it.h)}` : null, it.w - strip - 0.6, it.h - 0.15, {
-      min, max: Math.min(st.maxFont, 1.4), ideal: Math.max(st.baseFont ?? 0, Math.min(it.h * 0.42, it.w * 0.13)),
-    });
-    // Too thin to write on (a laptop lying flat): the name goes just above it, tied to it by a short leader.
-    const above = lines ? '' : truncate(name, (it.w - 0.2) / min);
+    const colSel = sel?.kind === 'column' && sel.columnId === c.id;
+    const whole = columnDims(layout, c);
+    const turned = !!c.turned;
+    const stacked = c.items.length > 1;
+    const boxes = itemBoxes(c);
     return (
-      <g data-col-id={c.id} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
-        <title>{`${st.ids ? `${it.ref} · ` : ''}${it.label} — custom item ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)} ${unitSymbol()}`}</title>
-        <rect x={x} y={y} width={it.w} height={it.h} rx={Math.min(0.45, it.h / 3)} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
-        <rect x={x} y={y} width={it.w} height={it.h} rx={Math.min(0.45, it.h / 3)} fill="url(#hatch)" />
-        <rect x={x} y={y} width={strip} height={it.h} rx={0.2} fill={it.color} opacity={0.9} />
-        {lines && <Label lines={lines} cx={x + strip / 2 + it.w / 2} cy={y + it.h / 2} ink={k.text} dim={k.textDim} />}
-        {above && (
-          <g data-callout="">
-            {/* an unseen box under the name, so it can be grabbed and hovered like the item itself */}
-            <rect x={x} y={y - min * 1.5} width={it.w} height={min * 1.5} fill="transparent" />
-            <line x1={x + it.w / 2} x2={x + it.w / 2} y1={y - min * 0.32} y2={y} stroke={th.inkDim} strokeWidth={min * 0.08} />
-            <Txt x={x + it.w / 2} y={y - min * 0.9} s={above} size={min} anchor="middle" weight={650} fill={th.ink} />
-          </g>
-        )}
-        {(isSel || hl || err) && (
-          <rect x={x - 0.25} y={y - 0.25} width={it.w + 0.5} height={it.h + 0.5} rx={0.6} fill="none"
-            stroke={err && !isSel ? th.error : isSel ? th.select : th.highlight} strokeWidth={isSel ? 0.32 : 0.26} strokeDasharray={err && !isSel ? '0.8 0.4' : undefined} />
+      <g data-col-id={c.id} data-turned={turned ? '' : undefined} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
+        {boxes.map(({ item: it, w, d, h, y: up, dx }, i) => {
+          const bx = x + dx;
+          const y = floorY - up - h;
+          const top = i === boxes.length - 1;
+          // One item of a stack is selected (and found by search) on its own; an item alone is its column.
+          const isSel = stacked ? sel?.kind === 'item' && sel.itemId === it.id : colSel || (sel?.kind === 'item' && sel.itemId === it.id);
+          const hl = st.highlightIds?.has(stacked ? it.id : c.id) || st.highlightIds?.has(it.id);
+          const k = binColors(it.color, th);
+          const strip = Math.min(0.5, w / 6);
+          const name = it.label || 'Custom item';
+          const lines = fitLabel(name, st.ids ? it.ref : null, st.extras ? `${fmt(w)} × ${fmt(d)} × ${fmt(h)}` : null, w - strip - 0.6, h - 0.15, {
+            min, max: Math.min(st.maxFont, 1.4), ideal: Math.max(st.baseFont ?? 0, Math.min(h * 0.42, w * 0.13)),
+          });
+          // Too thin to write on (a laptop lying flat): the name goes just above it, tied to it by a short leader.
+          // Only the top of a stack has room above it for that.
+          const above = lines || !top ? '' : truncate(name, (w - 0.2) / min);
+          const cx = bx + strip / 2 + w / 2;
+          const cy = y + h / 2;
+          const outline = stacked ? isSel || hl : isSel || hl || err;
+          return (
+            <g key={it.id} data-item-id={stacked ? it.id : undefined} opacity={stacked && st.fadedIds?.has(it.id) ? 0.3 : 1}>
+              <title>{`${st.ids ? `${it.ref} · ` : ''}${it.label} — custom item ${fmt(w)}×${fmt(d)}×${fmt(h)} ${unitSymbol()}${turned ? ' (turned)' : ''}`}</title>
+              <rect x={bx} y={y} width={w} height={h} rx={Math.min(0.45, h / 3)} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
+              <rect x={bx} y={y} width={w} height={h} rx={Math.min(0.45, h / 3)} fill="url(#hatch)" />
+              <rect x={bx} y={y} width={strip} height={h} rx={0.2} fill={it.color} opacity={0.9} />
+              {lines && <Label lines={lines} cx={cx} cy={cy} ink={k.text} dim={k.textDim} />}
+              {above && (
+                <g data-callout="">
+                  {/* an unseen box under the name, so it can be grabbed and hovered like the item itself */}
+                  <rect x={bx} y={y - min * 1.5} width={w} height={min * 1.5} fill="transparent" />
+                  <line x1={bx + w / 2} x2={bx + w / 2} y1={y - min * 0.32} y2={y} stroke={th.inkDim} strokeWidth={min * 0.08} />
+                  <Txt x={bx + w / 2} y={y - min * 0.9} s={above} size={min} anchor="middle" weight={650} fill={th.ink} />
+                </g>
+              )}
+              {turned && top && <TurnedBadge x={bx} y={y} w={w} h={h} st={st} label={above ? null : { lines, cx, cy }} callout={above ? min * 1.5 : 0} />}
+              {outline && (
+                <rect x={bx - 0.25} y={y - 0.25} width={w + 0.5} height={h + 0.5} rx={0.6} fill="none"
+                  stroke={err && !isSel ? th.error : isSel ? th.select : th.highlight} strokeWidth={isSel ? 0.32 : 0.26} strokeDasharray={err && !isSel ? '0.8 0.4' : undefined} />
+              )}
+            </g>
+          );
+        })}
+        {stacked && (colSel || err) && (
+          <rect x={x - 0.35} y={floorY - whole.h - 0.35} width={whole.w + 0.7} height={whole.h + 0.35} rx={0.6} fill="none"
+            stroke={err && !colSel ? th.error : th.select} strokeWidth={0.3} strokeDasharray={colSel ? undefined : '0.8 0.4'} style={{ pointerEvents: 'none' }} />
         )}
       </g>
     );
@@ -121,7 +184,7 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: SizedLayout;
   const turned = !!c.turned;
   return (
     <g data-col-id={c.id} data-turned={turned ? '' : undefined} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
-      {stackBoxes(layout, c).map(({ bin: b, type: t, w, h, y: up, dx }) => {
+      {stackBoxes(layout, c).map(({ bin: b, type: t, w, h, y: up, dx }, i, all) => {
         const bx = x + dx;
         const y = floorY - up - h;
         const k = binColors(b.color ?? t.color, th);
@@ -155,6 +218,7 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: SizedLayout;
                 fill={k.mouth} opacity={th.dark ? 0.95 : 0.9} />
             )}
             {lines && <Label lines={lines} cx={bx + w / 2} cy={y + band + body / 2} ink={k.text} dim={k.textDim} plain={!b.label} />}
+            {turned && i === all.length - 1 && <TurnedBadge x={bx} y={y} w={w} h={h} st={st} label={{ lines, cx: bx + w / 2, cy: y + band + body / 2 }} callout={0} />}
             {(isSel || hl) && (
               <rect x={bx - 0.2} y={y - 0.2} width={w + 0.4} height={h + 0.4} rx={0.55} fill="none" stroke={isSel ? th.select : th.highlight} strokeWidth={isSel ? 0.34 : 0.28} />
             )}

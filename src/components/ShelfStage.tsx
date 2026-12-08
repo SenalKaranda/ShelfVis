@@ -4,7 +4,7 @@ import { blurActive } from '../app/focus';
 import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
 import { columnDims, showsIds, sortedColumns, stackCode, typeOf, usableHeight, type DropResult } from '../model/rules';
 import { fmt, len, fromUnits, rulerSteps, toUnits } from '../model/units';
-import type { SizedLayout, Selection, Shelf } from '../model/types';
+import type { Column, SizedLayout, Selection, Shelf } from '../model/types';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { emWidth } from '../render/text';
 import { binColors, mix, type DrawTheme } from '../render/theme';
@@ -79,6 +79,8 @@ const PX = {
   label: 12,
   /** Labels on bins stop growing here (at Fit; they scale up with the zoom). */
   labelMax: 17,
+  /** The badge on a turned stack or item. */
+  badge: 15,
 };
 const EPS = 1e-6;
 
@@ -134,17 +136,27 @@ function visible(el: HTMLElement) {
 }
 
 /** What can be picked on the stage. */
-type Picked = { kind: 'bin'; binId: string } | { kind: 'column'; columnId: string };
+type Picked = { kind: 'bin'; binId: string } | { kind: 'item'; itemId: string } | { kind: 'column'; columnId: string };
 
 const selector = (sel: Selection) =>
-  sel?.kind === 'bin' ? `[data-bin-id="${sel.binId}"]` : sel?.kind === 'column' ? `[data-col-id="${sel.columnId}"]` : null;
+  sel?.kind === 'bin' ? `[data-bin-id="${sel.binId}"]` : sel?.kind === 'item' ? `[data-item-id="${sel.itemId}"]` : sel?.kind === 'column' ? `[data-col-id="${sel.columnId}"]` : null;
 
-/** What a press at this element means: a bin, a whole column (Shift, or an item), or nothing. */
+/** What a press at this element means: a bin, one item of a stack of items, a whole column (Shift, or an item that stands alone), or nothing. */
 function targetOf(t: Element, whole: boolean): { sel: Picked; columnId: string } | null {
   const columnId = t.closest('[data-col-id]')?.getAttribute('data-col-id');
   if (!columnId) return null;
   const binId = t.closest('[data-bin-id]')?.getAttribute('data-bin-id');
-  return { sel: binId && !whole ? { kind: 'bin', binId } : { kind: 'column', columnId }, columnId };
+  // Only the items of a stack carry an id of their own: one that stands alone is its column.
+  const itemId = t.closest('[data-item-id]')?.getAttribute('data-item-id');
+  return { sel: binId && !whole ? { kind: 'bin', binId } : itemId && !whole ? { kind: 'item', itemId } : { kind: 'column', columnId }, columnId };
+}
+
+/** Is this column what is selected, or the stack that holds it? */
+function holds(c: Column, sel: Selection): boolean {
+  if (sel?.kind === 'column') return c.id === sel.columnId;
+  if (sel?.kind === 'bin') return c.kind === 'stack' && c.bins.some((b) => b.id === sel.binId);
+  if (sel?.kind === 'item') return c.kind === 'item' && c.items.some((it) => it.id === sel.itemId);
+  return false;
 }
 
 export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, ref) {
@@ -220,7 +232,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
 
   // Whatever is selected stays in sight: scroll only if it is under the inspector or outside the
   // window (after a zoom, a search hit, a drop near the edge). A click on something in plain view moves nothing.
-  const selX = p.selection && shelf.columns.find((c) => (p.selection?.kind === 'column' ? c.id === p.selection.columnId : c.kind === 'stack' && c.bins.some((b) => b.id === (p.selection as { binId?: string }).binId)))?.x;
+  const selX = p.selection && shelf.columns.find((c) => holds(c, p.selection))?.x;
   useEffect(() => {
     const el = scrollRef.current;
     const target = selKey ? hostRef.current?.querySelector(selKey) : null;
@@ -367,6 +379,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   const st: ColumnStyle = {
     theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, ids: showsIds(layout),
     minFont: text, baseFont: PX.label * u, maxFont: Math.max(PX.label * u, Math.min(1.5, PX.labelMax * zoom * u)),
+    badge: PX.badge * u,
   };
 
   // ticks for the ruler
@@ -382,12 +395,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   // "0 cm" would be wide enough to be cut off at the left edge of the drawing: there the number is enough.
   const rulerLabel = (i: number) => (one === 1 ? `${i}″` : i === 0 ? '0' : `${i} cm`);
 
-  const selectedColId =
-    p.selection?.kind === 'column'
-      ? p.selection.columnId
-      : p.selection?.kind === 'bin'
-        ? shelf.columns.find((c) => c.kind === 'stack' && c.bins.some((b) => b.id === (p.selection as { binId: string }).binId))?.id
-        : undefined;
+  const selectedColId = p.selection ? shelf.columns.find((c) => holds(c, p.selection))?.id : undefined;
 
   const boardPx = BOARD * scale;
   const headroomPx = (shelf.h - usable) * scale;
@@ -404,7 +412,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       floor={{ key: 'floor', ...nav(frameL, g.floorY, frameR + POST - frameL, BOARD), fill: th.board }}
       columns={shelf.columns.map((c) => {
         const d = columnDims(layout, c);
-        return { key: c.id, ...nav(g.x0 + c.x, g.floorY - d.h, d.w, d.h), fill: c.kind === 'item' ? c.item.color : typeOf(layout, c).color };
+        return { key: c.id, ...nav(g.x0 + c.x, g.floorY - d.h, d.w, d.h), fill: c.kind === 'item' ? c.items[0].color : typeOf(layout, c).color };
       })}
     />
   );
@@ -482,13 +490,13 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                 <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.stripTop} y2={g.stripTop} stroke={th.frame} strokeWidth={2 * u} />
                 {sortedColumns(shelf).map((c) => {
                   const d = columnDims(layout, c);
-                  const k = binColors(c.kind === 'item' ? c.item.color : typeOf(layout, c).color, th);
+                  const k = binColors(c.kind === 'item' ? c.items[0].color : typeOf(layout, c).color, th);
                   const x = g.x0 + c.x;
                   const h = barH(d.d);
                   const y = g.stripBottom - h;
                   const deep = d.d > shelf.d + EPS;
                   const sel = selectedColId === c.id;
-                  const name = c.kind === 'item' ? c.item.label || 'Custom item' : `${stackCode(layout, c)}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}${c.turned ? ', turned' : ''}`;
+                  const name = `${c.kind === 'item' ? c.items[0].label || 'Custom item' : stackCode(layout, c)}${(c.kind === 'item' ? c.items : c.bins).length > 1 ? ` ×${(c.kind === 'item' ? c.items : c.bins).length}` : ''}${c.turned ? ', turned' : ''}`;
                   // The number sits above the bar, in the room left behind it, or inside when the bar reaches the back.
                   const inside = (stripH - h) * scale < PX.text + 4;
                   const full = len(d.d);

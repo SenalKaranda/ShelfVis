@@ -62,7 +62,7 @@ describe('the room a setup makes', () => {
   it('has as many identical units as asked for, tiers under an open top, and nothing on it', () => {
     const room = buildRoom('Garage', { ...wire, units: 3 });
     expect(room.name).toBe('Garage');
-    expect(room.version).toBe(4);
+    expect(room.version).toBe(5);
     expect(room.units.map((u) => u.name)).toEqual(['Unit 1', 'Unit 2', 'Unit 3']);
     const unit = [['TOP', 48, 24, 20, true], ['T3', 48, 24, 15, false], ['T2', 48, 24, 15, false], ['T1', 48, 24, 15, false]];
     expect(shape(room)).toEqual([unit, unit, unit]);

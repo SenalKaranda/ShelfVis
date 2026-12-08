@@ -52,7 +52,7 @@ describe('turning a stack or an item a quarter', () => {
     expect(stacksOn(l)[0].bins.map((b) => b.ref)).toEqual(col.bins.map((b) => b.ref));
   });
 
-  it('an item turns by changing its own width and depth', () => {
+  it('an item turns the same way: its column is marked turned, its own size stays as listed', () => {
     const l0 = room();
     let l = must(addItem(l0, newItem({ label: 'Monitor', w: 20, d: 7, h: 17 }), tier(l0).id)).layout;
     const col = tier(l).columns[0];
@@ -164,7 +164,7 @@ describe('something new that is too deep for the shelf, but not when turned', ()
     // dragged to a spot, the same
     const at = resolveDrop(l, turned, { area: 'shelf', shelfId: tier(l).id, x: 30, y: 0 });
     expect(at).toMatchObject({ ok: true, mode: 'floor', x: 30, previewW: 10.875 });
-    // a saved item placed turned has its width and depth changed places
+    // a saved item placed turned stands with its depth across the front
     const item: DragPayload = { kind: 'new-item', item: { label: 'Monitor', w: 8, d: 20, h: 10, color: '#475569' }, turned: true };
     const itemDrop = autoPlace(l, item, tier(l).id);
     l = must(applyDrop(l, item, itemDrop)).layout;
@@ -203,7 +203,7 @@ describe('turned stacks in the exports and the search', () => {
     const l = turnedRoom();
     const back = parseLayout(exportJSON(l)).layout;
     expect(back.units[0].shelves[1].columns.map((c) => c.kind === 'stack' && !!c.turned)).toEqual([true, false]);
-    expect(back.version).toBe(4);
+    expect(back.version).toBe(5);
   });
 });
 

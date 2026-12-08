@@ -263,11 +263,11 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await dialogs(page).getByRole('button', { name: /^Add to Unit 1/ }).click();
     await expect(inspector(page).getByLabel('Width')).toHaveValue('20');
     await inspector(page).getByRole('button', { name: 'Rotate' }).click();
-    await expect(inspector(page).getByLabel('Width')).toHaveValue('7');
-    await expect(inspector(page).getByLabel('Depth')).toHaveValue('20');
-    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.item.w, c.item.d])).toEqual([[7, 20]]));
-    await page.keyboard.press('Control+z');
+    // the item keeps its own size; it is its place on the shelf that is marked turned
     await expect(inspector(page).getByLabel('Width')).toHaveValue('20');
+    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.items[0].w, c.items[0].d, c.turned])).toEqual([[20, 7, true]]));
+    await page.keyboard.press('Control+z');
+    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.items[0].w, c.turned])).toEqual([[20, undefined]]));
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
@@ -316,7 +316,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await page.reload();
     await page.locator('.rail-custom .custom-row').first().click();
     await expect(toastText(page).last()).toHaveText('Turned the Monitor to fit: this shelf is 10" deep. Rotate (R) turns it back.');
-    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.item.w, c.item.d])).toEqual([[20, 8]]));
+    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.items[0].w, c.items[0].d, c.turned, c.items[0].link])).toEqual([[8, 20, true, 't-monitor']]));
   });
 
   test('turned sizes are what the depth strip, holding, search and every export show, and each says "turned"', async ({ page }) => {
@@ -556,7 +556,7 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
 /** Every stack as [id, place, [bin id, permanent ID, size]…]; version 3 names the size on the stack. */
 const shape = (l: Layout) =>
   [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].map((c) =>
-    c.kind === 'stack' ? [c.id, c.x, ...c.bins.map((b) => [b.id, b.ref, b.typeId ?? (c as { typeId?: string }).typeId])] : [c.id, c.x, c.item.ref],
+    c.kind === 'stack' ? [c.id, c.x, ...c.bins.map((b) => [b.id, b.ref, b.typeId ?? (c as { typeId?: string }).typeId])] : [c.id, c.x, c.items[0].ref],
   );
 test.describe('data from before a bin carried its own size (layout version 3)', () => {
 

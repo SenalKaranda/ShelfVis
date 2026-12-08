@@ -4,7 +4,7 @@ import type { StartDrag } from '../app/useDragController';
 import type { AddGroups } from '../model/backup';
 import type { CatalogLine } from '../model/catalog';
 import type { LibraryEntry } from '../model/library';
-import type { Problem } from '../model/rules';
+import { countCopies, type Problem } from '../model/rules';
 import type { BinType, Selection, SizedLayout } from '../model/types';
 import type { DrawTheme } from '../render/theme';
 import { AddPanel } from './AddPanel';
@@ -116,7 +116,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
       {/* The two share what the map and the problems leave: see styles.css. */}
       <div className="rail-pair" style={least === undefined ? undefined : ({ '--custom-least': `${least}px` } as CSSProperties)}>
         <AddPanel types={layout.binTypes} counts={p.counts} shown={p.addGroups} onShow={p.onShowGroup} collapsed={p.collapsed} onFold={p.onFoldGroup} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} />
-        <CustomPanel bins={mine} counts={p.counts} entries={p.custom} onStartDrag={p.onStartDrag}
+        <CustomPanel bins={mine} counts={p.counts} entries={p.custom} copies={countCopies(layout)} onStartDrag={p.onStartDrag}
           onAddBin={p.onAdd} onNewBin={p.onNewBin} onEditBin={p.onEditBin} onDeleteBin={p.onDeleteBin}
           onPlace={p.onPlaceCustom} onNewItem={p.onNewCustom} onEdit={p.onEditCustom} onDelete={p.onDeleteCustom} />
       </div>

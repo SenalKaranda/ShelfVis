@@ -14,7 +14,8 @@ import { CATALOG, type CatalogLine } from './catalog';
 import { layoutName, uid } from './defaults';
 import { parseLayout, parseSavedLayout } from './io';
 import { LIBRARY_FIELD, libraryFromFile, parseLibrary, type LibraryEntry } from './library';
-import { ImportError, LAYOUT_VERSION } from './migrate';
+import { linkItems } from './links';
+import { ImportError, LAYOUT_VERSION, LINKS_SINCE } from './migrate';
 import type { Store } from './storage';
 import type { Layout } from './types';
 import { parseUnits, type Units } from './units';
@@ -36,8 +37,11 @@ const BINS_FIELD = 'bins';
  *     mixed), a Custom bin can have a lid group (`bins.mine[].lid`), `preferences.add` covers the
  *     lines added to the catalog since, and `preferences.collapsed` lists the lines whose heading
  *     under ADD is folded.
+ *  4  The layouts are of layout version 5 (an item's column holds a stack of items; an item may
+ *     name the saved item it is a copy of), and an entry of `customLibrary` may say that its
+ *     copies stack (`stacks`).
  */
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -163,7 +167,7 @@ const resizedCodes = (types: ReadonlyArray<FileBinType>) => types.filter((t) => 
 
 function parseBackup(file: Record<string, unknown>): ParsedBackup {
   const v = file.version;
-  if (v !== 1 && v !== 2 && v !== BACKUP_VERSION) {
+  if (v !== 1 && v !== 2 && v !== 3 && v !== BACKUP_VERSION) {
     throw new ImportError(
       typeof v === 'number' && v > BACKUP_VERSION
         ? `This backup was made by a newer version of ShelfVis (backup version ${v}; this one reads up to version ${BACKUP_VERSION}). Reload the page to update, then try again.`
@@ -174,6 +178,7 @@ function parseBackup(file: Record<string, unknown>): ParsedBackup {
   let bins = v === 1 ? emptyBins() : parseRegistry(file[BINS_FIELD]);
   // A layout without sizes of its own can only use what the file's registry has.
   const known = new Set([...CATALOG_IDS, ...bins.mine.map((m) => m.id)]);
+  const library = parseLibrary(file[LIBRARY_FIELD]);
   const layouts: Layout[] = [];
   const invalid: ParsedBackup['invalid'] = [];
   const resized = new Set<string>();
@@ -186,7 +191,8 @@ function parseBackup(file: Record<string, unknown>): ParsedBackup {
       // An older layout brings its own sizes: they make up the registry, as they would in storage.
       const taken = adoptTypes(bins, read.types, { colors: true });
       bins = taken.registry;
-      const layout = remapTypes(read.layout, taken.ids);
+      // From before copies followed their saved item: the items that are exactly one of the file's saved items become its copies.
+      const layout = read.from < LINKS_SINCE ? linkItems(remapTypes(read.layout, taken.ids), library) : remapTypes(read.layout, taken.ids);
       if (read.from < LAYOUT_VERSION) for (const code of resizedCodes(read.types)) resized.add(code);
       const was = layout.id;
       if (ids.has(layout.id)) layout.id = uid('l-');
@@ -210,7 +216,7 @@ function parseBackup(file: Record<string, unknown>): ParsedBackup {
     invalid,
     bins,
     resized: [...resized],
-    library: parseLibrary(file[LIBRARY_FIELD]),
+    library,
     preferences: parsePreferences(file.preferences),
   };
 }
@@ -230,7 +236,9 @@ export function readImportFile(text: string): ImportFile {
   if (isObj(file) && file.schema === BACKUP_SCHEMA) return { kind: 'backup', backup: parseBackup(file) };
   if (isObj(file) && file.schema === 'shelfvis') {
     const read = parseLayout(text);
-    return { kind: 'layout', layout: read.layout, types: read.types, resized: read.from < LAYOUT_VERSION ? resizedCodes(read.types) : [], library: libraryFromFile(text) };
+    const library = libraryFromFile(text);
+    const layout = read.from < LINKS_SINCE ? linkItems(read.layout, library) : read.layout;
+    return { kind: 'layout', layout, types: read.types, resized: read.from < LAYOUT_VERSION ? resizedCodes(read.types) : [], library };
   }
   throw new ImportError('This is not a ShelfVis file: it is neither a full backup nor a layout.');
 }
@@ -254,7 +262,7 @@ export function summarize(layout: Layout): LayoutSummary {
     units: layout.units.length,
     shelves: layout.units.reduce((n, u) => n + u.shelves.length, 0),
     bins,
-    items: columns.filter((c) => c.kind === 'item').length,
+    items: columns.reduce((n, c) => n + (c.kind === 'item' ? c.items.length : 0), 0),
     updatedAt: layout.updatedAt,
   };
 }

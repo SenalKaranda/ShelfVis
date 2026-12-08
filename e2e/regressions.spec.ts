@@ -194,7 +194,7 @@ test.describe('dialogs', () => {
     await expect(stageColumns(page)).toHaveCount(1);
     await expectSaved(page, (l) => {
       const col = l.units[2].shelves[2].columns[0];
-      expect(col.kind === 'item' && col.item.w).toBe(9.5);
+      expect(col.kind === 'item' && col.items[0].w).toBe(9.5);
     });
   });
 

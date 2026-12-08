@@ -160,7 +160,7 @@ export function buildRoom(name: string, draft: RoomDraft): Layout {
   const shape = { w: draft.w!, d: draft.d!, tiers: tierHeights(draft).map((h) => h!), top: draft.openTop ? draft.topH! : null };
   return {
     schema: 'shelfvis',
-    version: 4,
+    version: 5,
     id: uid('l-'),
     name: name.trim() || DEFAULT_LAYOUT_NAME,
     // Dragging snaps to a round step of the unit the room was described in.
@@ -180,7 +180,7 @@ export function buildRoom(name: string, draft: RoomDraft): Layout {
 export function emptyCopy(layout: Layout, name: string): Layout {
   return {
     schema: 'shelfvis',
-    version: 4,
+    version: 5,
     id: uid('l-'),
     name,
     settings: { ...layout.settings },

@@ -19,15 +19,18 @@ function Rows({ layout, cols }: { layout: SizedLayout; cols: Column[] }) {
     <>
       {cols.flatMap((c) =>
         c.kind === 'item'
-          ? [
-              <tr key={c.id}>
-                {ids && <td className="mono"><b>{c.item.ref}</b></td>}
-                <td className="mono">{locationCode(layout, c.id)}</td>
-                <td>Item</td>
-                <td><b>{c.item.label}</b></td>
-                <td>{[c.item.contents, c.item.notes].filter(Boolean).join(' — ')}</td>
-              </tr>,
-            ]
+          ? [...c.items.keys()].reverse().map((i) => {
+              const it = c.items[i];
+              return (
+                <tr key={it.id}>
+                  {ids && <td className="mono"><b>{it.ref}</b></td>}
+                  <td className="mono">{locationCode(layout, c.id, c.items.length > 1 ? i + 1 : undefined)}</td>
+                  <td>Item{c.turned ? ', turned' : ''}</td>
+                  <td><b>{it.label}</b></td>
+                  <td>{[it.contents.replace(/\n+/g, ', '), it.notes].filter(Boolean).join(' — ')}</td>
+                </tr>
+              );
+            })
           : [...c.bins.keys()].reverse().map((i) => {
               const b = c.bins[i];
               return (

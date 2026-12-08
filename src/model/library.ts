@@ -1,9 +1,10 @@
 /**
  * The Custom library: custom items saved to use again ("Dell 27in monitor, 24 × 8 × 16").
  *
- * There is one library per browser, shared by every layout, under its own storage key. An entry
- * is a template: placing it makes a new, independent item in the layout (with its own I-### ID),
- * so changing or deleting an entry never touches anything already placed.
+ * There is one library per browser, shared by every layout, under its own storage key. Placing an
+ * entry makes a copy in the layout, with its own I-### ID, contents and notes. The copy remembers
+ * the entry it came from (CustomItem.link) and follows it: its label, size, colour and whether
+ * copies stack are the entry's, in every layout (links.ts keeps them so).
  */
 import { uid } from './defaults';
 import type { CustomItem } from './types';
@@ -17,15 +18,21 @@ const DEFAULT_COLOR = '#475569';
 /** What a saved item is made of: the things that are the same for every one you place. */
 export type Template = Pick<CustomItem, 'label' | 'w' | 'd' | 'h' | 'color'>;
 
-export interface LibraryEntry extends Template {
+/** A saved item as it is typed or read: the template, and whether its copies may be stacked on each other. */
+export interface Saved extends Template {
+  /** "Copies stack": copies of this saved item go on top of each other, like identical bins. Off unless it says so. */
+  stacks?: boolean;
+}
+
+export interface LibraryEntry extends Saved {
   id: string;
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 /** An item as it is saved: a label, and the colour in lower case. Its sizes are kept exactly as they are (42 cm is 42 / 2.54 in, not 16.535). */
-const tidy = (t: Template): Template => ({ label: t.label.trim() || 'Custom item', w: t.w, d: t.d, h: t.h, color: t.color.toLowerCase() });
+const tidy = (t: Saved): Saved => ({ label: t.label.trim() || 'Custom item', w: t.w, d: t.d, h: t.h, color: t.color.toLowerCase(), ...(t.stacks ? { stacks: true } : {}) });
 
-/** Two saved items are the same when label, size (to a thousandth of an inch) and colour all match. */
+/** Two saved items are the same when label, size (to a thousandth of an inch) and colour all match. Whether copies stack does not count. */
 export function sameTemplate(a: Template, b: Template): boolean {
   const x = tidy(a);
   const y = tidy(b);
@@ -35,7 +42,7 @@ export function sameTemplate(a: Template, b: Template): boolean {
 export const findEntry = (library: LibraryEntry[], t: Template): LibraryEntry | null => library.find((e) => sameTemplate(e, t)) ?? null;
 
 /** Save an item. One that is already there (same label, size and colour) is not saved twice. */
-export function addEntry(library: LibraryEntry[], t: Template): { library: LibraryEntry[]; entry: LibraryEntry; added: boolean } {
+export function addEntry(library: LibraryEntry[], t: Saved): { library: LibraryEntry[]; entry: LibraryEntry; added: boolean } {
   const have = findEntry(library, t);
   if (have) return { library, entry: have, added: false };
   const entry: LibraryEntry = { ...tidy(t), id: uid('t-') };
@@ -55,22 +62,30 @@ export function restoreEntry(library: LibraryEntry[], entry: LibraryEntry, index
  * Change an entry. Refused (the same library comes back) if that would make it the twin of
  * another entry, or if the entry is gone.
  */
-export function updateEntry(library: LibraryEntry[], id: string, t: Template): LibraryEntry[] {
+export function updateEntry(library: LibraryEntry[], id: string, t: Saved): LibraryEntry[] {
   if (!library.some((e) => e.id === id) || library.some((e) => e.id !== id && sameTemplate(e, t))) return library;
   return library.map((e) => (e.id === id ? { ...tidy(t), id } : e));
 }
 
-/** Add the entries of another library (a backup being imported), leaving out the ones already here. */
-export function mergeLibrary(library: LibraryEntry[], incoming: Template[]): { library: LibraryEntry[]; added: number } {
+/**
+ * Add the entries of another library (a file being imported), leaving out the ones already here.
+ * `ids` says what each incoming entry is called here: the id of the entry that was here already
+ * (the same label, size and colour: the one here stays as it is), or of the one just added. The
+ * copies a file's layouts hold are pointed at those (links.ts, remapLinks).
+ */
+export function mergeLibrary(library: LibraryEntry[], incoming: ReadonlyArray<Saved & { id?: string }>): { library: LibraryEntry[]; added: number; ids: Map<string, string> } {
   let next = library;
   let added = 0;
+  const ids = new Map<string, string>();
   for (const t of incoming) {
-    if (next.length >= MAX_ENTRIES) break;
+    const have = findEntry(next, t);
+    if (!have && next.length >= MAX_ENTRIES) continue;
     const r = addEntry(next, t);
     next = r.library;
     if (r.added) added++;
+    if (t.id !== undefined) ids.set(t.id, r.entry.id);
   }
-  return { library: next, added };
+  return { library: next, added, ids };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -91,10 +106,11 @@ export function parseLibrary(value: unknown): LibraryEntry[] {
     const d = size(v.d);
     const h = size(v.h);
     if (w === null || d === null || h === null) continue;
-    const t: Template = {
+    const t: Saved = {
       label: typeof v.label === 'string' ? v.label.slice(0, 200) : '',
       w, d, h,
       color: typeof v.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.color) ? v.color : DEFAULT_COLOR,
+      ...(v.stacks === true ? { stacks: true } : {}),
     };
     const r = addEntry(out, t);
     if (!r.added) continue;
@@ -116,6 +132,20 @@ export function libraryFromFile(text: string): LibraryEntry[] {
     return isObj(file) ? parseLibrary(file[LIBRARY_FIELD]) : [];
   } catch {
     return [];
+  }
+}
+
+/**
+ * Whether the library can be told from what is saved: nothing saved yet is a library with nothing
+ * in it, but storage that cannot be read, or holds something else, says nothing about which saved
+ * items exist. (Copies are only made to follow a library that can be read: links.ts.)
+ */
+export function libraryReadable(): boolean {
+  try {
+    const raw = localStorage.getItem(LIBRARY_KEY);
+    return raw === null || Array.isArray(JSON.parse(raw));
+  } catch {
+    return false;
   }
 }
 

@@ -131,9 +131,9 @@ test.describe('the Custom library', () => {
     await expectSaved(page, (l) => {
       const placed = itemsOn(l.units[2].shelves[2].columns);
       // two items of their own, side by side on the floor (items never stack)
-      expect(placed.map((c) => c.item.label)).toEqual(['Laptop (mine)', 'Work laptop']);
-      expect(placed.map((c) => c.item.ref)).toEqual(['I-007', 'I-008']);
-      expect(placed[0].item).toMatchObject({ w: 14, d: 10, h: 1, color: '#475569' });
+      expect(placed.map((c) => c.items[0].label)).toEqual(['Laptop (mine)', 'Work laptop']);
+      expect(placed.map((c) => c.items[0].ref)).toEqual(['I-007', 'I-008']);
+      expect(placed[0].items[0]).toMatchObject({ w: 14, d: 10, h: 1, color: '#475569' });
       expect(placed[1].x).toBeGreaterThanOrEqual(placed[0].x + 14);
       expect(l.units[2].shelves[2].columns).toHaveLength(2);
     });
@@ -167,7 +167,7 @@ test.describe('the Custom library', () => {
     await expect(inspector(page).locator('.title-input')).toBeFocused();
     await expectSaved(page, (l) => {
       const [monitor] = itemsOn(l.units[2].shelves[2].columns);
-      expect(monitor.item).toMatchObject({ label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488', ref: 'I-007' });
+      expect(monitor.items[0]).toMatchObject({ label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488', ref: 'I-007' });
       expect(Math.abs(monitor.x - 28)).toBeLessThanOrEqual(0.5);
     });
 
@@ -176,7 +176,7 @@ test.describe('the Custom library', () => {
     await page.mouse.up();
     await expect(toastText(page).last()).toHaveText('Added to Unit 4 › Tier 1');
     await expectShelf(page, 'Unit 3', 'T2');
-    await expectSaved(page, (l) => expect(itemsOn(l.units[3].shelves[3].columns).map((c) => c.item.label)).toEqual(['Work laptop']));
+    await expectSaved(page, (l) => expect(itemsOn(l.units[3].shelves[3].columns).map((c) => c.items[0].label)).toEqual(['Work laptop']));
 
     // into holding
     const held = page.locator('.hold-card');
@@ -230,7 +230,7 @@ test.describe('the Custom library', () => {
     await expect(dialogs(page)).toHaveCount(0);
     await expect(names(page)).toHaveText(['Dell 27in monitor', 'Old laptop']);
     await expect(custom(page).locator('.custom-dims').nth(1)).toHaveText('14×10×1.5');
-    await expectSaved(page, (l) => expect(itemsOn(l.units[2].shelves[2].columns)[0].item).toMatchObject({ label: 'Work laptop', h: 1 }));
+    await expectSaved(page, (l) => expect(itemsOn(l.units[2].shelves[2].columns)[0].items[0]).toMatchObject({ label: 'Work laptop', h: 1 }));
 
     // it cannot be turned into a copy of another saved item
     await custom(page).getByRole('button', { name: 'Edit saved item Old laptop' }).click();

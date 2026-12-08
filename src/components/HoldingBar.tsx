@@ -37,7 +37,7 @@ export function HoldingBar({ layout, selection, holdHot, onStartDrag, onSelect }
     return () => ro.disconnect();
   }, [layout.holding.length]);
   // What is selected in holding is in sight even when the rest is folded away.
-  const selKey = selection?.kind === 'bin' ? selection.binId : selection?.kind === 'column' ? selection.columnId : null;
+  const selKey = selection?.kind === 'bin' ? selection.binId : selection?.kind === 'item' ? selection.itemId : selection?.kind === 'column' ? selection.columnId : null;
   useLayoutEffect(() => {
     rowRef.current?.querySelector('.hold-card.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [selKey, clipped]);
@@ -55,13 +55,16 @@ export function HoldingBar({ layout, selection, holdHot, onStartDrag, onSelect }
             const d = columnDims(layout, c);
             const isSel =
               (selection?.kind === 'column' && selection.columnId === c.id) ||
-              (selection?.kind === 'bin' && c.kind === 'stack' && c.bins.some((b) => b.id === selection.binId));
-            const color = c.kind === 'item' ? c.item.color : (c.bins[0].color ?? typeOf(layout, c).color);
-            const title = c.kind === 'item' ? c.item.label : c.bins[0].label || typeOf(layout, c).code;
-            const sub = c.kind === 'item' ? 'item' : `${stackCode(layout, c)}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}${c.turned ? ', turned' : ''}`;
+              (selection?.kind === 'bin' && c.kind === 'stack' && c.bins.some((b) => b.id === selection.binId)) ||
+              (selection?.kind === 'item' && c.kind === 'item' && c.items.some((it) => it.id === selection.itemId));
+            const color = c.kind === 'item' ? c.items[0].color : (c.bins[0].color ?? typeOf(layout, c).color);
+            const title = c.kind === 'item' ? c.items[0].label : c.bins[0].label || typeOf(layout, c).code;
+            const n = c.kind === 'item' ? c.items.length : c.bins.length;
+            const sub = `${c.kind === 'item' ? 'item' : stackCode(layout, c)}${n > 1 ? ` ×${n}` : ''}${c.turned ? ', turned' : ''}`;
             // One thing has one ID; a taller stack lists its bins' IDs in the tooltip, bottom first.
-            const id = !ids ? null : c.kind === 'item' ? c.item.ref : c.bins.length === 1 ? c.bins[0].ref : null;
-            const stackIds = ids && c.kind === 'stack' && c.bins.length > 1 ? ` · ${c.bins.map((b) => b.ref).join(', ')}` : '';
+            const refs = c.kind === 'item' ? c.items.map((it) => it.ref) : c.bins.map((b) => b.ref);
+            const id = ids && n === 1 ? refs[0] : null;
+            const stackIds = ids && n > 1 ? ` · ${refs.join(', ')}` : '';
             // A lone bin is picked as a bin; Shift (or a taller stack / an item) picks the whole column.
             const target = (shift: boolean) =>
               c.kind === 'stack' && c.bins.length === 1 && !shift ? ({ kind: 'bin', binId: c.bins[0].id } as const) : ({ kind: 'column', columnId: c.id } as const);

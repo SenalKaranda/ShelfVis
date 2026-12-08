@@ -16,6 +16,11 @@ export interface State {
   /** Field whose edits are currently being merged into one undo step. */
   coalesceKey: string | null;
   coalesceAt: number;
+  /**
+   * A store that differs from what is saved only by a change another tab made first and saves
+   * itself (see 'rewrite', quiet): this tab does not write it.
+   */
+  quiet?: Store;
 }
 
 type Action =
@@ -28,7 +33,12 @@ type Action =
   | { type: 'add'; layout: Layout }
   | { type: 'delete'; id: string }
   /** Everything at once: the end of the first-run setup, or a full backup being imported. */
-  | { type: 'replace'; store: Store };
+  | { type: 'replace'; store: Store }
+  /**
+   * A change that is not made to one layout but to all of them, and to what undo and redo would
+   * bring back: a saved custom item changed, and its copies with it. It is no undo step.
+   */
+  | { type: 'rewrite'; change: (l: Layout) => Layout; quiet: boolean };
 
 const HISTORY = 150;
 /**
@@ -92,6 +102,18 @@ export function reducer(st: State, a: Action): State {
       // A store without a layout, or whose open layout is not in it, is not one: nothing changes.
       if (!a.store.layouts.some((l) => l.id === a.store.activeId)) return st;
       return initialState(a.store);
+    case 'rewrite': {
+      const each = (list: Layout[]) => {
+        const next = list.map(a.change);
+        return next.every((l, i) => l === list[i]) ? list : next;
+      };
+      const layouts = each(st.store.layouts);
+      const past = each(st.past);
+      const future = each(st.future);
+      if (layouts === st.store.layouts && past === st.past && future === st.future) return st;
+      const store = layouts === st.store.layouts ? st.store : { ...st.store, layouts };
+      return { ...st, store, past, future, quiet: a.quiet && store !== st.store ? store : st.quiet };
+    }
   }
 }
 
@@ -114,6 +136,7 @@ export function useStore(boot: Boot, binTypes: ReadonlyArray<BinType>, onContent
   const saved = useRef(boot.store);
   const savedRaw = useRef(boot.raw);
   const latest = useLatest(st.store);
+  const quiet = useLatest(st.quiet);
   const staleRef = useRef(false);
   const contentSaved = useLatest(onContentSaved);
   /** A store that came straight out of a backup file: saving it is not a change the reminder should count. */
@@ -127,7 +150,7 @@ export function useStore(boot: Boot, binTypes: ReadonlyArray<BinType>, onContent
   /** Write only when this tab changed something, and never over another tab's newer data. */
   const persist = useCallback(() => {
     const store = latest.current;
-    if (staleRef.current || store === saved.current) return;
+    if (staleRef.current || store === saved.current || store === quiet.current) return;
     const r = saveStore(store, savedRaw.current);
     if (r.ok) {
       const changed = store.layouts !== saved.current.layouts && store !== restored.current;
@@ -137,13 +160,13 @@ export function useStore(boot: Boot, binTypes: ReadonlyArray<BinType>, onContent
       if (changed) contentSaved.current?.();
     } else if (r.conflict) markStale();
     else setSaveError(r.error);
-  }, [markStale, latest, contentSaved]);
+  }, [markStale, latest, quiet, contentSaved]);
 
   useEffect(() => {
-    if (st.store === saved.current) return;
+    if (st.store === saved.current || st.store === st.quiet) return;
     const t = setTimeout(persist, 250);
     return () => clearTimeout(t);
-  }, [st.store, persist]);
+  }, [st.store, st.quiet, persist]);
 
   useEffect(() => {
     // Flush a pending save when the tab closes (a no-op if nothing changed).
@@ -203,5 +226,12 @@ export function useStore(boot: Boot, binTypes: ReadonlyArray<BinType>, onContent
       restored.current = opts.fromBackup ? store : null;
       dispatch({ type: 'replace', store });
     }, []),
+    /**
+     * Change every layout at once, and the layouts undo and redo would bring back, without making
+     * an undo step: for what is the same in all of them (the copies of a saved custom item).
+     * `change` returns the layout it was given where it has nothing to do. `quiet`: the change
+     * repeats what another tab did and is saving, so this tab does not save it too.
+     */
+    rewrite: useCallback((change: (l: Layout) => Layout, silent = false) => dispatch({ type: 'rewrite', change, quiet: silent }), []),
   };
 }

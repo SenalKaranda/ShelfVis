@@ -914,7 +914,7 @@ test.describe('labels', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openWith(page, demoWith((l) => {
       const col = l.units[0].shelves[2].columns[4];
-      if (col.kind === 'item') col.item.h = 0.5;
+      if (col.kind === 'item') col.items[0].h = 0.5;
     }));
     await gotoShelf(page, SHELF.U1_T2);
     const laptop = stageColumns(page).filter({ hasText: 'Work laptop' });

@@ -7,6 +7,7 @@ import { CATALOG, LID_GROUPS, LINE_NAMES } from '../model/catalog';
 import { layoutName, uid } from '../model/defaults';
 import { exportCSV, exportText } from '../model/io';
 import type { LibraryEntry } from '../model/library';
+import { setLink } from '../model/links';
 import { addItem, addShelf, addUnit, moveShelf, newItem, removeShelf, removeUnit, touch, updateShelf, updateUnit } from '../model/ops';
 import { countBins, showsIds, type Problem } from '../model/rules';
 import { binProblems, binRowNote, catalogCodeNote, emptyCopy, freeName, isNewSize } from '../model/setup';
@@ -29,6 +30,10 @@ export interface ConfirmSpec {
   danger?: boolean;
   /** Nothing is being asked: the dialog only says something, and has one button to close it. */
   notice?: boolean;
+  /** The main button is there but cannot be pressed (the body says why). */
+  confirmDisabled?: boolean;
+  /** A second way to go on, between Cancel and the main button. */
+  alt?: { label: string; run: () => void };
   onConfirm: () => void;
 }
 
@@ -40,7 +45,8 @@ export function ConfirmModal({ spec, onClose }: { spec: ConfirmSpec; onClose: ()
       footer={
         <>
           {!spec.notice && <button className="btn" onClick={onClose}>Cancel</button>}
-          <button className={spec.danger ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => { spec.onConfirm(); onClose(); }}>{spec.confirm}</button>
+          {spec.alt && <button className="btn" onClick={() => { onClose(); spec.alt!.run(); }}>{spec.alt.label}</button>}
+          <button className={spec.danger ? 'btn btn-danger' : 'btn btn-primary'} disabled={spec.confirmDisabled} onClick={() => { onClose(); spec.onConfirm(); }}>{spec.confirm}</button>
         </>
       }
     >
@@ -432,9 +438,9 @@ const PRESETS: Array<{ label: string; w: number; d: number; h: number }> = [
 
 /**
  * A custom item's label, size and colour. Two uses:
- *  - adding one to the layout (and, with the box ticked, saving it to Custom to place again);
- *  - `edit`: changing an entry of the Custom library. That changes what is placed from now on,
- *    never the items already in a layout.
+ *  - adding one to the layout (and, with the box ticked, saving it to Custom to place again: the
+ *    one added is then its first copy);
+ *  - `edit`: changing an entry of the Custom library, and with it every copy in every layout.
  */
 export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
   api: Api;
@@ -445,6 +451,8 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
 }) {
   const [item, setItem] = useState<CustomItem>(() => newItem(edit ? { label: edit.label, w: edit.w, d: edit.d, h: edit.h, color: edit.color } : { label: '' }));
   const [save, setSave] = useState(true);
+  /** "Copies stack": copies of the saved item go on each other. */
+  const [stacks, setStacks] = useState(!!edit?.stacks);
   // The ref is always current, even for a size committed (on blur) by the very click that submits.
   const itemRef = useRef(item);
   const set = (p: Partial<CustomItem>) => {
@@ -468,17 +476,19 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
     if (!it) return;
     const r = addItem(api.layout, it, target);
     if (!r.ok) return api.toast(r.reason ?? 'Does not fit.', 'error');
-    const saved = save && api.custom.add(it);
+    // Saved, the one just placed is its first copy (of the one that was saved already, if it is just like one).
+    const { label, w, d, h, color } = it;
+    const saved = save ? api.custom.add({ label, w, d, h, color, ...(stacks ? { stacks: true } : {}) }) : null;
     const where = target ? `Added "${it.label}"` : `"${it.label}" is in the holding area`;
-    api.run(r, `${where}${saved ? ' and saved it to Custom' : ''}.${target ? '' : ' Drag it onto a shelf.'}`);
+    api.run(saved ? { ...r, layout: setLink(r.layout, it.id, saved.entry.id) } : r, `${where}${saved?.added ? ' and saved it to Custom' : ''}.${target ? '' : ' Drag it onto a shelf.'}`);
     onClose();
   }
   function saveEdit() {
     const it = ready();
     if (!it || !edit) return;
-    if (!api.custom.update(edit.id, it)) return api.toast('Another saved item is exactly like that.', 'error');
-    api.toast(`Saved "${it.label}".`);
-    onClose();
+    const { label, w, d, h, color } = it;
+    // With copies on the shelves, this asks first; the dialog closes once the change is made.
+    api.saved.change(edit, { label, w, d, h, color, ...(stacks ? { stacks: true } : {}) }, onClose);
   }
   return (
     <Modal
@@ -499,7 +509,7 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
       }
     >
       {edit ? (
-        <p className="hint">This changes the saved item: the ones you place from now on. Items already on your shelves stay as they are.</p>
+        <p className="hint">This changes the saved item, and every copy of it on your shelves, in every layout. If there are copies, you are shown how many and where before anything changes.</p>
       ) : (
         <p className="hint">For things that aren't in bins: laptops, monitors, bags, boxes. Measure them the way they'll sit on the shelf: <b>width</b> across the front, <b>depth</b> front to back.</p>
       )}
@@ -525,9 +535,15 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
         <Swatches value={item.color} onChange={(color) => set({ color: color ?? '#475569' })} />
       </div>
       {!edit && (
-        <label className="switch" title="Keeps its label, size and colour under Custom in the left rail, in every layout. Each one you place from there is its own item.">
+        <label className="switch" title="Keeps its label, size and colour under Custom in the left rail, in every layout. Each one you place from there is a copy with its own ID, contents and notes, and follows the saved item.">
           <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
           <span>Save to Custom <span className="muted">to place it again with a click, in any layout</span></span>
+        </label>
+      )}
+      {(edit || save) && (
+        <label className="switch" title="Copies of this saved item can be put on top of each other, like identical bins: click or drop a copy on a stack of them. Nothing else goes on them. Off, each copy sits on the shelf by itself.">
+          <input type="checkbox" checked={stacks} onChange={(e) => setStacks(e.target.checked)} />
+          <span>Copies stack <span className="muted">copies of this item can go on top of each other</span></span>
         </label>
       )}
       {!edit && !shelfId && <p className="hint">Tip: click a shelf first to add straight onto it.</p>}

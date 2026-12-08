@@ -9,12 +9,12 @@
  *     Dropping something where a neighbour is slides the neighbours aside (see `shove`).
  *  5. Bins only stack on identical bins (same bin type), or, in a layout that allows it
  *     (settings.stacking 'lid'), also on bins of a size that takes the same lid.
- *  6. Custom items sit directly on the shelf; nothing stacks on them and
- *     they never go on top of bins.
+ *  6. Custom items sit directly on the shelf and never go on top of bins. Nothing stacks on
+ *     one, except more copies of the same saved item where that item says its copies stack.
  */
 import type { Template } from './library';
 import { lenText } from './units';
-import type { Bin, BinType, Column, ColumnRef, Layout, Shelf, SizedLayout, StackColumn, Unit } from './types';
+import type { Bin, BinType, Column, ColumnRef, CustomItem, ItemColumn, Layout, Shelf, SizedLayout, StackColumn, Unit } from './types';
 
 export const EPS = 1e-6;
 
@@ -120,9 +120,63 @@ export function stackBoxes(layout: SizedLayout, col: StackColumn): BinBox[] {
   });
 }
 
-/** A column as it stands on the shelf: a turned stack has its width and depth swapped. */
+type ItemSize = Pick<CustomItem, 'w' | 'd' | 'h'>;
+
+/**
+ * The outside of a stack of custom items, bottom first: as wide and as deep as its largest, as
+ * tall as all of them together. (They are copies of one saved item, so one size, unless the
+ * stack is listed as a problem.) `turned` swaps width and depth.
+ */
+export function itemDims(items: ReadonlyArray<ItemSize>, turned = false): Dims {
+  let w = 0;
+  let d = 0;
+  let h = 0;
+  for (const it of items) {
+    w = Math.max(w, it.w);
+    d = Math.max(d, it.d);
+    h += it.h;
+  }
+  return turned ? { w: d, d: w, h } : { w, d, h };
+}
+
+/** One item of an item column as it stands on the shelf. */
+export interface ItemBox {
+  item: CustomItem;
+  w: number;
+  d: number;
+  h: number;
+  /** Its bottom, above the shelf. */
+  y: number;
+  /** Its left edge, from the left edge of the column. */
+  dx: number;
+}
+
+/** Every item of a column as it stands, bottom first. */
+export function itemBoxes(col: ItemColumn): ItemBox[] {
+  const whole = itemDims(col.items, col.turned);
+  let y = 0;
+  return col.items.map((item) => {
+    const w = col.turned ? item.d : item.w;
+    const d = col.turned ? item.w : item.d;
+    const box = { item, w, d, h: item.h, y, dx: (whole.w - w) / 2 };
+    y += item.h;
+    return box;
+  });
+}
+
+/**
+ * May these items be in one column? One item always. More only as copies of one saved item
+ * whose "Copies stack" is on: nothing else goes on a custom item.
+ */
+export function copiesStack(items: ReadonlyArray<Pick<CustomItem, 'link' | 'stacks'>>): boolean {
+  if (items.length <= 1) return true;
+  const link = items[0].link;
+  return link !== undefined && items.every((it) => it.stacks === true && it.link === link);
+}
+
+/** A column as it stands on the shelf: a turned stack, of bins or of items, has its width and depth swapped. */
 export function columnDims(layout: SizedLayout, col: Column): Dims {
-  if (col.kind === 'item') return { w: col.item.w, d: col.item.d, h: col.item.h };
+  if (col.kind === 'item') return itemDims(col.items, col.turned);
   return stackDims(col.bins.map((b) => binType(layout, b)), col.turned);
 }
 
@@ -153,7 +207,7 @@ export function gapNote(layout: Layout): string {
 }
 
 export function describeColumn(layout: SizedLayout, col: Column): string {
-  if (col.kind === 'item') return `"${col.item.label || 'custom item'}"`;
+  if (col.kind === 'item') return `"${col.items[0].label || 'custom item'}"${col.items.length > 1 ? ` ×${col.items.length}` : ''}`;
   const code = stackCode(layout, col);
   return col.bins.length === 1 ? `${code} bin` : `${code} stack ×${col.bins.length}`;
 }
@@ -216,6 +270,16 @@ export function findBin(layout: Layout, binId: string) {
   if (hit) {
     const ref = findColumn(layout, hit.columnId)!;
     return { ref, binIndex: hit.binIndex, bin: (ref.column as StackColumn).bins[hit.binIndex] };
+  }
+  return null;
+}
+
+/** An item by its id, with the column it is in and its level there (0 = bottom). */
+export function findItem(layout: Layout, itemId: string) {
+  for (const c of allColumns(layout)) {
+    if (c.kind !== 'item') continue;
+    const i = c.items.findIndex((it) => it.id === itemId);
+    if (i >= 0) return { ref: findColumn(layout, c.id)!, column: c, itemIndex: i, item: c.items[i] };
   }
   return null;
 }
@@ -333,9 +397,14 @@ function findFreeX(layout: SizedLayout, shelf: Shelf, w: number, exclude?: Reado
 export type DragPayload =
   /** `turned`: placed with its depth across the front (see turnToFit). */
   | { kind: 'new-bin'; typeId: string; turned?: boolean }
-  /** A custom item that does not exist yet: one saved in the Custom library, about to be placed. Turned, its width and depth change places. */
-  | { kind: 'new-item'; item: Template; turned?: boolean }
+  /**
+   * A custom item that does not exist yet: one saved in the Custom library, about to be placed
+   * (`link` names the saved item it will be a copy of). Turned, it stands with its depth across the front.
+   */
+  | { kind: 'new-item'; item: Template & Pick<CustomItem, 'link' | 'stacks'>; turned?: boolean }
   | { kind: 'bin'; binId: string }
+  /** One item out of a stack of items. */
+  | { kind: 'item'; itemId: string }
   | { kind: 'column'; columnId: string };
 
 export interface PayloadInfo extends Dims {
@@ -344,7 +413,9 @@ export interface PayloadInfo extends Dims {
   types: string[];
   /** Number of bins carried (0 for an item). */
   count: number;
-  /** Bins that stand turned (see StackColumn.turned). */
+  /** The custom items carried, bottom first, as far as stacking them goes; empty for bins. */
+  copies: Array<Pick<CustomItem, 'w' | 'd' | 'h' | 'link' | 'stacks' | 'label'>>;
+  /** Bins or items that stand turned (see StackColumn.turned). */
   turned: boolean;
   /** Column the payload comes from (null for new bins). */
   sourceColumnId: string | null;
@@ -357,11 +428,21 @@ export function payloadInfo(layout: SizedLayout, p: DragPayload): PayloadInfo | 
     const t = getType(layout, p.typeId);
     if (!t) return null;
     const turned = !!p.turned;
-    return { ...stackDims([t], turned), label: `${t.code} bin`, types: [t.id], count: 1, turned, sourceColumnId: null, vacates: new Set() };
+    return { ...stackDims([t], turned), label: `${t.code} bin`, types: [t.id], count: 1, copies: [], turned, sourceColumnId: null, vacates: new Set() };
   }
   if (p.kind === 'new-item') {
-    const { w, d, h, label } = p.item;
-    return { ...(p.turned ? { w: d, d: w } : { w, d }), h, label: label.trim() || 'Custom item', types: [], count: 0, turned: false, sourceColumnId: null, vacates: new Set() };
+    const turned = !!p.turned;
+    const label = p.item.label.trim() || 'Custom item';
+    return { ...itemDims([p.item], turned), label, types: [], count: 0, copies: [{ ...p.item, label }], turned, sourceColumnId: null, vacates: new Set() };
+  }
+  if (p.kind === 'item') {
+    const f = findItem(layout, p.itemId);
+    if (!f) return null;
+    const turned = !!f.column.turned;
+    return {
+      ...itemDims([f.item], turned), label: `"${f.item.label || 'custom item'}"`, types: [], count: 0, copies: [f.item], turned, sourceColumnId: f.column.id,
+      vacates: f.column.items.length === 1 ? new Set([f.column.id]) : new Set(),
+    };
   }
   if (p.kind === 'bin') {
     const f = findBin(layout, p.binId);
@@ -370,7 +451,7 @@ export function payloadInfo(layout: SizedLayout, p: DragPayload): PayloadInfo | 
     const t = binType(layout, f.bin);
     const turned = !!col.turned;
     return {
-      ...stackDims([t], turned), label: `${t.code} bin`, types: [t.id], count: 1, turned, sourceColumnId: col.id,
+      ...stackDims([t], turned), label: `${t.code} bin`, types: [t.id], count: 1, copies: [], turned, sourceColumnId: col.id,
       vacates: col.bins.length === 1 ? new Set([col.id]) : new Set(),
     };
   }
@@ -383,7 +464,8 @@ export function payloadInfo(layout: SizedLayout, p: DragPayload): PayloadInfo | 
     label: describeColumn(layout, col),
     types: col.kind === 'stack' ? col.bins.map((b) => b.typeId) : [],
     count: col.kind === 'stack' ? col.bins.length : 0,
-    turned: col.kind === 'stack' && !!col.turned,
+    copies: col.kind === 'item' ? col.items : [],
+    turned: !!col.turned,
     sourceColumnId: col.id,
     vacates: new Set([col.id]),
   };
@@ -487,6 +569,25 @@ function landOnStack(layout: SizedLayout, shelf: Shelf, under: StackColumn, info
   return base;
 }
 
+/**
+ * What a stack of items would be with the carried items put into it at `index` (among `others`,
+ * its items that are not themselves being carried), and whether that can be: not taller than the
+ * shelf allows. The carried items stand as the stack stands (turned or not).
+ */
+function landOnItems(layout: SizedLayout, shelf: Shelf, under: ItemColumn, info: PayloadInfo, others: ReadonlyArray<CustomItem>, index: number): DropResult {
+  const next = [...others.slice(0, index), ...info.copies, ...others.slice(index)];
+  const dims = itemDims(next, under.turned);
+  const base: DropResult = { ok: true, mode: 'stack', shelfId: shelf.id, targetColumnId: under.id, index, previewX: under.x, previewW: dims.w, previewH: dims.h };
+  if (dims.h > usableHeight(layout, shelf) + EPS)
+    return { ...base, ok: false, reason: `Too tall: ${next.length} × "${next[0].label || 'custom item'}" = ${lenText(dims.h)}, ${allowance(layout, shelf)}.` };
+  const was = columnDims(layout, under);
+  if (dims.w > was.w + EPS || dims.d > was.d + EPS) {
+    const chk = checkFloor(layout, shelf, { ...dims, x: under.x, label: 'this stack' }, new Set([under.id, ...info.vacates]));
+    if (!chk.ok) return { ...base, ok: false, reason: chk.reason };
+  }
+  return base;
+}
+
 /** Why bins of one size cannot go on a stack: the rule, in the words of the layout's own setting. */
 function wontStack(layout: SizedLayout, info: PayloadInfo, under: StackColumn): string {
   const mine = [...new Set(info.types)].map((id) => getType(layout, id)?.code ?? '?').join('+');
@@ -527,6 +628,16 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
     }
   }
 
+  // Copies of a saved item whose copies stack go on each other the same way.
+  if (under && under.kind === 'item' && info.copies.length > 0) {
+    const sameStack = under.id === info.sourceColumnId; // reordering an item inside its own stack
+    const others = sameStack && payload.kind === 'item' ? under.items.filter((it) => it.id !== payload.itemId) : under.items;
+    if (sameStack || copiesStack([...others, ...info.copies])) {
+      const index = itemBoxes({ ...under, items: others }).filter((b) => b.y + b.h / 2 < target.y).length;
+      return landOnItems(layout, shelf, under, info, others, index);
+    }
+  }
+
   // --- Floor mode ---------------------------------------------------------
   const exclude = info.vacates;
   const desired = Math.max(0, Math.min(shelf.w - info.w, roundTo(target.x, layout.settings.snap)));
@@ -558,6 +669,8 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
   let why = '';
   if (under?.kind === 'stack' && info.count > 0) {
     why = wontStack(layout, info, under);
+  } else if (under?.kind === 'item' && info.copies.length > 0) {
+    why = `Only copies of one saved item stack, and only when its "Copies stack" is on (${describeColumn(layout, under)}). `;
   } else if (under?.kind === 'item') {
     why = `Nothing can sit on a custom item (${describeColumn(layout, under)}). `;
   } else if (under?.kind === 'stack' && info.count === 0) {
@@ -584,8 +697,11 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
  *  2. else on top of the rightmost identical stack that has room;
  *  3. else in a new column at the first free floor spot.
  *
- * Whole stacks and custom items take the first free floor spot; a stack that
- * finds none may still go on top of an identical stack that has room for it.
+ * Whole stacks take the first free floor spot; a stack that finds none may still
+ * go on top of an identical stack that has room for it.
+ *
+ * Custom items go the same way where copies of their saved item stack (one copy on a
+ * stack of its own kind first); any other item takes the first free floor spot.
  */
 export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: string, preferColumnId?: string | null): DropResult {
   const info = payloadInfo(layout, payload);
@@ -598,7 +714,13 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
 
   /** On top of this stack, if the rule allows these bins there and they fit. */
   const onTopOf = (c: Column | undefined): DropResult | null => {
-    if (!c || c.kind !== 'stack' || !info.count || c.id === info.sourceColumnId) return null;
+    if (!c || c.id === info.sourceColumnId) return null;
+    if (c.kind === 'item') {
+      if (!info.copies.length || !copiesStack([...c.items, ...info.copies])) return null;
+      const r = landOnItems(layout, shelf, c, info, c.items, c.items.length);
+      return r.ok ? r : null;
+    }
+    if (!info.count) return null;
     if (!stackable(layout, [...c.bins.map((b) => b.typeId), ...info.types]).ok) return null;
     const r = landOnStack(layout, shelf, c, info, c.bins, c.bins.length);
     return r.ok ? r : null;
@@ -607,7 +729,7 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
   const onAStack = (order: Column[]): DropResult | null => {
     const same = new Set(info.types);
     for (const c of order) {
-      if (c.kind !== 'stack' || same.size !== 1 || c.bins.some((b) => !same.has(b.typeId))) continue;
+      if (c.kind === 'stack' && (same.size !== 1 || c.bins.some((b) => !same.has(b.typeId)))) continue;
       const r = onTopOf(c);
       if (r) return r;
     }
@@ -619,8 +741,9 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
   };
 
   const columns = sortedColumns(shelf);
+  const stacking = info.copies.length > 0 && info.copies[0].stacks === true;
   const placed =
-    info.count === 1
+    info.count + info.copies.length === 1
       ? (onTopOf(shelf.columns.find((c) => c.id === preferColumnId)) ?? onAStack(columns.reverse()) ?? onTheFloor())
       : (onTheFloor() ?? onAStack(columns));
   return (
@@ -628,7 +751,7 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
       ok: false,
       mode: 'floor',
       shelfId,
-      reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${lenText(largestFree(layout, shelf, info.vacates))}, needs ${lenText(info.w)}${info.count ? ', and no identical stack has room on top' : ''}.`,
+      reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${lenText(largestFree(layout, shelf, info.vacates))}, needs ${lenText(info.w)}${info.count || stacking ? ', and no identical stack has room on top' : ''}.`,
     }
   );
 }
@@ -710,7 +833,11 @@ export function structuralProblems(layout: SizedLayout): string[] {
  * bins (it was switched back, or the stack came with imported data), or its sizes take different lids.
  */
 function mixedProblem(layout: SizedLayout, c: Column): string | null {
-  if (c.kind !== 'stack' || !isMixed(c)) return null;
+  if (c.kind === 'item')
+    return copiesStack(c.items)
+      ? null
+      : 'these items are stacked, but only copies of one saved item whose "Copies stack" is on may be. Take the stack apart, or switch "Copies stack" on for the saved item.';
+  if (!isMixed(c)) return null;
   const check = stackable(layout, c.bins.map((b) => b.typeId));
   if (check.ok) return null;
   const codes = stackTypes(layout, c).map((t) => t.code).join(', ');
@@ -775,6 +902,16 @@ export function countBins(layout: SizedLayout): Map<string, { placed: number; ho
   };
   for (const { shelf } of allShelves(layout)) add(shelf.columns, 'placed');
   add(layout.holding, 'holding');
+  return m;
+}
+
+/** How many copies of each saved item the layout has, by the saved item's id (items that stand alone are not counted). */
+export function countCopies(layout: Layout): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const c of allColumns(layout)) {
+    if (c.kind !== 'item') continue;
+    for (const it of c.items) if (it.link !== undefined) m.set(it.link, (m.get(it.link) ?? 0) + 1);
+  }
   return m;
 }
 

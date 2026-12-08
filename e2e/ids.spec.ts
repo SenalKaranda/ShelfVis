@@ -11,7 +11,7 @@ const holdCard = (page: Page) => page.locator('.hold-card');
 
 /** Every ID stored in a layout, in reading order. */
 const refs = (l: Layout) =>
-  [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].flatMap((c) => (c.kind === 'item' ? [c.item.ref] : c.bins.map((b) => b.ref)));
+  [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].flatMap((c) => (c.kind === 'item' ? [c.items[0].ref] : c.bins.map((b) => b.ref)));
 
 async function find(page: Page, query: string) {
   await page.getByRole('searchbox').fill(query);

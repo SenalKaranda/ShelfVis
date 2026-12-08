@@ -98,7 +98,7 @@ describe('the Custom library', () => {
 
     it('changes nothing when everything is here already, or nothing comes in', () => {
       const mine = libraryOf(MONITOR, LAPTOP);
-      expect(mergeLibrary(mine, [LAPTOP, MONITOR])).toEqual({ library: mine, added: 0 });
+      expect(mergeLibrary(mine, [LAPTOP, MONITOR])).toEqual({ ids: new Map(), library: mine, added: 0 });
       expect(mergeLibrary(mine, []).library).toBe(mine);
     });
 
@@ -176,7 +176,7 @@ describe('the Custom library', () => {
       // (reading a file stamps it with the time it was read)
       expect({ ...back, updatedAt: '' }).toEqual({ ...parseLayout(exportJSON(layout)).layout, updatedAt: '' });
       expect(back.units).toEqual(layout.units);
-      expect(back.version).toBe(4);
+      expect(back.version).toBe(5);
       expect(LIBRARY_FIELD in back).toBe(false);
     });
 
@@ -217,9 +217,9 @@ describe('the Custom library', () => {
       }
       const cols = layout.units[0].shelves[1].columns as ItemColumn[];
       expect(cols.map((c) => c.kind)).toEqual(['item', 'item']);
-      expect(cols.map((c) => c.item.ref)).toEqual(['I-001', 'I-002']);
-      expect(cols.map((c) => c.item.label)).toEqual(['Work laptop', 'Work laptop']);
-      expect(new Set(cols.map((c) => c.item.id)).size).toBe(2);
+      expect(cols.map((c) => c.items[0].ref)).toEqual(['I-001', 'I-002']);
+      expect(cols.map((c) => c.items[0].label)).toEqual(['Work laptop', 'Work laptop']);
+      expect(new Set(cols.map((c) => c.items[0].id)).size).toBe(2);
       // side by side, not on top of each other
       expect(cols[1].x).toBeGreaterThanOrEqual(cols[0].x + LAPTOP.w);
       // nothing of the library entry is in the layout
@@ -235,14 +235,14 @@ describe('the Custom library', () => {
       expect(spot).toMatchObject({ ok: true, mode: 'floor', x: 30 });
       const dropped = applyDrop(layout, payload, spot);
       const col = dropped.layout.units[0].shelves[1].columns[0] as ItemColumn;
-      expect(col.item).toMatchObject({ ...MONITOR, ref: 'I-001', contents: '', notes: '' });
+      expect(col.items[0]).toMatchObject({ ...MONITOR, ref: 'I-001', contents: '', notes: '' });
       expect(dropped.select).toEqual({ kind: 'column', columnId: col.id });
 
       const sent = applyDrop(dropped.layout, payload, autoPlace(dropped.layout, payload, layout.units[0].shelves[2].id));
-      expect((sent.layout.units[0].shelves[2].columns[0] as ItemColumn).item.ref).toBe('I-002');
+      expect((sent.layout.units[0].shelves[2].columns[0] as ItemColumn).items[0].ref).toBe('I-002');
 
       const held = applyDrop(sent.layout, payload, { ok: true, mode: 'holding' });
-      expect((held.layout.holding[0] as ItemColumn).item.ref).toBe('I-003');
+      expect((held.layout.holding[0] as ItemColumn).items[0].ref).toBe('I-003');
       expect(layout.units[0].shelves[1].columns).toHaveLength(0);
     });
 

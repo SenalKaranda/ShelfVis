@@ -111,7 +111,7 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                       {s.columns.map((c) => {
                         const d = columnDims(layout, c);
                         if (c.kind === 'item') {
-                          return <rect key={c.id} x={POST + c.x} y={floor - d.h} width={d.w} height={d.h} rx={0.6} fill={c.item.color} opacity={0.55} />;
+                          return <rect key={c.id} x={POST + c.x} y={floor - d.h} width={d.w} height={d.h} rx={0.6} fill={c.items[0].color} opacity={0.55} />;
                         }
                         return stackBoxes(layout, c).map((box) => (
                           <rect key={box.bin.id} x={POST + c.x + box.dx + 0.25} y={floor - box.y - box.h + 0.35} width={Math.max(0.5, box.w - 0.5)} height={Math.max(0.5, box.h - 0.5)} rx={0.6} fill={box.bin.color ?? box.type.color} />

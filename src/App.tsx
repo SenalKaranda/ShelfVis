@@ -16,7 +16,7 @@ import { AlignGroup } from './components/AlignGroup';
 import { BackupNudge } from './components/BackupNudge';
 import { DragGhost } from './components/DragGhost';
 import { HoldingBar } from './components/HoldingBar';
-import { Inspector, inspects, type Api, type BinsApi } from './components/Inspector';
+import { Inspector, inspects, type Api, type BinsApi, type SavedApi } from './components/Inspector';
 import {
   BinSizeModal, BinsModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
 } from './components/Modals';
@@ -33,17 +33,18 @@ import { addFromBackup, exportBackup, parseCollapsed, replaceWithBackup, takeLay
 import { addSize, adoptTypes, binTypes, binUsage, usedTypes, type BinRegistry, type MyBin } from './model/bins';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
-import type { LibraryEntry } from './model/library';
-import { addBin, addItem, moveToShelf, newItem, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
+import { updateEntry, type LibraryEntry, type Saved } from './model/library';
+import { copyIds, copyUsage, relink, remapLinks, setLink, syncLinks } from './model/links';
+import { addBin, addItem, moveToHolding, moveToShelf, newItem, removalSummary, removeSelection, touch, updateItem, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findShelf, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
+  countBins, errorColumnIds, findBin, findItem, findShelf, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
 } from './model/rules';
 import { len, setUnits, type Units } from './model/units';
 import type { CatalogLine } from './model/catalog';
 import { sized } from './model/sized';
 import { clearNotice, loadEverything, originalAsBackup, readNotice, readSkipped, type BinsNotice } from './model/storage';
-import type { Layout, Selection, SizedLayout } from './model/types';
+import type { CustomItem, Layout, Selection, SizedLayout } from './model/types';
 import { download, stamp } from './render/download';
 import { useBackupState } from './state/useBackupState';
 import { useBins } from './state/useBins';
@@ -56,6 +57,9 @@ import { useUnits } from './state/useUnits';
 
 type ModalKind = 'bins' | 'bin' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
 
+/** What is wrong (not merely worth knowing) in a layout, with these bin sizes. */
+const errorsOf = (l: Layout, types: ReturnType<typeof binTypes>) => validateLayout(sized(l, types)).filter((p) => p.level === 'error');
+const copyWord = (n: number) => (n === 1 ? '1 copy' : `${n} copies`);
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export default function App() {
@@ -110,6 +114,16 @@ export default function App() {
   const zoomToFit = () => zoomTo(() => 1);
   /** The saved custom items of this browser: the same list whichever layout is open. */
   const custom = useLibrary(backup.changed);
+  // Copies follow their saved items: whenever the library or the layouts change (here, in another tab, by a file, by an undo),
+  // every copy is made to say what its saved item says, in every layout and in what undo and redo would bring back.
+  // It is no undo step, and where nothing differs nothing happens.
+  const { rewrite } = st;
+  useEffect(() => {
+    if (!custom.readable) return;
+    const library = custom.entries;
+    // What another tab changed, that tab saves: this one only shows it.
+    rewrite((l) => syncLinks(l, library), library === custom.theirs);
+  }, [custom.entries, custom.readable, custom.theirs, st.store, rewrite]);
   /** The entry of the Custom library being edited (in the item dialog), if any. */
   const [editing, setEditing] = useState<LibraryEntry | null>(null);
   const [modal, setModal] = useState<ModalKind>(null);
@@ -163,7 +177,7 @@ export default function App() {
   const errorIds = useMemo(() => errorColumnIds(problems), [problems]);
   const errorShelfIds = useMemo(() => new Set(problems.filter((p) => p.level === 'error' && p.shelfId).map((p) => p.shelfId!)), [problems]);
   const hits = useMemo(() => search(layout, query), [layout, query]);
-  const highlightIds = useMemo(() => new Set(hits.map((h) => (h.select.kind === 'bin' ? h.select.binId : h.select.columnId))), [hits]);
+  const highlightIds = useMemo(() => new Set(hits.map((h) => (h.select.kind === 'bin' ? h.select.binId : h.select.kind === 'item' ? h.select.itemId : h.select.columnId))), [hits]);
   const counts = useMemo(() => countBins(layout), [layout]);
 
   function run(r: OpResult, okMsg?: string) {
@@ -254,10 +268,9 @@ export default function App() {
     const nonsense = new Set(structuralProblems(sized(layout, was)));
     const refused = structuralProblems(sized(layout, now)).find((m) => !nonsense.has(m));
     if (refused) return toast(refused, 'error');
-    const errors = (l: Layout, types: typeof was) => validateLayout(sized(l, types)).filter((p) => p.level === 'error');
     const added = st.layouts.flatMap((l) => {
-      const before = new Set(errors(l, was).map(problemKey));
-      const fresh = errors(l, now).filter((p) => !before.has(problemKey(p)));
+      const before = new Set(errorsOf(l, was).map(problemKey));
+      const fresh = errorsOf(l, now).filter((p) => !before.has(problemKey(p)));
       return fresh.length ? [{ name: layoutName(l), problems: fresh }] : [];
     });
     if (!added.length) return void bins.put(next);
@@ -334,7 +347,143 @@ export default function App() {
 
   const binsApi: BinsApi = { registry: bins.registry, set: (next) => void bins.put(next), resize: resizeBins, add: addBinSize, remove: deleteBin };
 
-  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast, custom, bins: binsApi };
+  // ------------------------------------------------------------------ saved items and their copies
+  /** Where the copies of a saved item are, as a list for a dialog. */
+  const copiesList = (usage: ReturnType<typeof copyUsage>) => (
+    <ul className="usage">
+      {usage.map((u) => <li key={u.id}>“{u.name}”: {copyWord(u.copies)}{u.id === layout.id && st.layouts.length > 1 ? ' (this layout)' : ''}</li>)}
+    </ul>
+  );
+
+  /** What changing a saved item would break: per layout, the problems its copies would cause that are not there now. */
+  function newProblems(entry: LibraryEntry, next: Saved) {
+    const library = updateEntry(custom.entries, entry.id, next);
+    const types = bins.types;
+    return st.layouts.flatMap((l) => {
+      const after = syncLinks(l, library);
+      if (after === l) return [];
+      const before = new Set(errorsOf(l, types).map(problemKey));
+      const fresh = errorsOf(after, types).filter((p) => !before.has(problemKey(p)));
+      return fresh.length ? [{ id: l.id, name: layoutName(l), problems: fresh }] : [];
+    });
+  }
+
+  /** The part of a dialog that says what a change to a saved item would do to the shelves. */
+  function problemsNote(added: ReturnType<typeof newProblems>) {
+    const count = added.reduce((n, a) => n + a.problems.length, 0);
+    if (!count) return <p data-new-problems="0">The change causes no new problems.</p>;
+    return (
+      <>
+        <p data-new-problems={count}>The change would cause {plural(count, 'new problem')}: some things would no longer physically fit.</p>
+        {added.map((a) => (
+          <div key={a.id}>
+            {st.layouts.length > 1 && <p className="problems-where">In “{a.name}”: {plural(a.problems.length, 'new problem')}</p>}
+            <ProblemList problems={a.problems} />
+          </div>
+        ))}
+        <p>Nothing is moved: the problems stay outlined in red until you move things.</p>
+      </>
+    );
+  }
+
+
+  /** Apply a change to a saved item. Its copies follow (see the effect above); the message offers to take it back. */
+  function applySaved(entry: LibraryEntry, next: Saved, copies: number): boolean {
+    if (!custom.update(entry.id, next)) {
+      toast('Another saved item is exactly like that.', 'error');
+      return false;
+    }
+    const name = next.label.trim() || 'Custom item';
+    // Like a bin size, a saved item is the same in every layout: changing it is not on Ctrl+Z, so the message carries the way back.
+    if (copies) toast(`Updated "${name}" and ${copies === 1 ? 'its copy' : `its ${copies} copies`}.`, 'info', { label: 'Undo', run: () => void custom.update(entry.id, entry) });
+    else toast(`Saved "${name}".`);
+    return true;
+  }
+
+  /** Change a saved item (the pencil under CUSTOM). With copies anywhere, it asks first: how many, where, and what would stop fitting. */
+  function changeSaved(entry: LibraryEntry, next: Saved, done?: () => void) {
+    if (updateEntry(custom.entries, entry.id, next) === custom.entries) return toast('Another saved item is exactly like that.', 'error');
+    const usage = copyUsage(st.layouts, entry.id);
+    const copies = usage.reduce((n, u) => n + u.copies, 0);
+    if (!copies) {
+      if (applySaved(entry, next, 0)) done?.();
+      return;
+    }
+    setConfirmSpec({
+      title: `Update ${copies === 1 ? 'the copy' : `all ${copies} copies`} of “${entry.label}”?`,
+      body: (
+        <>
+          <p>Saved items are shared by every layout. This one has {copyWord(copies)} on your shelves, and {copies === 1 ? 'it changes' : 'they all change'} with it:</p>
+          {copiesList(usage)}
+          {problemsNote(newProblems(entry, next))}
+        </>
+      ),
+      confirm: 'Update all',
+      onConfirm: () => {
+        if (applySaved(entry, next, copies)) done?.();
+      },
+    });
+  }
+
+  /**
+   * Something a copy takes from its saved item was changed on the copy itself (in the inspector).
+   * Either every copy changes, through the saved item, or this one stops being a copy.
+   */
+  function changeCopy(item: CustomItem, patch: Partial<Saved>) {
+    const entry = custom.entries.find((e) => e.id === item.link);
+    if (!entry) return;
+    const next: Saved = { ...entry, ...patch };
+    const usage = copyUsage(st.layouts, entry.id);
+    const copies = usage.reduce((n, u) => n + u.copies, 0);
+    const twin = updateEntry(custom.entries, entry.id, next) === custom.entries;
+    const onlyThis = () => {
+      const from = layoutRef.current;
+      // It stands alone from here on: no longer a copy, with the change made to it. Out of a stack of copies it goes beside it, or to holding.
+      const { stacks: _stacks, ...own } = patch;
+      let r = updateItem(setLink(from, item.id, null), item.id, own);
+      if (!r.ok) return toast(r.reason ?? 'That size does not fit here.', 'error');
+      const f = findItem(from, item.id);
+      let moved = '';
+      if (f && f.column.items.length > 1) {
+        const out = f.ref.shelf ? moveToShelf(r.layout, { kind: 'item', itemId: item.id }, f.ref.shelf.id) : null;
+        r = out?.ok ? out : moveToHolding(r.layout, { kind: 'item', itemId: item.id });
+        moved = out?.ok ? ' It was taken off the stack and stands beside it.' : ' It was taken off the stack and is in the holding area.';
+      }
+      commit(r.layout);
+      nav.reveal(r.select ?? selection, r.layout);
+      const rest = copies - 1;
+      toast(`This one no longer follows “${entry.label}” in Custom: it is an item of its own now.${rest > 0 ? ` The other ${rest === 1 ? 'copy' : `${rest} copies`} did not change.` : ''}${moved}`);
+    };
+    setConfirmSpec({
+      title: `Change ${copies === 1 ? 'the saved item' : `all ${copies} copies`}, or only this one?`,
+      body: (
+        <>
+          <p>This item is a copy of the saved item “{entry.label}”, which {copies === 1 ? 'has no other copy' : <>has {copyWord(copies)}</>}:</p>
+          {copiesList(usage)}
+          {twin
+            ? <p>Another saved item is exactly like that already, so the saved item cannot be changed this way. You can still change only this one.</p>
+            : <><p><b>{copies === 1 ? 'Change the saved item' : `Change all ${copies} copies`}</b> changes the saved item, and every copy with it, in every layout.</p>{problemsNote(newProblems(entry, next))}</>}
+          <p><b>Only this one</b> changes this item alone. It then stops following the saved item, and later changes to “{entry.label}” no longer reach it.</p>
+        </>
+      ),
+      confirm: copies === 1 ? 'Change the saved item' : `Change all ${copies} copies`,
+      confirmDisabled: twin,
+      alt: { label: 'Only this one', run: onlyThis },
+      onConfirm: () => void applySaved(entry, next, copies),
+    });
+  }
+
+  /** Make an item that stands alone a copy of a saved item: the one just like it, saved now if it was not. */
+  function saveAsCopy(item: CustomItem) {
+    const { label, w, d, h, color } = item;
+    const r = custom.add({ label, w, d, h, color });
+    commit(setLink(layoutRef.current, item.id, r.entry.id));
+    toast(r.added ? `Saved "${r.entry.label}" to Custom. This item now follows it.` : `This item now follows "${r.entry.label}" in Custom.`);
+  }
+
+  const savedApi: SavedApi = { change: changeSaved, changeCopy, saveAsCopy, copies: (link) => copyUsage(st.layouts, link).reduce((n, u) => n + u.copies, 0) };
+
+  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast, custom, saved: savedApi, bins: binsApi };
 
   // A drag out of the rail has to reach the stage: where the rail is a drawer over it, the drawer gets out of the way.
   const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav, onLeaveRail: () => setRailOpen(false) });
@@ -356,25 +505,58 @@ export default function App() {
     nav.focusLabel();
   }
 
-  /** A click on a saved custom item: one more of it on the shelf in view (on the floor: items never stack), ready to be named. */
+  /**
+   * A click on a saved custom item: one more copy of it on the shelf in view. On the floor, unless
+   * its copies stack: then on the selected stack of them, or the rightmost one with room, first.
+   */
   function placeCustom(entry: LibraryEntry) {
     blurActive(true);
     const { label, w, d, h, color } = entry;
+    const copy = { label, w, d, h, color, link: entry.id, ...(entry.stacks ? { stacks: true } : {}) };
     // Too deep for this shelf as it was saved, but not turned a quarter: it goes in turned.
     const from = layoutRef.current;
-    const asked: DragPayload = { kind: 'new-item', item: entry };
+    const asked: DragPayload = { kind: 'new-item', item: copy };
     const turned = !!shelfId && turnToFit(from, asked, shelfId) !== asked;
-    const r = addItem(from, newItem({ label, h, color, ...(turned ? { w: d, d: w } : { w, d }) }), shelfId);
+    const r = addItem(from, newItem(copy), shelfId, columnOf(from, selection), turned);
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
-    run(r, !shelfId ? `"${label}" is in the holding area. Drag it onto a shelf.` : turned ? turnedToFit(from, asked, shelfId) : undefined);
-    nav.focusLabel();
+    // On a stack it stands as the stack does: only a copy put down on its own is turned.
+    const alone = r.select?.kind === 'column';
+    run(r, !shelfId ? `"${label}" is in the holding area. Drag it onto a shelf.` : turned && alone ? turnedToFit(from, asked, shelfId) : undefined);
+    // A copy has its saved item's name: there is nothing to name, and typing over it would ask about every copy.
   }
 
-  /** Deleting a saved item is not a change to the layout, so it has its own Undo, on the message that says it is gone. */
+  /**
+   * Delete a saved item. Its copies stay where they are and stop following it; with any, that is said first.
+   * It is not a change to one layout, so it has its own Undo, on the message that says it is gone.
+   */
   function deleteCustom(entry: LibraryEntry) {
-    const at = custom.remove(entry.id);
-    if (at < 0) return;
-    toast(`Deleted "${entry.label}" from Custom. The ones already placed stay.`, 'info', { label: 'Undo', run: () => custom.restore(entry, at) });
+    const usage = copyUsage(st.layouts, entry.id);
+    const copies = usage.reduce((n, u) => n + u.copies, 0);
+    const go = () => {
+      // Which items were its copies, so that Undo can make them copies again.
+      const were = new Map(st.layouts.map((l) => [l.id, new Set(copyIds(l, entry.id))]));
+      const at = custom.remove(entry.id);
+      if (at < 0) return;
+      const back = () => {
+        custom.restore(entry, at);
+        rewrite((l) => relink(l, were.get(l.id) ?? NO_IDS, entry.id));
+      };
+      toast(`Deleted "${entry.label}" from Custom.${copies ? ` ${copies === 1 ? 'Its copy stays where it is, as an item of its own' : `Its ${copies} copies stay where they are, as items of their own`}.` : ''}`, 'info', { label: 'Undo', run: back });
+    };
+    if (!copies) return go();
+    setConfirmSpec({
+      title: `Delete “${entry.label}” from Custom?`,
+      body: (
+        <>
+          <p>It has {copyWord(copies)} on your shelves:</p>
+          {copiesList(usage)}
+          <p>{copies === 1 ? 'The copy stays where it is, with its size, contents and ID. It stops' : 'The copies stay where they are, with their sizes, contents and IDs. They stop'} following a saved item: each becomes an item of its own, and no more of them can be stacked.</p>
+        </>
+      ),
+      confirm: 'Delete',
+      danger: true,
+      onConfirm: go,
+    });
   }
 
   const { openShelf } = nav;
@@ -461,8 +643,11 @@ export default function App() {
     }
     const { store, bins: joined, added, newBins } = addFromBackup(st.store, bins.current(), file);
     if (!bins.put(joined)) return;
-    st.replaceStore(store);
-    const items = custom.merge(file.library);
+    // Its saved items join the ones here, and the copies in its layouts follow them as they are called here.
+    const merged = custom.merge(file.library);
+    const fresh = new Set(added.map((l) => l.id));
+    st.replaceStore({ ...store, layouts: store.layouts.map((l) => (fresh.has(l.id) ? remapLinks(l, merged.ids) : l)) });
+    const items = merged.added;
     const shown = added.find((l) => l.id === store.activeId) ?? added[0];
     const extras = [newBins.length ? plural(newBins.length, 'bin size') : '', items ? plural(items, 'saved item') : ''].filter(Boolean);
     toast(`Added ${[n, ...extras].join(extras.length > 1 ? ', ' : ' and ')}. Now showing "${layoutName(shown)}".`);
@@ -507,8 +692,9 @@ export default function App() {
     } else {
       const taken = takeLayout(bins.current(), file.layout, file.types);
       if (!bins.put(taken.bins)) return;
-      st.replaceStore({ activeId: taken.layout.id, layouts: [taken.layout] });
-      custom.merge(file.library);
+      const merged = custom.merge(file.library);
+      const room = remapLinks(taken.layout, merged.ids);
+      st.replaceStore({ activeId: room.id, layouts: [room] });
       toast(`Restored "${layoutName(file.layout)}".`);
     }
     leaveFirstRun();
@@ -803,8 +989,10 @@ export default function App() {
             // The sizes the file came with join Custom bins (a size that is here already is not doubled), and so do its saved custom items.
             const taken = takeLayout(bins.current(), file, types);
             if (!bins.put(taken.bins)) return;
-            const l = taken.layout;
-            const items = custom.merge(library);
+            // Its saved items join the ones here; its copies follow them as they are called here.
+            const merged = custom.merge(library);
+            const l = remapLinks(taken.layout, merged.ids);
+            const items = merged.added;
             const also = [
               taken.newBins.length ? ` ${plural(taken.newBins.length, 'bin size')} added to Custom bins.` : '',
               items ? ` ${plural(items, 'saved item')} added to Custom.` : '',
@@ -847,6 +1035,7 @@ export default function App() {
 }
 
 const EMPTY = new Set<string>();
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /** The problems of a layout, as worded in `_units`: the unit in force (units.ts), named here so that they are worked out again when it changes. */
 const problemsIn = (layout: SizedLayout, _units: Units) => validateLayout(layout);
@@ -856,6 +1045,7 @@ const ZOOMS = [1, 1.5, 2, 3];
 function columnOf(layout: SizedLayout, sel: Selection): string | null {
   if (sel?.kind === 'column') return sel.columnId;
   if (sel?.kind === 'bin') return findBin(layout, sel.binId)?.ref.column.id ?? null;
+  if (sel?.kind === 'item') return findItem(layout, sel.itemId)?.column.id ?? null;
   return null;
 }
 

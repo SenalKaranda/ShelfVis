@@ -7,7 +7,7 @@ import { binRef, DEFAULT_SETTINGS, itemRef, layoutName, uid } from './defaults';
 import { LIBRARY_FIELD, type LibraryEntry } from './library';
 import { ImportError, LAYOUT_VERSION, migrate } from './migrate';
 import {
-  allColumns, columnDims, countBins, freeWidth, getType, isMixed, largestFree, locationCode, shelfLabel, sortedColumns,
+  allColumns, columnDims, countBins, freeWidth, getType, isMixed, itemBoxes, largestFree, locationCode, shelfLabel, sortedColumns,
   showsIds, stackBoxes, stackCode, structuralProblems, usableHeight, validateLayout,
 } from './rules';
 import { fmt, getUnits, lenText, unitSymbol, unitWord } from './units';
@@ -151,6 +151,8 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
     return {
       id: uniq(o.id, 'i-'), ref: ref(o.ref, 'I'), label, w: num(o.w, `"${label}" width`), d: num(o.d, `"${label}" depth`), h: num(o.h, `"${label}" height`),
       contents: str(o.contents), notes: str(o.notes), color: color(o.color, '#475569'),
+      // Which saved item it is a copy of. Whether there is such a saved item is for whoever has the library to say (links.ts).
+      ...(typeof o.link === 'string' && o.link.length > 0 && o.link.length < 100 ? { link: o.link, ...(o.stacks === true ? { stacks: true } : {}) } : {}),
     };
   };
   const parseColumns = (cols: unknown): Column[] => {
@@ -159,10 +161,13 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
     for (const c of cols) {
       if (!isObj(c)) continue;
       const x = c.x === undefined ? 0 : num(c.x, 'Column position', { allowZero: true, min: -10000 });
-      if (c.kind === 'item') out.push({ id: uniq(c.id, 'c-'), kind: 'item', x, item: parseItem(c.item) });
-      else if (c.kind === 'stack') {
+      const turned = c.turned === true ? { turned: true as const } : {};
+      if (c.kind === 'item') {
+        const items = Array.isArray(c.items) ? c.items.map(parseItem) : [];
+        if (items.length) out.push({ id: uniq(c.id, 'c-'), kind: 'item', x, items, ...turned });
+      } else if (c.kind === 'stack') {
         const bins = Array.isArray(c.bins) ? c.bins.map(parseBin) : [];
-        if (bins.length) out.push({ id: uniq(c.id, 'c-'), kind: 'stack', x, bins, ...(c.turned === true ? { turned: true } : {}) });
+        if (bins.length) out.push({ id: uniq(c.id, 'c-'), kind: 'stack', x, bins, ...turned });
       }
     }
     return out;
@@ -199,7 +204,7 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
     updatedAt: new Date().toISOString(),
   };
   for (const c of allColumns(layout)) {
-    if (c.kind === 'item') c.item.ref ||= itemRef(++layout.lastRef.item);
+    if (c.kind === 'item') for (const it of c.items) it.ref ||= itemRef(++layout.lastRef.item);
     else for (const b of c.bins) b.ref ||= binRef(++layout.lastRef.bin);
   }
   if (!opts.lenient) {
@@ -259,10 +264,13 @@ function rows(layout: SizedLayout): Row[] {
   const emit = (unit: Unit | null, shelf: Shelf | null, cols: Column[], colNo: (c: Column, i: number) => number) => {
     cols.forEach((c, i) => {
       if (c.kind === 'item') {
-        out.push({
-          id: c.item.ref, location: locationCode(layout, c.id), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: '',
-          kind: 'item', type: 'Custom', turned: false, label: c.item.label, contents: c.item.contents, notes: c.item.notes,
-          w: c.item.w, d: c.item.d, h: c.item.h, x: shelf ? c.x : '',
+        // Each item as it stands. One that is alone in its column has no level; the items of a stack are numbered from the bottom.
+        const stacked = c.items.length > 1;
+        itemBoxes(c).forEach(({ item: it, w, d, h }, ii) => {
+          out.push({
+            id: it.ref, location: locationCode(layout, c.id, stacked ? ii + 1 : undefined), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i),
+            level: stacked ? ii + 1 : '', kind: 'item', type: 'Custom', turned: !!c.turned, label: it.label, contents: it.contents, notes: it.notes, w, d, h, x: shelf ? c.x : '',
+          });
         });
       } else {
         // Each bin with its own size, as it stands: a turned stack has its bins' depth across the front.
@@ -318,10 +326,22 @@ function columnText(layout: SizedLayout, c: Column, code: (level?: number) => st
   const dims = columnDims(layout, c);
   // The permanent ID comes first, as its own column, when the layout shows IDs.
   const idCol = (ref: string) => (showsIds(layout) ? `${ref} ` : '');
+  if (c.kind === 'item' && c.items.length === 1) {
+    const [it] = c.items;
+    lines.push(`${indent}${prefix}${idCol(it.ref)}[${code()}] Custom item "${it.label}"${c.turned ? ', turned' : ''}  ${fmt(dims.w)} W × ${fmt(dims.d)} D × ${fmt(dims.h)} H`);
+    if (it.contents.trim()) lines.push(`${indent}    contents: ${oneLine(it.contents)}`);
+    if (it.notes.trim()) lines.push(`${indent}    notes: ${oneLine(it.notes)}`);
+    return lines;
+  }
   if (c.kind === 'item') {
-    lines.push(`${indent}${prefix}${idCol(c.item.ref)}[${code()}] Custom item "${c.item.label}"  ${fmt(c.item.w)} W × ${fmt(c.item.d)} D × ${fmt(c.item.h)} H`);
-    if (c.item.contents.trim()) lines.push(`${indent}    contents: ${oneLine(c.item.contents)}`);
-    if (c.item.notes.trim()) lines.push(`${indent}    notes: ${oneLine(c.item.notes)}`);
+    // A stack of copies of one saved item, top first like a stack of bins.
+    lines.push(`${indent}${prefix}Custom item "${c.items[0].label}" stack × ${c.items.length}${c.turned ? ', turned' : ''}  (${fmt(dims.w)} W × ${fmt(dims.d)} D, ${fmt(dims.h)} tall)`);
+    for (let i = c.items.length - 1; i >= 0; i--) {
+      const it = c.items[i];
+      lines.push(`${indent}    L${i + 1} ${idCol(it.ref)}[${code(i + 1)}] "${it.label}"`);
+      if (it.contents.trim()) lines.push(`${indent}       contents: ${oneLine(it.contents)}`);
+      if (it.notes.trim()) lines.push(`${indent}       notes: ${oneLine(it.notes)}`);
+    }
     return lines;
   }
   // The size is as the stack stands: turned, its depth is across the front. A mixed stack names the size of each bin.
@@ -383,8 +403,8 @@ export function exportText(layout: SizedLayout): string {
     L.push(`  ${t.code.padEnd(4)} ${name.padEnd(24)} ${String(n.total).padStart(3)} used (${n.placed} on shelves, ${n.holding} holding)${owned}`);
   }
   if (!listed) L.push('  No bins.');
-  const items = layout.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)).filter((c) => c.kind === 'item').length +
-    layout.holding.filter((c) => c.kind === 'item').length;
+  let items = 0;
+  for (const c of allColumns(layout)) if (c.kind === 'item') items += c.items.length;
   L.push(`  Custom items: ${items}`);
   L.push('');
 
@@ -397,7 +417,7 @@ export function exportText(layout: SizedLayout): string {
 
 export interface SearchHit {
   key: string;
-  select: { kind: 'bin'; binId: string } | { kind: 'column'; columnId: string };
+  select: { kind: 'bin'; binId: string } | { kind: 'item'; itemId: string } | { kind: 'column'; columnId: string };
   title: string;
   /** Permanent ID; null when the layout shows position codes only. */
   id: string | null;
@@ -408,7 +428,8 @@ export interface SearchHit {
 
 /**
  * Search all bins and items by label, contents, notes and bin type (each bin's own, in a mixed stack); "turned" finds
- * the bins of stacks that are. Returns matches with location and a snippet.
+ * the bins of stacks that are, and items that are. Each item of a stack of items is found on its own.
+ * Returns matches with location and a snippet.
  * Something that looks like an ID ("b-042", "B042", "b42") also finds that bin or item, listed first,
  * unless the layout shows position codes only.
  */
@@ -430,13 +451,17 @@ export function search(layout: SizedLayout, query: string): SearchHit[] {
   const visit = (unit: Unit | null, shelf: Shelf | null, cols: Column[]) => {
     for (const c of cols) {
       if (c.kind === 'item') {
-        const hay = [c.item.label, c.item.contents, c.item.notes].join('\n');
-        const byId = idMatch(c.item.ref);
-        if (byId || hay.toLowerCase().includes(q))
-          (byId === 2 ? exact : out).push({
-            key: c.id, select: { kind: 'column', columnId: c.id }, title: c.item.label || 'Custom item', id: ids ? c.item.ref : null,
-            where: shelfLabel(unit, shelf), code: locationCode(layout, c.id), snippet: snippet(hay, q),
-          });
+        const stacked = c.items.length > 1;
+        c.items.forEach((it, i) => {
+          const hay = [it.label, it.contents, it.notes, c.turned ? 'turned' : ''].join('\n');
+          const byId = idMatch(it.ref);
+          if (byId || hay.toLowerCase().includes(q))
+            (byId === 2 ? exact : out).push({
+              key: stacked ? it.id : c.id, select: stacked ? { kind: 'item', itemId: it.id } : { kind: 'column', columnId: c.id },
+              title: `${it.label || 'Custom item'}${c.turned ? ' · turned' : ''}`, id: ids ? it.ref : null,
+              where: shelfLabel(unit, shelf), code: locationCode(layout, c.id, stacked ? i + 1 : undefined), snippet: snippet(hay, q),
+            });
+        });
       } else {
         stackBoxes(layout, c).forEach(({ bin: b, type: t }, i) => {
           const hay = [b.label, b.contents, b.notes, t.code, c.turned ? 'turned' : ''].join('\n');

@@ -16,6 +16,13 @@
  *     `settings.stacking` says what may be stacked on what: 'identical' (all there was before) or
  *     'lid'. Nothing else changes: every bin keeps its id, its permanent ID, its place and its
  *     order, and a layout from before this version stacks only identical bins, as it always did.
+ *  5  A custom item's column holds a stack of items (`items`, bottom first) where it held one
+ *     (`item`), and may be `turned` like a stack of bins. An item may name the saved item it is a
+ *     copy of (`link`, the id of an entry of the Custom library) and say that copies of it stack
+ *     (`stacks`). Every item of an older layout is alone in its column, with the id, the permanent
+ *     ID, the place and the order it had. Which of them are copies of a saved item is not for
+ *     this file to say: it has no library. Whoever reads the layout links the ones that match a
+ *     saved item exactly (links.ts, linkItems).
  *
  * migrate() takes the parsed JSON of any version this build knows and returns
  * it in the newest shape. It runs before the file has been checked, so it
@@ -25,7 +32,10 @@ import { catalogEntry, LEGACY_READYSPACE } from './catalog';
 import { binRef, itemRef } from './defaults';
 
 /** The version this build writes. */
-export const LAYOUT_VERSION = 4;
+export const LAYOUT_VERSION = 5;
+
+/** The version from which a placed item names the saved item it is a copy of: the items of an older layout are linked by whoever reads it (links.ts). */
+export const LINKS_SINCE = 5;
 
 /** A layout file that cannot be read. The message is written for the person importing it. */
 export class ImportError extends Error {}
@@ -126,6 +136,26 @@ function v3to4(raw: Json): Json {
   return { ...raw, version: 4, settings: { ...(isObj(raw.settings) ? raw.settings : {}), stacking: 'identical' }, units, holding: perBin(raw.holding) };
 }
 
+/** The columns given, each item's column holding its one item as a stack of one. */
+const stacked = (cols: unknown): unknown =>
+  !Array.isArray(cols)
+    ? cols
+    : cols.map((c) => {
+        if (!isObj(c) || c.kind !== 'item' || Array.isArray(c.items)) return c;
+        const { item, ...rest } = c;
+        return { ...rest, items: [item] };
+      });
+
+/** 4 → 5. The one item of an item's column becomes its stack of one. Nothing is linked and nothing is turned. */
+function v4to5(raw: Json): Json {
+  const units = !Array.isArray(raw.units)
+    ? raw.units
+    : raw.units.map((u) =>
+        !isObj(u) || !Array.isArray(u.shelves) ? u : { ...u, shelves: u.shelves.map((s) => (isObj(s) ? { ...s, columns: stacked(s.columns) } : s)) },
+      );
+  return { ...raw, version: 5, units, holding: stacked(raw.holding) };
+}
+
 /**
  * Bring a parsed layout file up to LAYOUT_VERSION, one version at a time.
  * The input is not changed. Throws ImportError for a version this build does not know.
@@ -135,6 +165,7 @@ export function migrate(raw: Json): Json {
   if (out.version === 1) out = v1to2(out);
   if (out.version === 2) out = v2to3(out);
   if (out.version === 3) out = v3to4(out);
+  if (out.version === 4) out = v4to5(out);
   if (out.version === LAYOUT_VERSION) return out;
   const v = raw.version;
   throw new ImportError(

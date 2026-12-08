@@ -4,13 +4,17 @@
  *
  * Layouts are under STORE_KEY and the bin sizes under their own key (bins.ts). Both are read
  * together when the app starts (loadEverything), because a layout from before sizes were shared
- * brings its own sizes, which have to go into the registry there and then.
+ * brings its own sizes, which have to go into the registry there and then. The Custom library is
+ * read with them: the custom items of a layout are made to agree with the saved items they are
+ * copies of (links.ts), and in a layout from before copies followed a saved item, the ones that
+ * match one exactly become its copies.
  */
 import { adoptTypes, binTypes, loadBins, remapTypes, saveBins, type BinRegistry, type FileBinType } from './bins';
 import { defaultLayout, layoutName } from './defaults';
-import { LIBRARY_FIELD, LIBRARY_KEY } from './library';
+import { LIBRARY_FIELD, LIBRARY_KEY, libraryReadable, loadLibrary } from './library';
+import { linkItems, syncLinks } from './links';
 import { parseSavedLayout } from './io';
-import { ImportError, LAYOUT_VERSION } from './migrate';
+import { ImportError, LAYOUT_VERSION, LINKS_SINCE } from './migrate';
 import { problemKey, validateLayout } from './rules';
 import { sized } from './sized';
 import type { BinType, Layout } from './types';
@@ -241,6 +245,8 @@ function readStore(registry: BinRegistry): Read {
     let outdated = false;
     /** Layouts from before sizes were shared, with what they brought. */
     const older: Array<{ layout: Layout; types: FileBinType[]; ids: Map<string, string> }> = [];
+    // A library that cannot be read says nothing about which saved items exist: the copies are then left exactly as they are.
+    const library = libraryReadable() ? loadLibrary() : null;
     const mine = new Set<string>();
     const renamed: BinsNotice['renamed'] = [];
     if (Array.isArray(parsed.layouts)) {
@@ -250,9 +256,11 @@ function readStore(registry: BinRegistry): Read {
           // The sizes it brought go into the registry; its stacks then point at them there.
           const taken = adoptTypes(bins, read.types, { colors: true });
           bins = taken.registry;
-          const layout = remapTypes(read.layout, taken.ids);
+          const sizedUp = remapTypes(read.layout, taken.ids);
+          // Its copies say what their saved items say; before there were copies, the items that are exactly a saved item become its copies.
+          const layout = library ? syncLinks(read.from < LINKS_SINCE ? linkItems(sizedUp, library) : sizedUp, library) : sizedUp;
           layouts.push(layout);
-          if (read.from < LAYOUT_VERSION || read.types.length) upgraded = true;
+          if (read.from < LAYOUT_VERSION || read.types.length || layout !== sizedUp) upgraded = true;
           if (read.from < LAYOUT_VERSION) outdated = true;
           if (read.from < SHARED_SIZES) {
             older.push({ layout, types: read.types, ids: taken.ids });

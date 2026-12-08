@@ -83,7 +83,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
       if (!info) return;
       /** From the rail: an ADD card or a saved custom item, not something that is in the layout already. */
       const isNew = payload.kind === 'new-bin' || payload.kind === 'new-item';
-      const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'column' ? [payload.columnId] : []);
+      const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'item' ? [payload.itemId] : payload.kind === 'column' ? [payload.columnId] : []);
       const s = {
         active: false, result: null as DropResult | null, where: null as DragUI['where'], spring: null as string | null, springTimer: 0,
         /** What would be dropped: the payload, or (something new, over a shelf it is too deep for) the payload turned to fit. */
@@ -153,7 +153,8 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         const away = land(r, s.result.shelfId ?? null, isNew);
         // Turned to fit, and standing on the floor that way (on a stack it stands as the stack does).
         if (s.payload !== payload && s.result.mode === 'floor' && s.result.shelfId) toast(turnedToFit(layoutNow(), payload, s.result.shelfId));
-        if (isNew && !away) nav.focusLabel();
+        // A new bin is ready to be named. A copy of a saved item has that item's name already.
+        if (isNew && !away && payload.kind !== 'new-item') nav.focusLabel();
       };
       const up = () => finish(true);
       const cancel = () => finish(false);

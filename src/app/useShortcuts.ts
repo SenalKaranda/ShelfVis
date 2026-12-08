@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { duplicate, nudge, rotate, type OpResult } from '../model/ops';
 import { fromUnits } from '../model/units';
-import { findBin } from '../model/rules';
+import { findBin, findItem } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { controlOwnsKey, isTyping } from './focus';
@@ -96,7 +96,7 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     s.remove(selection);
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selection && selection.kind !== 'shelf') {
     e.preventDefault();
-    const colId = selection.kind === 'column' ? selection.columnId : findBin(layout, selection.binId)?.ref.column.id;
+    const colId = selection.kind === 'column' ? selection.columnId : selection.kind === 'item' ? findItem(layout, selection.itemId)?.column.id : findBin(layout, selection.binId)?.ref.column.id;
     if (!colId) return;
     // Shift moves a whole inch (or centimetre, when that is the unit shown); otherwise one snap step.
     const amount = (e.shiftKey ? fromUnits(1) : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);

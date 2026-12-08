@@ -7,7 +7,7 @@ import {
   type DragPayload, type DropTarget,
 } from './rules';
 import { fourUnits, reopen, testRoom } from './testing';
-import type { SizedLayout, Selection, Settings, StackColumn } from './types';
+import type { ItemColumn, SizedLayout, Selection, Settings, StackColumn } from './types';
 
 /** Resolve a drop at a target and apply it, as the drag controller does. */
 const drop = (layout: SizedLayout, payload: DragPayload, target: DropTarget) => applyDrop(layout, payload, resolveDrop(layout, payload, target));
@@ -292,7 +292,7 @@ describe('stacking', () => {
     const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.S }, { area: 'shelf', shelfId: tier.id, x: 8, y: 7 });
     expect(r).toMatchObject({ ok: true, mode: 'floor', x: 8, moves: [{ columnId: bag.id, x: 12.25 }] });
     // with nowhere for the bag to go, it is refused, and the reason says nothing sits on an item
-    const wide = must(updateItem(layout, bag.id, { w: 68 })).layout;
+    const wide = must(updateItem(layout, (bag as ItemColumn).items[0].id, { w: 68 })).layout;
     const full = resolveDrop(wide, { kind: 'new-bin', typeId: T.S }, { area: 'shelf', shelfId: tier.id, x: 8, y: 7 });
     expect(full.ok).toBe(false);
     expect(full.reason).toBe('Nothing can sit on a custom item ("Bag"). No room to push things aside: S bin needs 4", and only 1.75" is free on this shelf.');
@@ -599,9 +599,10 @@ describe('editing & validation', () => {
     let { layout, tier } = setup();
     layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier.id)).layout;
     layout = must(addBin(layout, T.XL, tier.id)).layout;
-    const itemCol = layout.units[0].shelves[1].columns.find((c) => c.kind === 'item')!;
-    expect(updateItem(layout, itemCol.id, { w: 20 }).ok).toBe(false);
-    expect(updateItem(layout, itemCol.id, { label: 'Work laptop' }).ok).toBe(true);
+    const itemCol = layout.units[0].shelves[1].columns.find((c) => c.kind === 'item') as ItemColumn;
+    expect(updateItem(layout, itemCol.items[0].id, { w: 20 })).toMatchObject({ ok: false, reason: expect.stringMatching(/^Overlaps the XL bin/) });
+    expect(updateItem(layout, itemCol.items[0].id, { label: 'Work laptop' }).ok).toBe(true);
+    expect(updateItem(layout, 'no-such-item', { label: 'x' }).ok).toBe(false);
   });
 
   it('nudges within limits only', () => {

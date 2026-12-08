@@ -6,7 +6,9 @@ const stack = (id: string, x: number, bins: string[], typeId = 'tote') => ({ id,
 const item = (id: string, x: number, label: string) => ({ id, kind: 'item', x, item: { id: 'i-' + id, label, w: 10, d: 8, h: 2, contents: '', notes: '', color: '#475569' } });
 const shelf = (id: string, columns: unknown[]) => ({ id, name: id, code: id.toUpperCase(), w: 70, d: 22, h: 17, open: false, columns });
 /** A copy with every permanent ID taken out again. */
-const strip = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, val: unknown) => (k === 'ref' || k === 'typeId' ? undefined : val)));
+/** Without what later versions added or moved: IDs, the size a stack or bin names, and (4 → 5) an item's column holding a list of one. */
+const strip = (v: unknown): unknown =>
+  JSON.parse(JSON.stringify(v, (k, val: unknown) => (k === 'ref' || k === 'typeId' ? undefined : k === 'item' ? [val] : val)).replaceAll('"item":[', '"items":['));
 
 /** A version-1 file as the first release wrote it: no IDs, no counter, no `codes` setting. Its one bin size is the owner's own. */
 function v1() {
@@ -36,19 +38,19 @@ function v1() {
 
 /** [internal id, permanent ID] of everything, in file order. */
 function refs(layout: Record<string, unknown>) {
-  type Col = { kind: string; bins?: Array<{ id: string; ref: string }>; item?: { id: string; ref: string } };
+  type Col = { kind: string; bins?: Array<{ id: string; ref: string }>; items?: Array<{ id: string; ref: string }> };
   const cols = [
     ...(layout.units as Array<{ shelves: Array<{ columns: Col[] }> }>).flatMap((u) => u.shelves.flatMap((s) => s.columns)),
     ...(layout.holding as Col[]),
   ];
-  return Object.fromEntries(cols.flatMap((c) => (c.kind === 'item' ? [[c.item!.id, c.item!.ref]] : c.bins!.map((b) => [b.id, b.ref]))));
+  return Object.fromEntries(cols.flatMap((c) => (c.kind === 'item' ? c.items!.map((i) => [i.id, i.ref]) : c.bins!.map((b) => [b.id, b.ref]))));
 }
 
 describe('migrate 1 → 2 (and on to today’s version)', () => {
   it('gives every bin and item an ID in reading order: units, shelves top to bottom, columns left to right, levels bottom to top, then holding', () => {
     const out = migrate(v1());
-    expect(out.version).toBe(4);
-    expect(LAYOUT_VERSION).toBe(4);
+    expect(out.version).toBe(5);
+    expect(LAYOUT_VERSION).toBe(5);
     expect(refs(out)).toEqual({
       // Unit 1 › top: left stack, the laptop, right stack
       l1: 'B-001', l2: 'B-002', l3: 'B-003', 'i-c-mid': 'I-001', r1: 'B-004', r2: 'B-005',
@@ -93,7 +95,7 @@ describe('migrate 1 → 2 (and on to today’s version)', () => {
   it('leaves malformed parts for the parser to report instead of throwing', () => {
     const odd = { schema: 'shelfvis', version: 1, units: [null, { shelves: 'nope' }, { shelves: [null, { columns: [null, { kind: 'stack', bins: 'x' }, { kind: 'stack', x: 'a', bins: [null, {}] }] }] }], holding: 7 };
     const out = migrate(odd);
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     expect(out.holding).toBe(7);
     expect(out.lastRef).toEqual({ bin: 1, item: 0 });
   });
@@ -140,7 +142,7 @@ const untyped = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, val: u
 describe('migrate 2 → 3: the old ReadySpace sizes become the catalog’s', () => {
   it('each of the seven old ids, still under its code, gets the catalog id, name and numbers', () => {
     const out = migrate(v2());
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     expect(types(out).slice(0, 7).map((t) => [t.id, t.code, t.name, t.w, t.d, t.h, t.overlap])).toEqual([
       ['rs-xl', 'XL', 'ReadySpace Extra-Large', 16.5, 14.75, 7, 0],
       ['rs-l', 'L', 'ReadySpace Large', 8.25, 14.75, 7, 0],
@@ -208,7 +210,7 @@ describe('migrate 2 → 3: the old ReadySpace sizes become the catalog’s', () 
     expect(migrate(v2())).toEqual(a);
     const old = { ...v1(), binTypes: OLD_READYSPACE, units: [], holding: [stack('c-hold', 0, ['e'], 'bt-mt')] };
     const out = migrate(old);
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     expect(typeIds(out)).toEqual({ 'c-hold': 'rs-mt' });
     expect((out.holding as Array<{ bins: Array<{ ref: string }> }>)[0].bins[0].ref).toBe('B-001');
   });
@@ -216,9 +218,9 @@ describe('migrate 2 → 3: the old ReadySpace sizes become the catalog’s', () 
   it('leaves malformed parts for the parser to report instead of throwing', () => {
     const odd = { schema: 'shelfvis', version: 2, binTypes: [null, 7, { id: 'bt-xl' }, { id: 'bt-l', code: 5 }], units: [null, { shelves: [null, { columns: 'x' }] }], holding: [null, { kind: 'stack', typeId: 7 }] };
     const out = migrate(odd);
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     expect(out.binTypes).toEqual(odd.binTypes);
-    expect(migrate({ schema: 'shelfvis', version: 2, binTypes: 'none', units: 3, holding: null })).toMatchObject({ version: 4, binTypes: 'none', units: 3, holding: null });
+    expect(migrate({ schema: 'shelfvis', version: 2, binTypes: 'none', units: 3, holding: null })).toMatchObject({ version: 5, binTypes: 'none', units: 3, holding: null });
   });
 });
 
@@ -247,7 +249,7 @@ function v3() {
 describe('migrate 3 → 4: each bin names its own size', () => {
   it('the size a stack named is the size of each of its bins, and the stack no longer names one', () => {
     const out = migrate(v3());
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     const cols = [...(out.units as Array<{ shelves: Array<{ columns: Stack[] }> }>)[0].shelves[0].columns, ...(out.holding as Stack[])];
     expect(cols.filter((c) => 'bins' in c).map((c) => [c.id, 'typeId' in c, c.bins.map((x) => [x.id, x.typeId])])).toEqual([
       ['c-xl', false, [['a', 'rs-xl'], ['b', 'rs-xl']]],
@@ -277,7 +279,7 @@ describe('migrate 3 → 4: each bin names its own size', () => {
     expect(file).toEqual(snapshot);
     const odd = { schema: 'shelfvis', version: 3, units: [null, { shelves: [null, { columns: 'x' }, { columns: [null, { kind: 'stack', typeId: 't', bins: 'x' }, { kind: 'stack', typeId: 't', bins: [null, { id: 'b' }] }] }] }], holding: 7 };
     const out = migrate(odd) as { version: number; holding: unknown; units: Array<null | { shelves: Array<null | { columns: unknown }> }> };
-    expect(out.version).toBe(4);
+    expect(out.version).toBe(5);
     expect(out.holding).toBe(7);
     // a bin that is not one still gets the size its stack named: the parser makes an empty bin of it, as it always did
     expect(out.units[1]!.shelves[2]!.columns).toEqual([null, { kind: 'stack', typeId: 't', bins: 'x' }, { kind: 'stack', bins: [{ typeId: 't' }, { id: 'b', typeId: 't' }] }]);
@@ -291,9 +293,9 @@ describe('migrate: versions', () => {
   });
 
   it('refuses a file from a newer version with a message that says what to do', () => {
-    const newer = { ...v1(), version: 5 };
+    const newer = { ...v1(), version: 6 };
     expect(() => migrate(newer)).toThrow(ImportError);
-    expect(() => migrate(newer)).toThrow('This layout was saved by a newer version of ShelfVis (layout version 5; this one reads up to version 4). Reload the page to update, then try again.');
+    expect(() => migrate(newer)).toThrow('This layout was saved by a newer version of ShelfVis (layout version 6; this one reads up to version 5). Reload the page to update, then try again.');
   });
 
   it('refuses a missing or nonsense version', () => {

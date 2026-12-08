@@ -1,11 +1,12 @@
-import { ArrowRightLeft, BookmarkCheck, BookmarkPlus, Copy, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { ArrowRightLeft, BookmarkPlus, Copy, Inbox, Layers, Link2, RotateCw, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { BinRegistry, MyBin } from '../model/bins';
 import { groupTag } from '../model/catalog';
+import type { LibraryEntry, Saved } from '../model/library';
 import { duplicate, moveToHolding, rotate, updateBin, updateItem, type OpResult } from '../model/ops';
-import { binType, columnDims, findBin, findColumn, isMixed, locationCode, showsIds, stackCode, stackDims, typeOf, usableHeight, type DragPayload } from '../model/rules';
+import { binType, columnDims, findBin, findColumn, findItem, isMixed, locationCode, showsIds, stackCode, stackDims, typeOf, usableHeight, type DragPayload } from '../model/rules';
 import { fmt, len, unitSymbol } from '../model/units';
-import type { SizedLayout, Selection, StackColumn } from '../model/types';
+import type { Column, CustomItem, SizedLayout, Selection, StackColumn } from '../model/types';
 import type { Library } from '../state/useLibrary';
 import { BinGlyph, ChipsInput, LengthField, Swatches } from './ui';
 
@@ -25,8 +26,26 @@ export interface Api {
   toast: (msg: string, kind?: 'info' | 'error') => void;
   /** The Custom library: custom items saved to place again, shared by every layout. */
   custom: Library;
+  /** Changing saved items and the copies that follow them. */
+  saved: SavedApi;
   /** The bin sizes: the same for every layout. */
   bins: BinsApi;
+}
+
+/** Saved custom items and their copies. Like bin sizes, none of it is part of a layout's undo history, except where it says so. */
+export interface SavedApi {
+  /** Change a saved item. With copies in any layout it asks first (how many, where, what would stop fitting). `done` is called once the change is made. */
+  change: (entry: LibraryEntry, next: Saved, done?: () => void) => void;
+  /**
+   * Something a copy takes from its saved item was changed on the copy: ask whether every copy
+   * changes (through the saved item), or only this one, which then stops being a copy (an
+   * ordinary change to the layout, with its undo step).
+   */
+  changeCopy: (item: CustomItem, patch: Partial<Saved>) => void;
+  /** Make an item that stands alone a copy of the saved item just like it, saving it first if there is none. */
+  saveAsCopy: (item: CustomItem) => void;
+  /** How many copies of a saved item there are, in all layouts. */
+  copies: (link: string) => number;
 }
 
 /** Changing the bin registry from a dialog. None of it is part of a layout's undo history. */
@@ -105,11 +124,11 @@ function RotateButton({ api, selection, what }: { api: Api; selection: Selection
   );
 }
 
-/** Under a turned stack: how it stands now, and where an open front has gone. */
-function TurnedNote({ layout, col }: { layout: SizedLayout; col: StackColumn }) {
+/** Under a turned stack or item: how it stands now, and where an open front has gone. */
+function TurnedNote({ layout, col }: { layout: SizedLayout; col: Column }) {
   if (!col.turned) return null;
   const d = columnDims(layout, col);
-  const open = col.bins.some((b) => binType(layout, b).frontOpening);
+  const open = col.kind === 'stack' && col.bins.some((b) => binType(layout, b).frontOpening);
   return (
     <p className="turned-note" data-turned-note="">
       <RotateCw size={13} /> Turned: {len(d.w)} across the front, {len(d.d)} deep.
@@ -120,6 +139,7 @@ function TurnedNote({ layout, col }: { layout: SizedLayout; col: StackColumn }) 
 
 /** Whether the inspector has anything to show: it only ever shows a bin, a stack or an item. */
 export function inspects(layout: SizedLayout, selection: Selection): boolean {
+  if (selection?.kind === 'item') return !!findItem(layout, selection.itemId);
   return selection?.kind === 'bin' ? !!findBin(layout, selection.binId) : selection?.kind === 'column' ? !!findColumn(layout, selection.columnId) : false;
 }
 
@@ -203,66 +223,34 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
     }
   }
 
+  // One item: an item of a stack, or the column of an item that stands alone.
+  const one = selection?.kind === 'item' ? findItem(layout, selection.itemId) : null;
+  const lone = selection?.kind === 'column' ? findColumn(layout, selection.columnId) : null;
+  const shown = one ?? (lone?.column.kind === 'item' && lone.column.items.length === 1 ? findItem(layout, lone.column.items[0].id) : null);
+  if (shown && selection) return <ItemPanel key={`item:${shown.item.id}`} api={api} selection={selection} found={shown} labelRef={labelRef} onClose={close} />;
+
   if (selection?.kind === 'column') {
     const ref = findColumn(layout, selection.columnId);
     if (ref) {
       const c = ref.column;
       const here = ref.shelf?.id ?? null;
       if (c.kind === 'item') {
-        const it = c.item;
-        const setDim = (patch: Partial<typeof it>) => {
-          const r = updateItem(layout, c.id, patch);
-          if (r.ok) api.commit(r.layout);
-          else api.toast(r.reason ?? 'That size does not fit here.', 'error');
-        };
+        const dims = columnDims(layout, c);
+        const max = ref.shelf ? usableHeight(layout, ref.shelf) : null;
         return (
-          <div className="panel" key={`item:${c.id}`}>
-            <Head glyph={<BinGlyph color={it.color} w={it.w} h={it.h} maxW={Math.max(it.w, maxW)} maxH={Math.max(it.h, maxH)} item />} eyebrow="Custom item" id={ids ? it.ref : undefined} code={locationCode(layout, c.id)} onClose={close} />
-            <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item…" aria-label="Label"
-              onChange={(e) => api.commit(updateItem(layout, c.id, { label: e.target.value }).layout, `${c.id}:label`)} />
-            <div className="dims">
-              <LengthField label="Width" value={it.w} onCommit={(w) => setDim({ w })} />
-              <LengthField label="Depth" value={it.d} onCommit={(d) => setDim({ d })} />
-              <LengthField label="Height" value={it.h} onCommit={(h) => setDim({ h })} />
-            </div>
+          <div className="panel" key={`items:${c.id}`}>
+            <Head glyph={<BinGlyph color={c.items[0].color} w={dims.w} h={dims.h} maxW={Math.max(dims.w, maxW)} maxH={Math.max(dims.h, maxH)} item />}
+              eyebrow={`Stack of ${c.items.length} · ${c.items[0].label || 'Custom item'} · ${len(dims.h)} tall${c.turned ? ' · turned' : ''}`} code={locationCode(layout, c.id)} onClose={close} />
+            <ItemLevels api={api} col={c} />
+            <p className="muted small">{len(dims.h)}{max !== null && ` of ${len(max)} max`} · {fmt(dims.w)}×{fmt(dims.d)} {unitSymbol()} footprint</p>
             <div className="actions">
-              <button className="btn btn-sm" onClick={() => api.run(rotate(layout, selection))} title="Turn it a quarter: swap width and depth (R)"><RotateCw size={14} /> Rotate</button>
-              <button className="btn btn-sm" onClick={() => setDim({ h: it.d, d: it.h })} title="Swap height and depth">Stand / lay flat</button>
+              <RotateButton api={api} selection={selection} what="the whole stack" />
+              {ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Stack moved to holding.')}><Inbox size={15} /> Holding</button>}
+              <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> Delete stack</button>
             </div>
-            <div className="field">
-              <span className="field-label">Contents</span>
-              <ChipsInput value={it.contents} onChange={(v) => api.commit(updateItem(layout, c.id, { contents: v }).layout, `${c.id}:contents`)} placeholder="Type an item, press Enter" />
-            </div>
-            <div className="field">
-              <span className="field-label">Notes</span>
-              <textarea className="soft" rows={2} value={it.notes} placeholder="Optional" onChange={(e) => api.commit(updateItem(layout, c.id, { notes: e.target.value }).layout, `${c.id}:notes`)} />
-            </div>
-            <div className="field">
-              <span className="field-label">Colour</span>
-              <Swatches value={it.color} onChange={(col) => api.commit(updateItem(layout, c.id, { color: col ?? '#475569' }).layout)} />
-            </div>
-            <div className="actions">
-              <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')}><Copy size={15} /> Duplicate</button>
-              {here && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Moved to holding.')}><Inbox size={15} /> Holding</button>}
-              <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> Delete</button>
-            </div>
-            <div className="actions">
-              {api.custom.has(it) ? (
-                <span className="in-custom" title="An item with this label, size and colour is saved under Custom in the left rail."><BookmarkCheck size={15} /> Saved in Custom</span>
-              ) : (
-                <button
-                  className="btn"
-                  onClick={() => {
-                    api.custom.add(it);
-                    api.toast(`Saved "${it.label.trim() || 'Custom item'}" to Custom.`);
-                  }}
-                  title="Keep its label, size and colour under Custom in the left rail, to place more of them in any layout. This item itself stays as it is."
-                >
-                  <BookmarkPlus size={15} /> Save to Custom
-                </button>
-              )}
-            </div>
+            <TurnedNote layout={layout} col={c} />
             <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
+            <p className="tip">Shift+drag any item to move its whole stack.</p>
           </div>
         );
       }
@@ -298,4 +286,147 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
   }
 
   return null;
+}
+
+/** The items of a stack of items, top first, each a button that selects it. */
+function ItemLevels({ api, col, on }: { api: Api; col: Extract<Column, { kind: 'item' }>; on?: string }) {
+  const ids = showsIds(api.layout);
+  return (
+    <ol className="levels">
+      {[...col.items].reverse().map((x, i) => (
+        <li key={x.id}>
+          <button className={'level' + (x.id === on ? ' on' : '')} onClick={() => api.select({ kind: 'item', itemId: x.id })}>
+            <span className="level-no">L{col.items.length - i}</span>
+            <span className="level-label">{x.contents.split('\n').find((l) => l.trim()) || x.label || <span className="muted">no label</span>}</span>
+            {ids && <span className="level-id">{x.ref}</span>}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * The name of a copy. Typing here does not change anything by itself: what is typed is offered
+ * when the field is left (or on Enter), because it is the saved item's name, and the answer may
+ * be "every copy" or "only this one".
+ */
+function CopyLabel({ item, labelRef, onCommit }: { item: CustomItem; labelRef: RefObject<HTMLInputElement | null>; onCommit: (label: string) => void }) {
+  const [text, setText] = useState(item.label);
+  // The copy's name changed under the field (every copy was renamed): show the new one.
+  const [shown, setShown] = useState(item.label);
+  if (shown !== item.label) {
+    setShown(item.label);
+    setText(item.label);
+  }
+  const commit = () => {
+    const label = text.trim();
+    // Whatever is decided, the field shows the name the copy really has.
+    setText(item.label);
+    if (label && label !== item.label) onCommit(label);
+  };
+  return (
+    <input ref={labelRef} className="title-input" value={text} placeholder="Name this item…" aria-label="Label" onChange={(e) => setText(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') setText(item.label);
+      }} />
+  );
+}
+
+/** Everything about one custom item: one that stands alone, or one of a stack of copies. */
+function ItemPanel({ api, selection, found, labelRef, onClose }: {
+  api: Api; selection: NonNullable<Selection>; found: NonNullable<ReturnType<typeof findItem>>; labelRef: RefObject<HTMLInputElement | null>; onClose: () => void;
+}) {
+  const { layout } = api;
+  const { item: it, column: c, ref } = found;
+  const ids = showsIds(layout);
+  const here = ref.shelf?.id ?? null;
+  const stacked = c.items.length > 1;
+  const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
+  const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
+  /** The saved item it is a copy of, if it is one. */
+  const entry = it.link === undefined ? null : (api.custom.entries.find((e) => e.id === it.link) ?? null);
+  const copies = entry ? api.saved.copies(entry.id) : 0;
+  const twin = entry ? null : api.custom.find(it);
+  const payload: DragPayload = stacked ? { kind: 'item', itemId: it.id } : { kind: 'column', columnId: c.id };
+  /** A change to what a copy takes from its saved item is asked about; on an item of its own it is just made. */
+  const change = (patch: Partial<Pick<CustomItem, 'label' | 'w' | 'd' | 'h' | 'color'>>, key?: string) => {
+    if (entry) return api.saved.changeCopy(it, patch);
+    const r = updateItem(layout, it.id, patch);
+    if (r.ok) api.commit(r.layout, key);
+    else api.toast(r.reason ?? 'That size does not fit here.', 'error');
+  };
+  const own = (patch: Partial<Pick<CustomItem, 'contents' | 'notes'>>, key: string) => api.commit(updateItem(layout, it.id, patch).layout, `${it.id}:${key}`);
+  const stackH = columnDims(layout, c).h;
+  const max = ref.shelf ? usableHeight(layout, ref.shelf) : null;
+  return (
+    <div className="panel">
+      <Head glyph={<BinGlyph color={it.color} w={it.w} h={it.h} maxW={Math.max(it.w, maxW)} maxH={Math.max(it.h, maxH)} item />}
+        eyebrow={`Custom item${entry ? ' · copy' : ''}${c.turned ? ' · turned' : ''}`} id={ids ? it.ref : undefined} code={locationCode(layout, c.id, stacked ? found.itemIndex + 1 : undefined)} onClose={onClose} />
+      {entry
+        ? <CopyLabel item={it} labelRef={labelRef} onCommit={(label) => change({ label })} />
+        : <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item…" aria-label="Label" onChange={(e) => change({ label: e.target.value }, `${it.id}:label`)} />}
+      {entry && (
+        <p className="link-note" data-linked="" title="Its name, size and colour are the saved item’s. Change one here and you are asked whether every copy changes, or only this one.">
+          <Link2 size={14} />
+          <span>Copy of <b>“{entry.label}”</b> in Custom · {copies === 1 ? 'the only copy' : `${copies} copies`}. Name, size and colour follow the saved item.</span>
+        </p>
+      )}
+      <div className="dims">
+        <LengthField label="Width" value={it.w} onCommit={(w) => change({ w })} />
+        <LengthField label="Depth" value={it.d} onCommit={(d) => change({ d })} />
+        <LengthField label="Height" value={it.h} onCommit={(h) => change({ h })} />
+      </div>
+      <div className="actions">
+        <button className="btn btn-sm" onClick={() => api.run(rotate(layout, selection))} title={`Turn ${stacked ? 'the whole stack' : 'it'} a quarter, so its depth is across the front (R)`}><RotateCw size={14} /> Rotate</button>
+        <button className="btn btn-sm" onClick={() => change({ h: it.d, d: it.h })} title="Swap height and depth">Stand / lay flat</button>
+      </div>
+      <TurnedNote layout={layout} col={c} />
+      <div className="field">
+        <span className="field-label">Contents</span>
+        <ChipsInput value={it.contents} onChange={(v) => own({ contents: v }, 'contents')} placeholder="Type an item, press Enter" />
+      </div>
+      <div className="field">
+        <span className="field-label">Notes</span>
+        <textarea className="soft" rows={2} value={it.notes} placeholder="Optional" onChange={(e) => own({ notes: e.target.value }, 'notes')} />
+      </div>
+      <div className="field">
+        <span className="field-label">Colour</span>
+        <Swatches value={it.color} onChange={(col) => change({ color: col ?? '#475569' })} />
+      </div>
+      {entry && (
+        <label className="switch" title="Copies of this saved item can be put on top of each other, like identical bins. Nothing else goes on them.">
+          <input type="checkbox" checked={!!entry.stacks} onChange={(e) => api.saved.changeCopy(it, { stacks: e.target.checked })} />
+          <span>Copies stack <span className="muted">copies of “{entry.label}” go on each other</span></span>
+        </label>
+      )}
+      <div className="actions">
+        <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')} title="Duplicate (Ctrl+D)"><Copy size={15} /> Duplicate</button>
+        {here && <button className="btn" onClick={() => api.run(moveToHolding(layout, payload), 'Moved to holding.')}><Inbox size={15} /> Holding</button>}
+        <button className="btn btn-danger" onClick={() => api.remove(selection)} title="Delete (Del)"><Trash2 size={15} /> Delete</button>
+      </div>
+      {!entry && (
+        <div className="actions">
+          <button className="btn" onClick={() => api.saved.saveAsCopy(it)}
+            title={twin
+              ? 'An item with this label, size and colour is saved under Custom. This one becomes a copy of it: it then follows the saved item.'
+              : 'Keep its label, size and colour under Custom in the left rail, to place more of them in any layout. This item becomes its first copy.'}>
+            <BookmarkPlus size={15} /> {twin ? 'Follow the saved item' : 'Save to Custom'}
+          </button>
+        </div>
+      )}
+      <MoveTo api={api} payload={payload} here={here} />
+      {stacked && (
+        <section className="sub">
+          <div className="sub-head">
+            <span><Layers size={14} /> Stack of {c.items.length}</span>
+            <span className="muted">{len(stackH)}{max !== null && ` / ${len(max)} max`}</span>
+          </div>
+          <ItemLevels api={api} col={c} on={it.id} />
+          <button className="btn btn-ghost btn-sm" onClick={() => api.select({ kind: 'column', columnId: c.id })}>Select whole stack</button>
+        </section>
+      )}
+    </div>
+  );
 }

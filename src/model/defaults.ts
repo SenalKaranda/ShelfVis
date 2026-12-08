@@ -71,7 +71,7 @@ const DEFAULT_UNIT: UnitShape = { w: 70, d: 22, tiers: [17, 17, 17], top: 24 };
 export function defaultLayout(name = DEFAULT_LAYOUT_NAME): Layout {
   return {
     schema: 'shelfvis',
-    version: 4,
+    version: 5,
     id: uid('l-'),
     name,
     settings: { ...DEFAULT_SETTINGS },
