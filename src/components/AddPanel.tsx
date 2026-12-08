@@ -109,11 +109,14 @@ function GroupChecklist({ groups, shown, onShow }: {
   const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  /** Where the button was when the list opened. */
+  const opened = useRef({ left: 0, bottom: 0 });
   const ticked = groups.filter((g) => shown[g.id]);
   const summary = ticked.length === groups.length ? 'All bins' : ticked.length === 0 ? 'Nothing ticked' : ticked.map((g) => g.label).join(', ');
 
   function show() {
     const r = trigger.current!.getBoundingClientRect();
+    opened.current = { left: r.left, bottom: r.bottom };
     setAt({ left: r.left, top: r.bottom + 4, width: r.width });
     setOpen(true);
   }
@@ -123,8 +126,12 @@ function GroupChecklist({ groups, shown, onShow }: {
     list.current?.querySelector<HTMLElement>('input')?.focus();
     const outside = (e: Event) => !(e.target instanceof Node && wrap.current?.contains(e.target));
     const onPointer = (e: PointerEvent) => outside(e) && setOpen(false);
-    // The page moving under a list that stays where it is: close it.
-    const onScroll = (e: Event) => outside(e) && setOpen(false);
+    // The button moving away under a list that stays where it is: close it. (The cards below scrolling, as they do
+    // when a group is unticked and the list of them gets shorter, moves nothing that matters.)
+    const onScroll = () => {
+      const r = trigger.current?.getBoundingClientRect();
+      if (r && (Math.abs(r.left - opened.current.left) > 2 || Math.abs(r.bottom - opened.current.bottom) > 2)) setOpen(false);
+    };
     const onResize = () => setOpen(false);
     // Before anything around it hears Esc.
     const onKey = (e: KeyboardEvent) => {
