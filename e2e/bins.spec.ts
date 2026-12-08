@@ -221,6 +221,25 @@ test.describe('Custom bins', () => {
     expect((await savedBins(page))!.owned).toEqual({ 'rs-s': 20, 'akro-30239': 4 });
   });
 
+  test('"In plan" is this layout’s count; with other layouts, its hover says how many each of them has', async ({ page }) => {
+    await openWith(page); // 9 XL in the plan
+    await openSetup(page, 'Bins');
+    const xl = binRow(page, 'ReadySpace', 'XL').locator('[data-in-plan]');
+    await expect(xl).toHaveText('9');
+    // one layout: nothing else to say
+    expect(await xl.getAttribute('title')).toBeNull();
+    await dialogs(page).getByRole('button', { name: 'Done' }).click();
+
+    await newLayout(page);
+    await place(page, 'XL');
+    await place(page, 'XL');
+    await openSetup(page, 'Bins');
+    // this layout's number, not the sum: layouts are often other plans for the same room
+    await expect(xl).toHaveText('2');
+    await expect(xl).toHaveAttribute('title', 'In this layout: 2 · Demo storage room: 9');
+    await expect(binRow(page, 'AkroBins', '30239').locator('[data-in-plan]')).toHaveAttribute('title', 'In this layout: 0 · Demo storage room: 0');
+  });
+
   test('a new size that stops bins from fitting is asked about first, and says in which layouts', async ({ page }) => {
     await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
     await gotoShelf(page, SHELF.U3_T2);

@@ -29,6 +29,8 @@ export function BinTypeTable(p: {
   onRemove?: (t: BinRow) => void;
   /** Bins of each size in the plan, by type id. Giving it adds the columns for sizes in use: stack overlap, owned, colour, in plan. */
   counts?: Map<string, { total: number }>;
+  /** What the "In plan" number's hover says, by type id: how many each layout has. Only where there are other layouts. */
+  inPlan?: (typeId: string) => string;
   /** What is wrong with a row, by type id: something to say under its code, or sizes that are missing. */
   problems?: Map<string, { code?: string; sizes?: boolean }>;
   /** Something to know about a row that is not wrong with it, by type id. Said under its code. */
@@ -138,7 +140,7 @@ export function BinTypeTable(p: {
                     )}
                     <td><LengthField name={`How many ${t.code} you own`} value={t.owned ?? null} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => p.onOwned?.(t, null)} onCommit={(owned) => p.onOwned?.(t, owned)} width={58} /></td>
                     <td><input type="color" value={t.color} onChange={(e) => p.onColor?.(t, e.target.value)} aria-label="Colour" /></td>
-                    <td className="num">{p.counts?.get(t.id)?.total ?? 0}</td>
+                    <td className="num" title={p.inPlan?.(t.id)} data-in-plan="">{p.counts?.get(t.id)?.total ?? 0}</td>
                   </>
                 )}
                 <td className="nowrap">

@@ -77,11 +77,18 @@ export function ProblemList({ problems }: { problems: Problem[] }) {
  * Nothing here belongs to one layout: a change is a change in all of them.
  *
  * `focus` is the id of a size to start on: the one whose card under CUSTOM asked to be changed.
+ * `layouts` are all the layouts as they are stored: "In plan" is this layout's count, and its
+ * hover says how many each of the others has (they are alternative plans for one room, often,
+ * so the numbers are not added up).
  */
-export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | null; onClose: () => void }) {
+export function BinsModal({ api, layouts, focus, onClose }: { api: Api; layouts: ReadonlyArray<Layout>; focus?: string | null; onClose: () => void }) {
   const { layout, bins } = api;
   const reg = bins.registry;
   const counts = countBins(layout);
+  const others = useMemo(() => layouts.filter((l) => l.id !== layout.id).map((l) => ({ name: layoutName(l), used: usedTypes(l) })), [layouts, layout.id]);
+  const inPlan = others.length
+    ? (id: string) => [`In this layout: ${counts.get(id)?.total ?? 0}`, ...others.map((o) => `${o.name}: ${o.used.get(id) ?? 0}`)].join(' · ')
+    : undefined;
   const types = binTypes(reg);
   const rows = (group: string): BinRow[] => types.filter((t) => t.group === group);
   const notes = new Map(reg.mine.flatMap((m) => {
@@ -122,7 +129,7 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
       <section className="bin-group" aria-label="Custom bins">
         <h4>Custom bins <span className="muted">sizes of your own, shared by all your layouts</span></h4>
         {reg.mine.length > 0 ? (
-          <BinTypeTable types={rows('mine')} counts={counts} notes={notes} checkCode={(t, code) => codeProblem(reg.mine, t.id, code)}
+          <BinTypeTable types={rows('mine')} counts={counts} inPlan={inPlan} notes={notes} checkCode={(t, code) => codeProblem(reg.mine, t.id, code)}
             onChange={change} onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))}
             onRemove={(t) => bins.remove(t.id)}
             lids={{ choices: (t) => lidChoices(reg, t.id), value: (t) => lidChoice(reg, t.id), onSet: (t, value) => bins.resize(setLid(reg, t.id, value), `what ${t.code} stacks with`) }} />
@@ -141,7 +148,7 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
       {CATALOG.map((line) => (
         <section className="bin-group" key={line.id} aria-label={line.label}>
           <h4>{line.label} <span className="muted">built in: {line.bins.length} sizes, as the maker publishes them</span></h4>
-          <BinTypeTable types={rows(line.id)} counts={counts} fixed
+          <BinTypeTable types={rows(line.id)} counts={counts} inPlan={inPlan} fixed
             onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))} onCopy={copy} lids={line.bins.some((b) => b.lid) ? { said: sharesLidWith } : undefined} />
         </section>
       ))}

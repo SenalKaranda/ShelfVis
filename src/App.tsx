@@ -1084,7 +1084,7 @@ export default function App() {
       <Toasts toasts={toasts} onDismiss={dismissToast} />
 
       {modal === 'bins' && (
-        <BinsModal api={api} focus={binsFocus} onClose={() => {
+        <BinsModal api={api} layouts={st.layouts} focus={binsFocus} onClose={() => {
           setModal(null);
           setBinsFocus(null);
         }} />
