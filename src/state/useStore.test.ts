@@ -59,3 +59,45 @@ describe('undo history', () => {
     expect(s.store.layouts).toHaveLength(1);
   });
 });
+
+const settle = (l: Layout): Layout => (l.settings.snap === 2 ? l : { ...l, settings: { ...l.settings, snap: 2 } });
+
+describe('a change that is the same in every layout (a saved item changed, and its copies with it)', () => {
+  it('reaches every layout and what undo and redo would bring back, and is no undo step itself', () => {
+    let s = start();
+    s = rename(s, 'One', 0);
+    s = rename(s, 'Two', 5000);
+    s = reducer(s, { type: 'undo' });
+    const other = defaultLayout('Second');
+    expect([s.past.length, s.future.length]).toEqual([1, 1]);
+    s = reducer(s, { type: 'rewrite', change: settle, quiet: false });
+    expect([s.past.length, s.future.length]).toEqual([1, 1]);
+    expect(cur(s).settings.snap).toBe(2);
+    expect(s.past[0].settings.snap).toBe(2);
+    expect(s.future[0].settings.snap).toBe(2);
+    // undo and redo bring back the layouts as they were otherwise, with the change still in them
+    s = reducer(s, { type: 'undo' });
+    expect(cur(s).settings.snap).toBe(2);
+    s = reducer(s, { type: 'redo' });
+    s = reducer(s, { type: 'redo' });
+    expect([cur(s).name, cur(s).settings.snap]).toEqual(['Two', 2]);
+    // every layout, not only the one that is open
+    s = reducer(s, { type: 'add', layout: other });
+    s = reducer(s, { type: 'rewrite', change: (l) => ({ ...l, name: l.name + '!' }), quiet: false });
+    expect(s.store.layouts.map((l) => l.name)).toEqual(['Two!', 'Second!']);
+  });
+
+  it('with nothing to change, nothing changes: the very same state comes back', () => {
+    let s = start();
+    s = reducer(s, { type: 'rewrite', change: settle, quiet: false });
+    expect(reducer(s, { type: 'rewrite', change: settle, quiet: false })).toBe(s);
+  });
+
+  it('repeating what another tab did marks the result as not this tab’s to save', () => {
+    const s = reducer(start(), { type: 'rewrite', change: settle, quiet: true });
+    expect(s.quiet).toBe(s.store);
+    // the next change made here is this tab's again
+    const next = rename(s, 'Mine', 0);
+    expect(next.quiet).not.toBe(next.store);
+  });
+});
