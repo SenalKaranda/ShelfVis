@@ -3,10 +3,12 @@ import demoV1 from '../../e2e/fixtures/demo-v1.shelfvis.json' with { type: 'json
 import demoV2 from '../../e2e/fixtures/demo-v2.shelfvis.json' with { type: 'json' };
 import demoV3 from '../../e2e/fixtures/demo.shelfvis.json' with { type: 'json' };
 import { BINS_KEY, binTypes, emptyBins, saveBins, usedTypes, type BinRegistry, type MyBin } from './bins';
+import { readImportFile } from './backup';
 import { defaultLayout } from './defaults';
+import { LIBRARY_KEY } from './library';
 import { problemKey, validateLayout } from './rules';
 import { sized } from './sized';
-import { clearNotice, clearSkipped, loadEverything, readNotice, readSkipped, saveStore, sizeChanges, STORE_KEY, type Store } from './storage';
+import { clearNotice, clearSkipped, loadEverything, originalAsBackup, readNotice, readSkipped, saveStore, sizeChanges, STORE_KEY, type Store } from './storage';
 import { fakeStorage } from './testing';
 import type { Layout } from './types';
 
@@ -246,6 +248,30 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     expect(again.store).toEqual(r.store);
     expect(again.bins).toEqual(r.bins);
     expect(data).toEqual(before);
+  });
+
+  it('keeps the text saved before, once, and offers it as a backup file that imports to the same layouts', () => {
+    const original = data.get(STORE_KEY)!;
+    data.set(LIBRARY_KEY, JSON.stringify([{ id: 't-1', label: 'Monitor', w: 25, d: 6, h: 18, color: '#0d9488' }]));
+    const r = loadEverything();
+    expect(data.get(STORE_KEY + '.before-v3')).toBe(original);
+    // a later upgrade (another old layout put into storage) does not replace the first copy
+    data.set(STORE_KEY, original);
+    loadEverything();
+    expect(data.get(STORE_KEY + '.before-v3')).toBe(original);
+    const file = readImportFile(originalAsBackup()!);
+    expect(file.kind).toBe('backup');
+    if (file.kind !== 'backup') return;
+    expect(file.backup.layouts).toEqual(r.store.layouts);
+    expect(file.backup.activeId).toBe(r.store.activeId);
+    expect(file.backup.library.map((e) => e.label)).toEqual(['Monitor']);
+  });
+
+  it('keeps no copy when nothing older was saved', () => {
+    data.clear();
+    data.set(STORE_KEY, JSON.stringify(twoLayouts()));
+    loadEverything();
+    expect(originalAsBackup()).toBeNull();
   });
 
   it('leaves a note of what happened, once: it is there until dismissed, and is not written again', () => {

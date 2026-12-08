@@ -40,7 +40,7 @@ import {
 } from './model/rules';
 import { freeName, ownerRoom } from './model/setup';
 import { sized } from './model/sized';
-import { clearNotice, loadEverything, readNotice, readSkipped, type BinsNotice } from './model/storage';
+import { clearNotice, loadEverything, originalAsBackup, readNotice, readSkipped, type BinsNotice } from './model/storage';
 import type { BinGroup, Layout, Selection, SizedLayout } from './model/types';
 import { download, stamp } from './render/download';
 import { useBackupState } from './state/useBackupState';
@@ -819,6 +819,7 @@ function columnOf(layout: SizedLayout, sel: Selection): string | null {
 function BinsNoticeBanner({ notice, onProblems, onDismiss }: { notice: BinsNotice; onProblems?: () => void; onDismiss: () => void }) {
   const { resized, mine, renamed, problems } = notice;
   const count = problems.reduce((n, x) => n + x.count, 0);
+  const [original] = useState(originalAsBackup);
   return (
     <div className="banner banner-info" aria-label="What happened to your bin sizes">
       <span>
@@ -831,6 +832,12 @@ function BinsNoticeBanner({ notice, onProblems, onDismiss }: { notice: BinsNotic
           : <>Nothing was moved or deleted.</>}
       </span>
       {onProblems && <button className="btn btn-sm" onClick={onProblems}>Show problems</button>}
+      {original && (
+        <button className="btn btn-sm" title="Your layouts exactly as they were saved before this update, as a backup file that Export → Backup & import can read"
+          onClick={() => download(`shelfvis-before-update-${stamp()}.json`, original, 'application/json')}>
+          Download data from before
+        </button>
+      )}
       <button className="btn btn-sm" onClick={onDismiss}>Got it</button>
     </div>
   );

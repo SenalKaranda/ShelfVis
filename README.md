@@ -81,6 +81,8 @@ Until layout version 3, every layout carried its own list of bin sizes. When She
 
 The first time this happens to the data in a browser, a message at the top says so (which sizes changed, what went to My bins, how many new problems) until you press **Got it**. For a file, the import preview says it before anything changes.
 
+Before the browser's data is rewritten, the text as it was is kept, once, under `shelfvis.v1.before-v3`. **Download data from before** in that message gives it as a full backup file (backup version 1, with your Custom library), which Export → Backup & import can read. Importing it goes through the same steps again, so it is a copy to keep, not a way back to the old numbers.
+
 ## Screen sizes
 
 The layout is made for a laptop, 1280 to 1440 px wide, and has room to spare on anything larger.

@@ -426,6 +426,13 @@ test.describe('data from before bin sizes were built in', () => {
     await banner(page).getByRole('button', { name: 'Show problems' }).click();
     await expect(problems).toHaveClass(/flash/);
 
+    // what was saved before is kept, and comes as a backup file of exactly those layouts
+    const before = await downloadFrom(page, () => banner(page).getByRole('button', { name: 'Download data from before' }).click());
+    expect(before.name).toMatch(/^shelfvis-before-update-\d{4}-\d{2}-\d{2}\.json$/);
+    const file = JSON.parse(before.text) as { schema: string; version: number; activeId: string; layouts: unknown[] };
+    expect([file.schema, file.version, file.activeId]).toEqual(['shelfvis-backup', 1, room.id]);
+    expect(file.layouts).toEqual([room, garage]);
+
     // it is said once: it stays until "Got it", and does not come back
     await page.reload();
     await expect(banner(page)).toBeVisible();

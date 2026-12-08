@@ -8,6 +8,7 @@
  */
 import { adoptTypes, binTypes, loadBins, remapTypes, saveBins, type BinRegistry, type FileBinType } from './bins';
 import { defaultLayout, layoutName } from './defaults';
+import { LIBRARY_FIELD, LIBRARY_KEY } from './library';
 import { parseSavedLayout } from './io';
 import { ImportError, LAYOUT_VERSION } from './migrate';
 import { problemKey, validateLayout } from './rules';
@@ -19,6 +20,12 @@ export const STORE_KEY = 'shelfvis.v1';
 const CORRUPT_KEY = STORE_KEY + '.corrupt-backup';
 /** Saved layouts that could not be read are kept here instead of being dropped. */
 const SKIPPED_KEY = STORE_KEY + '.skipped';
+/**
+ * The saved text as it was before layouts from before shared bin sizes were brought up to date.
+ * Written once, the first time that happens, and never changed or removed: if the upgrade got
+ * something wrong, the original is still here (and the notice offers it as a backup file).
+ */
+const BEFORE_V3_KEY = STORE_KEY + '.before-v3';
 
 export interface Store {
   activeId: string;
@@ -130,6 +137,34 @@ export function readNotice(): BinsNotice | null {
       renamed: list(v.renamed).flatMap((r) => (isRecord(r) ? [{ from: String(r.from), to: String(r.to) }] : [])),
       problems: list(v.problems).flatMap((p) => (isRecord(p) && typeof p.count === 'number' ? [{ layout: String(p.layout), count: p.count }] : [])),
     };
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the text saved before the upgrade, unless a copy is kept already (the first one is the original). */
+function keepOriginal(raw: string): void {
+  try {
+    if (localStorage.getItem(BEFORE_V3_KEY) === null) localStorage.setItem(BEFORE_V3_KEY, raw);
+  } catch {
+    /* storage is full: the upgrade goes ahead, as it would have on the next change anyway */
+  }
+}
+
+/**
+ * The layouts saved before the upgrade, as a full backup file (version 1, which is what that
+ * version of ShelfVis wrote) that Export → Backup & import can read. Null when no copy was kept.
+ */
+export function originalAsBackup(now: Date = new Date()): string | null {
+  try {
+    const raw = localStorage.getItem(BEFORE_V3_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { activeId?: unknown; layouts?: unknown };
+    if (!Array.isArray(saved.layouts) || !saved.layouts.length) return null;
+    // The Custom library was not touched by the upgrade: today's is the same, and "Replace everything" with this file must not empty it.
+    let library: unknown = [];
+    try { library = JSON.parse(localStorage.getItem(LIBRARY_KEY) ?? '[]'); } catch { /* none */ }
+    return JSON.stringify({ schema: 'shelfvis-backup', version: 1, exportedAt: now.toISOString(), activeId: saved.activeId ?? null, layouts: saved.layouts, [LIBRARY_FIELD]: library }, null, 1);
   } catch {
     return null;
   }
@@ -285,6 +320,7 @@ export function loadEverything(): Boot {
       if (wroteBins.conflict && attempt < 2) continue;
       return boot;
     }
+    if (notice && read.raw) keepOriginal(read.raw);
     const wroteStore = saveStore(read.store, read.raw);
     if (!wroteStore.ok) {
       if (wroteStore.conflict && attempt < 2) continue;
