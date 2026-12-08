@@ -2,7 +2,7 @@ import { computeGeometry } from '../render/geometry';
 import { RackDrawing } from '../render/RackDrawing';
 import type { VisualScope } from '../render/download';
 import { layoutName } from '../model/defaults';
-import { binType, countBins, errorColumnIds, getType, locationCode, showsIds, sortedColumns, validateLayout } from '../model/rules';
+import { backNote, binType, countBins, EPS, errorColumnIds, getType, locationCode, showsIds, sortedColumns, validateLayout } from '../model/rules';
 import { fmt, lenText, unitWord } from '../model/units';
 import type { Column, SizedLayout } from '../model/types';
 
@@ -18,31 +18,21 @@ function Rows({ layout, cols }: { layout: SizedLayout; cols: Column[] }) {
   return (
     <>
       {cols.flatMap((c) =>
-        c.kind === 'item'
-          ? [...c.items.keys()].reverse().map((i) => {
-              const it = c.items[i];
-              return (
-                <tr key={it.id}>
-                  {ids && <td className="mono"><b>{it.ref}</b></td>}
-                  <td className="mono">{locationCode(layout, c.id, c.items.length > 1 ? i + 1 : undefined)}</td>
-                  <td>Item{c.turned ? ', turned' : ''}</td>
-                  <td><b>{it.label}</b></td>
-                  <td>{[it.contents.replace(/\n+/g, ', '), it.notes].filter(Boolean).join(' — ')}</td>
-                </tr>
-              );
-            })
-          : [...c.bins.keys()].reverse().map((i) => {
-              const b = c.bins[i];
-              return (
-                <tr key={b.id}>
-                  {ids && <td className="mono"><b>{b.ref}</b></td>}
-                  <td className="mono">{locationCode(layout, c.id, i + 1)}</td>
-                  <td>{binType(layout, b).code}{c.turned ? ', turned' : ''}</td>
-                  <td><b>{b.label || '—'}</b></td>
-                  <td>{[b.contents.replace(/\n+/g, ', '), b.notes].filter(Boolean).join(' — ')}</td>
-                </tr>
-              );
-            }),
+        [...c.things.keys()].reverse().map((i) => {
+          const t = c.things[i];
+          // A thing that stands alone needs no level; a bin always had one.
+          const level = t.kind === 'bin' || c.things.length > 1 ? i + 1 : undefined;
+          const type = `${t.kind === 'bin' ? binType(layout, t).code : 'Item'}${t.turned ? ', turned' : ''}`;
+          return (
+            <tr key={t.id}>
+              {ids && <td className="mono"><b>{t.ref}</b></td>}
+              <td className="mono">{locationCode(layout, c.id, level)}{c.z > EPS && <span className="print-back"> · {backNote(c)}</span>}</td>
+              <td>{type}</td>
+              <td><b>{t.label || '—'}</b></td>
+              <td>{[t.contents.replace(/\n+/g, ', '), t.notes].filter(Boolean).join(' — ')}</td>
+            </tr>
+          );
+        }),
       )}
     </>
   );

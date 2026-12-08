@@ -6,7 +6,7 @@ import {
 } from './bins';
 import { defaultLayout, PALETTE } from './defaults';
 import { addBin } from './ops';
-import { validateLayout } from './rules';
+import { binsOf, isBin, validateLayout } from './rules';
 import { bare, sized } from './sized';
 import { fakeStorage } from './testing';
 import type { Layout } from './types';
@@ -261,7 +261,7 @@ describe('who uses a size: the guard on deleting one', () => {
 });
 
 /** The stacks on the first tier: which, where, and the bins in each. */
-const bins = (l: Layout) => l.units[0].shelves[1].columns.map((c) => c.kind === 'stack' && [c.id, c.x, c.bins.map(({ typeId: _size, ...b }) => b)]);
+const bins = (l: Layout) => l.units[0].shelves[1].columns.map((c) => isBin(c.things[0]) && [c.id, c.x, binsOf(c).map(({ typeId: _size, ...b }) => b)]);
 
 describe('taking sizes in from a file or an older layout', () => {
   it('a catalog id is that catalog size, whatever numbers came with it', () => {

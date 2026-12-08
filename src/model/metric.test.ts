@@ -98,12 +98,12 @@ describe('messages and exports, in centimetres', () => {
   it('the CSV names the unit in its headings and gives centimetres to a tenth; in inches it gives the stored numbers', () => {
     const { l } = room();
     const [head, first] = exportCSV(l).replace('﻿', '').split('\r\n');
-    expect(head).toContain('Width (cm),Depth (cm),Height (cm),From left (cm),Turned');
-    expect(first.endsWith(',41.9,37.5,17.8,0,')).toBe(true);
+    expect(head).toContain('Width (cm),Depth (cm),Height (cm),From left (cm),Turned,From front (cm)');
+    expect(first.endsWith(',41.9,37.5,17.8,0,,0')).toBe(true);
     setUnits('in');
     const [inHead, inFirst] = exportCSV(l).replace('﻿', '').split('\r\n');
-    expect(inHead).toContain('Width (in),Depth (in),Height (in),From left (in)');
-    expect(inFirst.endsWith(',16.5,14.75,7,0,')).toBe(true);
+    expect(inHead).toContain('Width (in),Depth (in),Height (in),From left (in),Turned,From front (in)');
+    expect(inFirst.endsWith(',16.5,14.75,7,0,,0')).toBe(true);
   });
 
   it('showing a layout in centimetres writes nothing to it', () => {

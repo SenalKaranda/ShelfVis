@@ -1,7 +1,7 @@
 import { ChevronsUp, Inbox } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { StartDrag } from '../app/useDragController';
-import { columnDims, showsIds, stackCode, typeOf } from '../model/rules';
+import { binType, columnDims, columnTurned, isMixed, showsIds, stackCode, thingColor } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 
 interface Props {
@@ -53,21 +53,23 @@ export function HoldingBar({ layout, selection, holdHot, onStartDrag, onSelect }
             {layout.holding.length === 0 && <span className="hold-empty">Drop here to take off the shelf</span>}
           {layout.holding.map((c) => {
             const d = columnDims(layout, c);
+            const [first] = c.things;
+            const n = c.things.length;
             const isSel =
               (selection?.kind === 'column' && selection.columnId === c.id) ||
-              (selection?.kind === 'bin' && c.kind === 'stack' && c.bins.some((b) => b.id === selection.binId)) ||
-              (selection?.kind === 'item' && c.kind === 'item' && c.items.some((it) => it.id === selection.itemId));
-            const color = c.kind === 'item' ? c.items[0].color : (c.bins[0].color ?? typeOf(layout, c).color);
-            const title = c.kind === 'item' ? c.items[0].label : c.bins[0].label || typeOf(layout, c).code;
-            const n = c.kind === 'item' ? c.items.length : c.bins.length;
-            const sub = `${c.kind === 'item' ? 'item' : stackCode(layout, c)}${n > 1 ? ` ×${n}` : ''}${c.turned ? ', turned' : ''}`;
-            // One thing has one ID; a taller stack lists its bins' IDs in the tooltip, bottom first.
-            const refs = c.kind === 'item' ? c.items.map((it) => it.ref) : c.bins.map((b) => b.ref);
+              (selection?.kind === 'bin' && c.things.some((t) => t.id === selection.binId)) ||
+              (selection?.kind === 'item' && c.things.some((t) => t.id === selection.itemId));
+            const color = thingColor(layout, first);
+            const title = first.kind === 'item' ? first.label : first.label || binType(layout, first).code;
+            const what = first.kind === 'item' && !isMixed(c) ? 'item' : stackCode(layout, c);
+            const sub = `${what}${n > 1 ? ` ×${n}` : ''}${columnTurned(c) ? ', turned' : ''}`;
+            // One thing has one ID; a taller stack lists its things' IDs in the tooltip, bottom first.
+            const refs = c.things.map((t) => t.ref);
             const id = ids && n === 1 ? refs[0] : null;
             const stackIds = ids && n > 1 ? ` · ${refs.join(', ')}` : '';
             // A lone bin is picked as a bin; Shift (or a taller stack / an item) picks the whole column.
             const target = (shift: boolean) =>
-              c.kind === 'stack' && c.bins.length === 1 && !shift ? ({ kind: 'bin', binId: c.bins[0].id } as const) : ({ kind: 'column', columnId: c.id } as const);
+              first.kind === 'bin' && n === 1 && !shift ? ({ kind: 'bin', binId: first.id } as const) : ({ kind: 'column', columnId: c.id } as const);
             return (
               <button
                 key={c.id}

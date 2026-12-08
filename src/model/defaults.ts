@@ -31,10 +31,10 @@ export function layoutName(l: { name: string }): string {
 }
 
 /**
- * Rules a new layout starts with: neighbours may touch and stacks may fill the
- * whole clear height. Layouts that already exist keep whatever they were saved with.
+ * Rules a new layout starts with: neighbours may touch, stacks may fill the
+ * whole clear height, and smaller things may stand on larger ones with a flat top. Layouts that already exist keep whatever they were saved with.
  */
-export const DEFAULT_SETTINGS: Settings = { gap: 0, headroom: 0, snap: 0.25, codes: 'id+position', stacking: 'identical' };
+export const DEFAULT_SETTINGS: Settings = { gap: 0, headroom: 0, snap: 0.25, codes: 'id+position', stacking: 'identical', freeStack: true };
 
 /** Permanent IDs as shown: B-001 for the first bin, I-001 for the first custom item. */
 export const binRef = (n: number) => `B-${String(n).padStart(3, '0')}`;
@@ -71,7 +71,7 @@ const DEFAULT_UNIT: UnitShape = { w: 70, d: 22, tiers: [17, 17, 17], top: 24 };
 export function defaultLayout(name = DEFAULT_LAYOUT_NAME): Layout {
   return {
     schema: 'shelfvis',
-    version: 5,
+    version: 6,
     id: uid('l-'),
     name,
     settings: { ...DEFAULT_SETTINGS },

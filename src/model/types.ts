@@ -3,7 +3,8 @@
  *
  * Conventions
  *  - w = width across the front (left → right)
- *  - d = depth (front → back). Bins are always placed flush with the shelf front.
+ *  - d = depth (front → back). Things are put down at the shelf's front edge, and can be
+ *    moved back from it afterwards (Column.z).
  *  - h = height
  *  - Shelf.h is the CLEAR height (shelf surface → underside of the shelf above,
  *    or for an open top, the usable height up to the ceiling).
@@ -47,9 +48,26 @@ export interface BinType {
   frontOpening?: boolean;
   /** A box with a lid on top, drawn as one. */
   lidded?: boolean;
+  /**
+   * It has a flat top that carries things: smaller things may stand on it, in a layout that
+   * allows that (Settings.freeStack). The catalog says so for its lidded lines; the owner says so
+   * for one of their own ("Flat top"). Absent for an open bin, which takes only its own size.
+   */
+  flatTop?: boolean;
 }
 
-export interface Bin {
+/**
+ * What a thing on a shelf has whatever it is: whether it stands turned a quarter (its depth
+ * across the front and its width front to back). Each thing of a column has its own turn: one
+ * that stands on a larger one may be turned where the one below is not.
+ */
+interface Standing {
+  /** Turned 90° on the shelf. Absent for a thing that stands as its size is listed. */
+  turned?: boolean;
+}
+
+export interface Bin extends Standing {
+  kind: 'bin';
   /** Internal identity, used for selection and drawing. Never shown. */
   id: string;
   /**
@@ -66,11 +84,13 @@ export interface Bin {
   color: string | null;
 }
 
-export interface CustomItem {
+export interface CustomItem extends Standing {
+  kind: 'item';
   id: string;
   /** Permanent ID, as for bins: "I-001", "I-002"… */
   ref: string;
   label: string;
+  /** Its size as it is listed, not as it stands (see `turned`). */
   w: number;
   d: number;
   h: number;
@@ -79,50 +99,39 @@ export interface CustomItem {
   color: string;
   /**
    * The saved item (an entry of the Custom library, by its id) this one is a copy of. A copy
-   * follows its saved item: its label, size, colour and `stacks` are the saved item's, and are
-   * rewritten here whenever that changes (links.ts). Contents, notes, the ID and where it stands
-   * are its own. Absent for an item that stands alone.
+   * follows its saved item: its label, size, colour, `stacks` and `noTop` are the saved item's,
+   * and are rewritten here whenever that changes (links.ts). Contents, notes, the ID and where it
+   * stands are its own. Absent for an item that stands alone.
    */
   link?: string;
   /** Copies of its saved item may be stacked on each other ("Copies stack"). Only ever set on a copy (see `link`). */
   stacks?: boolean;
+  /**
+   * "Nothing goes on top of it": a backpack, a lamp. Absent for an item with a flat top, which is
+   * what an item is taken to have: smaller things may stand on it where the layout allows that.
+   */
+  noTop?: boolean;
 }
+
+/** One thing on a shelf: a bin or a custom item. */
+export type Thing = Bin | CustomItem;
 
 /**
- * A stack of bins, bottom → top. Never empty. Each bin names its own size: the bins of a stack
- * are of one size, or (where the layout allows it) of sizes that share a lid.
+ * One column on a shelf (or in the holding area): the things that stand on each other at one
+ * spot, bottom → top. Never empty. Bins and items may be mixed; what may stand on what is in
+ * rules.ts (pairRule). The column is as wide and as deep as its largest thing, as the things stand.
  */
-export interface StackColumn {
+export interface Column {
   id: string;
-  kind: 'stack';
-  /** Left edge, inches from the shelf's left side. Ignored in the holding area. */
+  /** Left edge, inches from the shelf's left side. 0 in the holding area. */
   x: number;
-  bins: Bin[];
   /**
-   * Turned 90° on the shelf: every bin of the stack has its depth across the front and its width
-   * front to back. Absent for a stack that stands as its size is listed.
+   * How far back it stands: inches from the shelf's front edge to the column's front face. 0 is
+   * at the front, which is where everything is put down. 0 in the holding area.
    */
-  turned?: boolean;
+  z: number;
+  things: Thing[];
 }
-
-/**
- * A custom item on a shelf, or a stack of them, bottom → top. Never empty. Nothing goes on an
- * item except more copies of the same saved item, and only where that saved item says its copies
- * stack (CustomItem.stacks): every other item column holds one item.
- */
-export interface ItemColumn {
-  id: string;
-  kind: 'item';
-  x: number;
-  items: CustomItem[];
-  /**
-   * Turned 90° on the shelf, as for a stack of bins: every item of it has its depth across the
-   * front. The sizes kept on the items are as they are listed, not as they stand.
-   */
-  turned?: boolean;
-}
-
-export type Column = StackColumn | ItemColumn;
 
 export interface Shelf {
   id: string;
@@ -153,8 +162,13 @@ export interface Settings {
   snap: number;
   /** What identifies a bin or item on screen and in exports. */
   codes: CodeStyle;
-  /** What may be stacked on what. */
+  /** Which bins of different sizes may be stacked on each other. */
   stacking: StackingRule;
+  /**
+   * "Smaller things on larger ones": anything may stand on a thing with a flat top (a lidded box,
+   * a custom item, a Custom bin marked so) that is at least as wide and as deep as it is.
+   */
+  freeStack: boolean;
 }
 
 /**
@@ -170,13 +184,13 @@ export type StackingRule = 'identical' | 'lid';
 export type CodeStyle = 'id+position' | 'position';
 
 /**
- * A layout as it is saved: the shelves and what is on them. It holds no bin sizes: a stack names
+ * A layout as it is saved: the shelves and what is on them. It holds no bin sizes: a bin names
  * its size by id, and the sizes live in one place for every layout (bins.ts).
  */
 export interface Layout {
   schema: 'shelfvis';
   /** Version of this shape. Older files are brought up to date by migrate.ts. */
-  version: 5;
+  version: 6;
   id: string;
   name: string;
   settings: Settings;
@@ -213,7 +227,7 @@ export interface ColumnRef {
 
 export type Selection =
   | { kind: 'bin'; binId: string }
-  /** One item of a stack of items. (An item that stands alone is selected as its column.) */
+  /** One item of a column of several things. (An item that stands alone is selected as its column.) */
   | { kind: 'item'; itemId: string }
   | { kind: 'column'; columnId: string }
   | { kind: 'shelf'; shelfId: string }

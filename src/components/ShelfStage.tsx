@@ -2,16 +2,20 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { createPortal } from 'react-dom';
 import { blurActive } from '../app/focus';
 import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
-import { columnDims, showsIds, sortedColumns, stackCode, typeOf, usableHeight, type DropResult } from '../model/rules';
-import { fmt, len, fromUnits, rulerSteps, toUnits } from '../model/units';
+import { columnBoxes, columnDims, columnTurned, depthWords, describeColumn, isMixed, showsIds, sortedColumns, stackCode, thingColor, usableHeight, type DropResult } from '../model/rules';
+import { len, fromUnits, rulerSteps, toUnits } from '../model/units';
 import type { Column, SizedLayout, Selection, Shelf } from '../model/types';
-import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
-import { emWidth } from '../render/text';
+import { ColumnFront, DepthMark, FONT, frontOrder, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
+import { emWidth, truncate } from '../render/text';
 import { binColors, mix, type DrawTheme } from '../render/theme';
 import { useLatest } from '../state/useLatest';
 import { Navigator } from './Navigator';
 
-export type StageHit = { shelfId: string; x: number; y: number } | null;
+/**
+ * Where on the shelf the pointer is: `x` from its left end, `y` above its floor. Over the plan
+ * (the shelf seen from above) there is also `z`, how far back from the front edge it points.
+ */
+export type StageHit = { shelfId: string; x: number; y: number; z?: number } | null;
 
 export interface StageHandle {
   hitTest(clientX: number, clientY: number): StageHit;
@@ -26,14 +30,13 @@ export interface StageHandle {
 export interface StagePreview {
   result: DropResult;
   label: string;
-  d: number;
 }
 
 interface Props {
   layout: SizedLayout;
   shelf: Shelf;
   theme: DrawTheme;
-  /** Show the depth strip above the front view. */
+  /** Show the plan (the shelf seen from above) over the front view. */
   showDepth: boolean;
   /** The inspector is open over the right edge: leave room to scroll things out from under it. */
   panel: boolean;
@@ -67,12 +70,11 @@ const PX = {
   /** Ruler under the floor board: ticks, then the inch labels. */
   ruler: 28,
   /**
-   * Depth strip, above the front view: its caption line, then the bars, then a gap before the shelf.
-   * The bars' height stands for the full depth of the shelf.
+   * The plan, above the front view: its caption line, then the shelf seen from above, then a gap
+   * before the front view. The plan itself is in inches, to the same scale as the front view.
    */
   stripCaption: 18,
-  strip: 48,
-  stripGap: 8,
+  stripGap: 12,
   /** No text on the stage is drawn smaller than this. */
   text: 10,
   /** Labels on small bins are this size where they fit, and shrink towards `text` where they do not. */
@@ -92,13 +94,15 @@ function overflow(layout: SizedLayout, shelf: Shelf) {
   let over = 0;
   let left = 0;
   let right = 0;
+  let back = 0;
   for (const c of shelf.columns) {
     const d = columnDims(layout, c);
     over = Math.max(over, d.h - shelf.h);
+    back = Math.max(back, c.z + d.d - shelf.d);
     left = Math.max(left, -c.x);
     right = Math.max(right, c.x + d.w - shelf.w);
   }
-  return { top: over > 0 ? over + 0.6 : 0, left: past(left), right: past(right) };
+  return { top: over > 0 ? over + 0.6 : 0, left: past(left), right: past(right), back: back > EPS ? back + 0.6 : 0 };
 }
 
 /** The drawing's size: inches that scale with the zoom, plus px that do not. */
@@ -107,9 +111,9 @@ function stageSize(layout: SizedLayout, shelf: Shelf, showDepth: boolean) {
   return {
     o,
     inW: o.left + POST + shelf.w + POST + o.right,
-    inH: o.top + (shelf.open ? 0.6 : BOARD) + shelf.h + BOARD,
+    inH: o.top + (shelf.open ? 0.6 : BOARD) + shelf.h + BOARD + (showDepth ? o.back + shelf.d : 0),
     pxW: 2 * PX.side,
-    pxH: PX.top + (showDepth ? PX.stripCaption + PX.strip + PX.stripGap : 0) + PX.ruler + PX.bottom,
+    pxH: PX.top + (showDepth ? PX.stripCaption + PX.stripGap : 0) + PX.ruler + PX.bottom,
   };
 }
 
@@ -118,15 +122,16 @@ function stageGeo(shelf: Shelf, size: ReturnType<typeof stageSize>, scale: numbe
   const u = 1 / scale;
   const x0 = PX.side * u + size.o.left + POST;
   const W = size.inW + size.pxW * u;
-  // Top to bottom: the depth strip (if shown), anything that sticks out above the shelf, the shelf, the ruler.
-  const stripTop = (PX.top + PX.stripCaption) * u;
-  const stripBottom = stripTop + PX.strip * u;
+  // Top to bottom: the plan (if shown), anything that sticks out above the shelf, the shelf, the ruler.
+  // In the plan the back of the shelf is at the top and its front edge at the bottom (`stripBottom`), next to the front view.
+  const stripTop = (PX.top + PX.stripCaption) * u + size.o.back;
+  const stripBottom = stripTop + shelf.d;
   const frontTop = showDepth ? stripBottom + PX.stripGap * u : PX.top * u;
   const topY = frontTop + size.o.top + (shelf.open ? 0.6 : BOARD);
   const floorY = topY + shelf.h;
   const rulerY = floorY + BOARD;
   const H = size.inH + size.pxH * u;
-  return { u, x0, W, H, topY, floorY, rulerY, stripTop, stripBottom, showDepth };
+  return { u, x0, W, H, topY, floorY, rulerY, stripTop, stripBottom, showDepth, o: size.o };
 }
 
 /** The part of the scrolling area that can be seen: all of it, less the strip the inspector lies over. */
@@ -154,8 +159,8 @@ function targetOf(t: Element, whole: boolean): { sel: Picked; columnId: string }
 /** Is this column what is selected, or the stack that holds it? */
 function holds(c: Column, sel: Selection): boolean {
   if (sel?.kind === 'column') return c.id === sel.columnId;
-  if (sel?.kind === 'bin') return c.kind === 'stack' && c.bins.some((b) => b.id === sel.binId);
-  if (sel?.kind === 'item') return c.kind === 'item' && c.items.some((it) => it.id === sel.itemId);
+  if (sel?.kind === 'bin') return c.things.some((t) => t.id === sel.binId);
+  if (sel?.kind === 'item') return c.things.some((t) => t.id === sel.itemId);
   return false;
 }
 
@@ -267,9 +272,9 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       const G = gRef.current;
       const s = shelfRef.current;
       if (pt.x < G.x0 - POST - 1 || pt.x > G.x0 + s.w + POST + 1) return null;
-      // depth strip (caption included, and half the gap under it) → the floor at that x, or the top of an identical stack there
+      // the plan (its caption included, and half the gap under it) → that spot on the floor, or the top of what stands there
       const stripEnd = G.showDepth ? G.stripBottom + (PX.stripGap / 2) * G.u : -Infinity;
-      if (G.showDepth && pt.y >= G.stripTop - PX.stripCaption * G.u && pt.y <= stripEnd) return { shelfId: s.id, x: pt.x - G.x0, y: 1e3 };
+      if (G.showDepth && pt.y >= G.stripTop - G.o.back - PX.stripCaption * G.u && pt.y <= stripEnd) return { shelfId: s.id, x: pt.x - G.x0, y: 1e3, z: G.stripBottom - pt.y };
       // front view, down to the end of the ruler
       if (pt.y > stripEnd && pt.y >= G.topY - BOARD - 1 && pt.y <= G.rulerY + PX.ruler * G.u) return { shelfId: s.id, x: pt.x - G.x0, y: Math.max(0, G.floorY - pt.y) };
       return null;
@@ -318,10 +323,17 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       p.onStartDrag(e, hit.sel, pt.x - colLeft(hit.columnId), () => p.onSelect(hit.sel));
       return;
     }
+    // In the plan a column is picked and dragged whole, by where it was taken hold of from side to side and front to back.
+    const planId = t.closest('[data-depth-col]')?.getAttribute('data-depth-col');
+    const planCol = planId ? shelf.columns.find((c) => c.id === planId) : undefined;
+    if (planCol) {
+      const sel: Picked = { kind: 'column', columnId: planCol.id };
+      lastPress.current = { sel, columnId: planCol.id, x: e.clientX, y: e.clientY, t: e.timeStamp };
+      e.preventDefault();
+      p.onStartDrag(e, sel, pt.x - (g.x0 + planCol.x), () => p.onSelect(sel), g.stripBottom - pt.y - planCol.z);
+      return;
+    }
     lastPress.current = null;
-    // A bar in the depth strip selects its column; it is not something to drag.
-    const depthCol = t.closest('[data-depth-col]')?.getAttribute('data-depth-col');
-    if (depthCol) return p.onSelect({ kind: 'column', columnId: depthCol });
     panOrDeselect(e);
   }
 
@@ -371,7 +383,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   // Neighbours the drop would push aside: faded where they are, outlined where they would end up.
   const pushed = (prev?.result.ok ? (prev.result.moves ?? []) : []).flatMap((m) => {
     const c = shelf.columns.find((k) => k.id === m.columnId);
-    return c ? [{ id: c.id, x: g.x0 + m.x, ...columnDims(layout, c) }] : [];
+    return c ? [{ id: c.id, x: g.x0 + m.x, z: c.z, ...columnDims(layout, c) }] : [];
   });
   const fadedIds = pushed.length ? new Set([...p.fadedIds, ...pushed.map((m) => m.id)]) : p.fadedIds;
   /** Text sizes: a fixed number of px, whatever the zoom. The tiny margin keeps rounding from landing under the floor. */
@@ -395,13 +407,13 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   // "0 cm" would be wide enough to be cut off at the left edge of the drawing: there the number is enough.
   const rulerLabel = (i: number) => (one === 1 ? `${i}″` : i === 0 ? '0' : `${i} cm`);
 
+  const order = frontOrder(layout, shelf);
   const selectedColId = p.selection ? shelf.columns.find((c) => holds(c, p.selection))?.id : undefined;
 
   const boardPx = BOARD * scale;
   const headroomPx = (shelf.h - usable) * scale;
-  const stripH = g.stripBottom - g.stripTop;
-  /** Height of a bar in the depth strip for something `d` inches deep. */
-  const barH = (d: number) => Math.max(2 * u, Math.min(1, d / shelf.d) * stripH);
+  /** The top edge, in the plan, of something `d` deep that stands `z` back from the front edge. */
+  const planY = (z: number, d: number) => g.stripBottom - z - d;
 
   /** The overview's picture of the shelf: px of the scrolling content, like the scroll position it is drawn against. */
   const nav = (x: number, y: number, w: number, h: number) => ({ x: left + x * scale, y: top + y * scale, w: w * scale, h: h * scale });
@@ -412,7 +424,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       floor={{ key: 'floor', ...nav(frameL, g.floorY, frameR + POST - frameL, BOARD), fill: th.board }}
       columns={shelf.columns.map((c) => {
         const d = columnDims(layout, c);
-        return { key: c.id, ...nav(g.x0 + c.x, g.floorY - d.h, d.w, d.h), fill: c.kind === 'item' ? c.items[0].color : typeOf(layout, c).color };
+        return { key: c.id, ...nav(g.x0 + c.x, g.floorY - d.h, d.w, d.h), fill: thingColor(layout, c.things[0]) };
       })}
     />
   );
@@ -448,8 +460,11 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
             {shelf.columns.length === 0 && !prev && (
               <Txt x={g.x0 + shelf.w / 2} y={g.floorY - shelf.h / 2} s="Empty — drag a bin here" size={13 * u} anchor="middle" fill={th.inkDim} weight={500} />
             )}
-            {shelf.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} />)}
+            {order.map(({ c, back }) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} back={back} />)}
             <rect x={frameL} y={g.floorY} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />
+            {order.map(({ c, back }) => back && !back.behind && (
+              <DepthMark key={c.id} x={g.x0 + c.x} w={columnDims(layout, c).w} floorY={g.floorY} board={BOARD} note={back.note} size={text} theme={th} />
+            ))}
 
             {/* ruler */}
             <g style={{ pointerEvents: 'none' }} data-ruler="">
@@ -480,51 +495,64 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
               </g>
             )}
 
-            {/* ---------- depth strip: the shelf seen from above, squeezed to a fixed height ---------- */}
+            {/* ---------- plan: the shelf seen from above, to the same scale as the front view ---------- */}
             {p.showDepth && (
               <g data-depth-strip="">
-                <Txt x={g.x0} y={g.stripTop - (PX.stripCaption / 2 + 1) * u} s="DEPTH" size={text} weight={700} fill={th.inkDim} />
-                <Txt x={g.x0 + (emWidth('DEPTH') * PX.text + 7) * u} y={g.stripTop - (PX.stripCaption / 2 + 1) * u}
-                  s={`↑ back of the shelf, ${len(shelf.d)} deep`} size={text} fill={th.inkDim} />
-                <rect x={g.x0} y={g.stripTop} width={shelf.w} height={stripH} fill={th.plan} />
+                <Txt x={g.x0} y={g.stripTop - g.o.back - (PX.stripCaption / 2 + 1) * u} s="PLAN" size={text} weight={700} fill={th.inkDim} />
+                <Txt x={g.x0 + (emWidth('PLAN') * PX.text + 7) * u} y={g.stripTop - g.o.back - (PX.stripCaption / 2 + 1) * u}
+                  s={truncate(`from above · back of the shelf at the top, front edge at the bottom · ${len(shelf.d)} deep`, (shelf.w * scale) / PX.text - emWidth('PLAN') - 1)} size={text} fill={th.inkDim} />
+                <rect data-plan-floor="" x={g.x0} y={g.stripTop} width={shelf.w} height={shelf.d} fill={th.plan} />
                 <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.stripTop} y2={g.stripTop} stroke={th.frame} strokeWidth={2 * u} />
                 {sortedColumns(shelf).map((c) => {
                   const d = columnDims(layout, c);
-                  const k = binColors(c.kind === 'item' ? c.items[0].color : typeOf(layout, c).color, th);
+                  const [first] = c.things;
+                  const k = binColors(thingColor(layout, first), th);
                   const x = g.x0 + c.x;
-                  const h = barH(d.d);
-                  const y = g.stripBottom - h;
-                  const deep = d.d > shelf.d + EPS;
+                  const y = planY(c.z, d.d);
+                  const deep = c.z + d.d > shelf.d + EPS;
                   const sel = selectedColId === c.id;
-                  const name = `${c.kind === 'item' ? c.items[0].label || 'Custom item' : stackCode(layout, c)}${(c.kind === 'item' ? c.items : c.bins).length > 1 ? ` ×${(c.kind === 'item' ? c.items : c.bins).length}` : ''}${c.turned ? ', turned' : ''}`;
-                  // The number sits above the bar, in the room left behind it, or inside when the bar reaches the back.
-                  const inside = (stripH - h) * scale < PX.text + 4;
-                  const full = len(d.d);
+                  const bad = deep || p.errorIds.has(c.id);
+                  const n = c.things.length;
+                  const name = `${first.kind === 'item' && !isMixed(c) ? first.label || 'Custom item' : stackCode(layout, c)}${n > 1 ? ` ×${n}` : ''}`;
+                  // Its name, and under it how far back it stands, where they fit.
                   const fits = (s: string) => emWidth(s) * text <= d.w - 4 * u;
-                  const number = fits(full) ? full : fits(fmt(d.d)) ? fmt(d.d) : '';
+                  const title = truncate(name, (d.w - 4 * u) / text);
+                  const where = c.z > EPS ? `${len(c.z)} back` : '';
+                  const rows = Math.floor((d.d * scale - 2) / (PX.text + 3));
+                  const second = rows >= 2 && where && fits(where) ? where : '';
+                  const cy = y + d.d / 2;
                   return (
-                    <g key={c.id} data-depth-col={c.id} data-too-deep={deep ? '' : undefined} opacity={fadedIds.has(c.id) ? 0.3 : 1}>
-                      <title>{deep
-                        ? `${name}: ${len(d.d)} deep — ${len(d.d - shelf.d)} too deep for this shelf`
-                        : `${name}: ${len(d.d)} deep — ${len(shelf.d - d.d)} left behind it`}</title>
-                      <rect x={x} y={y} width={d.w} height={h} rx={Math.min(2 * u, h / 2)} fill={deep ? mix(th.error, th.plan, 0.72) : k.body}
-                        stroke={sel ? th.select : deep ? th.error : k.stroke} strokeWidth={(sel ? 2 : deep ? 1.5 : 1) * u} />
-                      {!deep && <rect x={x} y={g.stripBottom - 2.5 * u} width={d.w} height={2.5 * u} fill={k.mouth} opacity={0.9} />}
-                      <Txt x={x + d.w / 2} y={inside ? y + (PX.text / 2 + 3) * u : y - (PX.text / 2 + 2) * u} s={number} size={text} anchor="middle"
-                        weight={deep ? 700 : 550} fill={deep ? th.error : inside ? k.text : th.inkDim} />
+                    <g key={c.id} data-depth-col={c.id} data-too-deep={deep ? '' : undefined} data-z={c.z} opacity={fadedIds.has(c.id) ? 0.3 : 1} style={{ cursor: 'grab' }}>
+                      <title>{`${describeColumn(layout, c)}${columnTurned(c) ? ', turned' : ''}: ${len(d.w)} wide, ${len(d.d)} deep · ${depthWords(layout, shelf, c, len)}${deep ? ` — ${len(c.z + d.d - shelf.d)} past the back of this shelf` : ''}`}</title>
+                      <rect x={x} y={y} width={d.w} height={d.d} rx={Math.min(3 * u, d.d / 2, d.w / 2)} fill={deep ? mix(th.error, th.plan, 0.72) : k.body}
+                        stroke={sel ? th.select : bad ? th.error : k.stroke} strokeWidth={(sel ? 2.5 : bad ? 1.5 : 1) * u} />
+                      {/* what stands on the bottom thing, where it is smaller: its outline, seen from above */}
+                      {columnBoxes(layout, c).slice(1).filter((b) => b.w < d.w - EPS || b.d < d.d - EPS).map((b) => (
+                        <rect key={b.thing.id} data-plan-top="" x={x + b.dx} y={planY(c.z, b.d)} width={b.w} height={b.d} rx={Math.min(2 * u, b.d / 2)} fill={binColors(thingColor(layout, b.thing), th).body}
+                          fillOpacity={0.7} stroke={k.stroke} strokeWidth={1 * u} strokeDasharray={`${3 * u} ${2 * u}`} />
+                      ))}
+                      {/* the face it shows to the front */}
+                      <rect x={x} y={y + d.d - 2.5 * u} width={d.w} height={2.5 * u} fill={k.mouth} opacity={0.9} />
+                      {rows >= 1 && (
+                        <>
+                          <Txt x={x + d.w / 2} y={second ? cy - (PX.text / 2 + 1) * u : cy} s={title} size={text} anchor="middle" weight={650} fill={deep ? th.error : k.text} />
+                          {second && <Txt x={x + d.w / 2} y={cy + (PX.text / 2 + 2) * u} s={second} size={text} anchor="middle" fill={k.textDim} />}
+                        </>
+                      )}
                     </g>
                   );
                 })}
                 {pushed.map((m) => (
-                  <rect key={m.id} x={m.x} y={g.stripBottom - barH(m.d)} width={m.w} height={barH(m.d)}
+                  <rect key={m.id} x={m.x} y={planY(m.z, m.d)} width={m.w} height={m.d}
                     fill={th.ink} fillOpacity={0.05} stroke={th.ink} strokeWidth={1.2 * u} strokeDasharray={`${4 * u} ${3 * u}`} style={{ pointerEvents: 'none' }} />
                 ))}
                 {prev?.result.previewW && (
-                  <rect x={g.x0 + (prev.result.previewX ?? 0)} y={g.stripBottom - barH(prev.d)} width={prev.result.previewW} height={barH(prev.d)}
+                  <rect data-plan-preview="" x={g.x0 + (prev.result.previewX ?? 0)} y={planY(prev.result.previewZ ?? 0, prev.result.previewD ?? 0)} width={prev.result.previewW} height={prev.result.previewD ?? 0}
                     fill={prev.result.ok ? th.ok : th.error} fillOpacity={0.18} stroke={prev.result.ok ? th.ok : th.error} strokeWidth={1.5 * u}
                     strokeDasharray={`${5 * u} ${3 * u}`} style={{ pointerEvents: 'none' }} />
                 )}
-                <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.stripBottom} y2={g.stripBottom} stroke={th.board} strokeWidth={2 * u} />
+                {/* the front edge of the shelf */}
+                <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.stripBottom} y2={g.stripBottom} stroke={th.board} strokeWidth={3 * u} />
               </g>
             )}
           </svg>

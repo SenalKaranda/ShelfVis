@@ -1,6 +1,6 @@
 import { useUnits } from '../state/useUnits';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { columnDims, freeWidth, stackBoxes } from '../model/rules';
+import { columnBoxes, freeWidth, hiddenColumns, thingColor } from '../model/rules';
 import { fmt, len, unitWord } from '../model/units';
 import type { SizedLayout } from '../model/types';
 import { FONT } from '../render/RackDrawing';
@@ -86,11 +86,13 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                 const cur = s.id === currentShelfId;
                 const hot = drop?.shelfId === s.id ? drop : null;
                 const free = freeWidth(layout, s);
-                const n = s.columns.reduce((a, c) => a + (c.kind === 'stack' ? c.bins.length : 1), 0);
+                const n = s.columns.reduce((a, c) => a + c.things.length, 0);
+                const hidden = hiddenColumns(layout, s);
+                const behind = hidden.size ? `, ${hidden.size} behind others` : '';
                 return (
                   <g key={s.id} data-mini-shelf={s.id} style={{ cursor: 'pointer' }}
                     role="button" tabIndex={0} aria-current={cur ? 'true' : undefined}
-                    aria-label={`${u.name}, ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${fmt(free)} ${unitWord()} free${errorShelfIds.has(s.id) ? ', has problems' : ''}`}
+                    aria-label={`${u.name}, ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${fmt(free)} ${unitWord()} free${behind}${errorShelfIds.has(s.id) ? ', has problems' : ''}`}
                     onClick={(e) => {
                       // A mouse click should not leave focus parked here: the shelf shortcuts stay live.
                       if (e.detail > 0) e.currentTarget.blur();
@@ -102,21 +104,24 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                         onOpen(s.id);
                       }
                     }}>
-                    <title>{`${u.name} › ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${len(free)} free`}</title>
+                    <title>{`${u.name} › ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${len(free)} free${behind}`}</title>
                     <rect x={0} y={top * k} width={W} height={(s.h + BOARD) * k} fill="transparent" />
                     <g transform={`translate(${CODE_W} 0) scale(${k})`}>
                       <rect x={POST} y={top} width={s.w} height={s.h}
                         fill={hot ? (hot.ok ? th.ok : th.error) : cur ? th.select : s.open ? th.shelfOpen : th.shelf}
                         fillOpacity={hot ? 0.25 : cur ? 0.18 : 1} />
-                      {s.columns.map((c) => {
-                        const d = columnDims(layout, c);
-                        if (c.kind === 'item') {
-                          return <rect key={c.id} x={POST + c.x} y={floor - d.h} width={d.w} height={d.h} rx={0.6} fill={c.items[0].color} opacity={0.55} />;
-                        }
-                        return stackBoxes(layout, c).map((box) => (
-                          <rect key={box.bin.id} x={POST + c.x + box.dx + 0.25} y={floor - box.y - box.h + 0.35} width={Math.max(0.5, box.w - 0.5)} height={Math.max(0.5, box.h - 0.5)} rx={0.6} fill={box.bin.color ?? box.type.color} />
-                        ));
-                      })}
+                      {/* Farthest back first, so the front row lies over it; what stands behind something is paler. */}
+                      {[...s.columns].sort((a, b) => b.z - a.z).map((c) => (
+                        <g key={c.id} opacity={hidden.has(c.id) ? 0.4 : 1}>
+                          {columnBoxes(layout, c).map((box) =>
+                            box.thing.kind === 'item' ? (
+                              <rect key={box.thing.id} x={POST + c.x + box.dx} y={floor - box.y - box.h} width={box.w} height={box.h} rx={0.6} fill={box.thing.color} opacity={0.55} />
+                            ) : (
+                              <rect key={box.thing.id} x={POST + c.x + box.dx + 0.25} y={floor - box.y - box.h + 0.35} width={Math.max(0.5, box.w - 0.5)} height={Math.max(0.5, box.h - 0.5)} rx={0.6} fill={thingColor(layout, box.thing)} />
+                            ),
+                          )}
+                        </g>
+                      ))}
                       <rect x={0} y={floor} width={w + POST * 2} height={BOARD} fill={th.board} />
                       {(cur || hot) && (
                         <rect x={POST} y={top} width={s.w} height={s.h} rx={0.8} fill="none"

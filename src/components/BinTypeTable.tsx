@@ -79,7 +79,7 @@ export function BinTypeTable(p: {
         <thead>
           <tr>
             <th></th><th>Code</th><th>Name</th><th>Width</th><th>Depth</th><th>Height</th>
-            {full && <><th>Stack overlap</th>{p.lids && <th title="Sizes that take the same lid, so can be in one stack. It counts only in a layout whose Placement rules allow stacking boxes that share a lid.">Stacks with</th>}<th>Owned</th><th>Colour</th><th>In plan</th></>}
+            {full && <><th>Stack overlap</th><th title="A bin with a flat top (a lid) can carry anything that is no wider and no deeper than it is. Without one, only bins of the same size go on it.">Flat top</th>{p.lids && <th title="Sizes that take the same lid, so can be in one stack. It counts only in a layout whose Placement rules allow stacking boxes that share a lid.">Stacks with</th>}<th>Owned</th><th>Colour</th><th>In plan</th></>}
             <th></th>
           </tr>
         </thead>
@@ -118,6 +118,11 @@ export function BinTypeTable(p: {
                     <td>
                       {p.fixed ? <span className="fixed-size">{len(t.overlap)}</span> : (
                         <LengthField name="Stack overlap" value={t.overlap} allowZero onCommit={(overlap) => p.onChange?.(t, { overlap }, `${t.code} stack overlap`)} width={84} />
+                      )}
+                    </td>
+                    <td data-flat-top="" className="num">
+                      {p.fixed ? <span className="fixed-size">{t.flatTop ? 'yes' : '—'}</span> : (
+                        <input type="checkbox" checked={!!t.flatTop} aria-label={`${called} has a flat top: things can go on it`} onChange={(e) => p.onChange?.(t, { flatTop: e.target.checked }, `the top of ${called}`)} />
                       )}
                     </td>
                     {p.lids && (

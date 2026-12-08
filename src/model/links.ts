@@ -2,8 +2,8 @@
  * Copies and the saved items they follow.
  *
  * A custom item placed from the Custom library is a copy of a saved item: it names it
- * (CustomItem.link) and takes its label, size, colour and "Copies stack" from it. Those four are
- * kept on the copy as well, so that the rules, the drawing and every export work on a layout
+ * (CustomItem.link) and takes its label, size, colour, "Copies stack" and "Nothing goes on top of
+ * it" from it. Those are kept on the copy as well, so that the rules, the drawing and every export work on a layout
  * alone, and a file opens anywhere. What keeps the two the same is here: `syncLinks` rewrites
  * the copies of a layout from the library, and is run whenever either may have changed (the app
  * starts, the library changes here or in another tab, a file comes in, an undo brings back what
@@ -14,19 +14,18 @@
  */
 import { layoutName } from './defaults';
 import { sameTemplate, type LibraryEntry } from './library';
-import { allColumns } from './rules';
-import type { Column, CustomItem, ItemColumn, Layout } from './types';
+import { allThings } from './rules';
+import type { Column, CustomItem, Layout } from './types';
 
 /** What a copy takes from its saved item. */
 const FOLLOWED = ['label', 'w', 'd', 'h', 'color'] as const;
 
-/** The layout with its item columns changed by `change` (which returns the same column to leave it). The same layout comes back if none changed. */
-function mapItemColumns<L extends Layout>(layout: L, change: (col: ItemColumn) => ItemColumn): L {
+/** The layout with its columns changed by `change` (which returns the same column to leave it). The same layout comes back if none changed. */
+function mapColumns<L extends Layout>(layout: L, change: (col: Column) => Column): L {
   let changed = false;
   const cols = (list: Column[]): Column[] => {
     let touched = false;
     const next = list.map((c) => {
-      if (c.kind !== 'item') return c;
       const n = change(c);
       if (n !== c) touched = true;
       return n;
@@ -45,11 +44,11 @@ function mapItemColumns<L extends Layout>(layout: L, change: (col: ItemColumn) =
   return changed ? { ...layout, units, holding } : layout;
 }
 
-/** The same, item by item. */
-function mapItems<L extends Layout>(layout: L, change: (item: CustomItem, col: ItemColumn) => CustomItem): L {
-  return mapItemColumns(layout, (col) => {
-    const items = col.items.map((it) => change(it, col));
-    return items.every((it, i) => it === col.items[i]) ? col : { ...col, items };
+/** The same, custom item by custom item. */
+function mapItems<L extends Layout>(layout: L, change: (item: CustomItem, col: Column, index: number) => CustomItem): L {
+  return mapColumns(layout, (col) => {
+    const things = col.things.map((t, i) => (t.kind === 'item' ? change(t, col, i) : t));
+    return things.every((t, i) => t === col.things[i]) ? col : { ...col, things };
   });
 }
 
@@ -59,26 +58,34 @@ function unlinked(item: CustomItem): CustomItem {
   return rest;
 }
 
+/** Was this item stacked as a copy: is the thing right under it or right on it a copy of the same saved item, marked as stacking? */
+function stackedAsCopy(item: CustomItem, col: Column, index: number): boolean {
+  if (item.stacks !== true) return false;
+  return [col.things[index - 1], col.things[index + 1]].some((n) => n?.kind === 'item' && n.stacks === true && n.link === item.link);
+}
+
 /**
- * Make every copy say what its saved item says: label, size, colour and whether copies stack. A
- * copy whose saved item is gone stops being one (it keeps what it last had, and is an item of its own).
+ * Make every copy say what its saved item says: label, size, colour, whether copies stack and
+ * whether anything goes on top. A copy whose saved item is gone stops being one (it keeps what it
+ * last had, and is an item of its own).
  * Nothing moves. The same layout comes back when everything agreed already.
  */
 export function syncLinks<L extends Layout>(layout: L, library: ReadonlyArray<LibraryEntry>): L {
   const byId = new Map(library.map((e) => [e.id, e]));
-  return mapItems(layout, (item, col) => {
+  return mapItems(layout, (item, col, index) => {
     const entry = item.link === undefined ? undefined : byId.get(item.link);
     if (!entry) {
-      // In a stack, what was a copy keeps the mark that it was stacked as one: the stack stands (rules, itemStackStands).
-      const stacked = col.items.length > 1 && item.stacks === true;
+      // On or under another of its kind, what was a copy keeps the mark that it was stacked as one: the stack stands (rules, pairStands).
+      const stacked = stackedAsCopy(item, col, index);
       if (item.link === undefined && (item.stacks === undefined || stacked)) return item;
       const { link: _link, stacks: _stacks, ...rest } = item;
       return stacked ? { ...rest, stacks: true } : rest;
     }
     const stacks = entry.stacks === true;
-    if (FOLLOWED.every((k) => item[k] === entry[k]) && (item.stacks === true) === stacks) return item;
-    const { stacks: _was, ...rest } = item;
-    return { ...rest, label: entry.label, w: entry.w, d: entry.d, h: entry.h, color: entry.color, ...(stacks ? { stacks: true } : {}) };
+    const noTop = entry.noTop === true;
+    if (FOLLOWED.every((k) => item[k] === entry[k]) && (item.stacks === true) === stacks && (item.noTop === true) === noTop) return item;
+    const { stacks: _was, noTop: _top, ...rest } = item;
+    return { ...rest, label: entry.label, w: entry.w, d: entry.d, h: entry.h, color: entry.color, ...(stacks ? { stacks: true } : {}), ...(noTop ? { noTop: true } : {}) };
   });
 }
 
@@ -87,18 +94,19 @@ export function syncLinks<L extends Layout>(layout: L, library: ReadonlyArray<Li
  * item that is exactly a saved item (the same label, size and colour, as `sameTemplate` has it)
  * becomes a copy of it. So does one that matches with its width and depth changed over: that is
  * a copy someone turned, when turning rewrote the item's size, and it is linked standing turned,
- * with the footprint it had. Everything else stays an item of its own.
+ * with the footprint it had. Everything else stays an item of its own. (In such a layout every
+ * item stands alone in its column.)
  */
 export function linkItems<L extends Layout>(layout: L, library: ReadonlyArray<LibraryEntry>): L {
   if (!library.length) return layout;
   const twin = (it: Pick<CustomItem, 'label' | 'w' | 'd' | 'h' | 'color'>) => library.find((e) => sameTemplate(e, it));
-  return mapItemColumns(layout, (col) => {
-    if (col.items.length !== 1 || col.items[0].link !== undefined) return col;
-    const [it] = col.items;
+  return mapColumns(layout, (col) => {
+    const [it] = col.things;
+    if (col.things.length !== 1 || it.kind !== 'item' || it.link !== undefined) return col;
     const exact = twin(it);
-    if (exact) return { ...col, items: [{ ...it, link: exact.id }] };
-    const swapped = col.turned ? undefined : twin({ ...it, w: it.d, d: it.w });
-    if (swapped) return { ...col, items: [{ ...it, w: it.d, d: it.w, link: swapped.id }], turned: true };
+    if (exact) return { ...col, things: [{ ...it, link: exact.id }] };
+    const swapped = it.turned ? undefined : twin({ ...it, w: it.d, d: it.w });
+    if (swapped) return { ...col, things: [{ ...it, w: it.d, d: it.w, link: swapped.id, turned: true }] };
     return col;
   });
 }
@@ -129,7 +137,7 @@ export function relink<L extends Layout>(layout: L, itemIds: ReadonlySet<string>
 /** The ids of the copies of a saved item in a layout. */
 export function copyIds(layout: Layout, link: string): string[] {
   const out: string[] = [];
-  for (const c of allColumns(layout)) if (c.kind === 'item') for (const it of c.items) if (it.link === link) out.push(it.id);
+  for (const t of allThings(layout)) if (t.kind === 'item' && t.link === link) out.push(t.id);
   return out;
 }
 

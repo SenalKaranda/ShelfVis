@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { duplicate, nudge, rotate, type OpResult } from '../model/ops';
 import { fromUnits } from '../model/units';
-import { findBin, findItem } from '../model/rules';
+import { findThing } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { controlOwnsKey, menuOpen, isTyping } from './focus';
@@ -26,6 +26,10 @@ interface Shortcuts {
   /** Put the cursor in the search box over ADD and CUSTOM, in the rail. */
   focusAdd: () => void;
   toggleView: () => void;
+  /** Pull the column to the front of its shelf or push it to the back, as far as it goes. */
+  slide: (columnId: string, to: 'front' | 'back') => void;
+  /** Something was moved front to back: the plan shows where it went. */
+  movedInDepth: () => void;
   zoomBy: (dir: -1 | 1) => void;
   zoomToFit: () => void;
 }
@@ -80,10 +84,23 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     if (e.key === 'Escape') (e.target as HTMLElement).blur();
     return;
   }
+  /** The column of what is selected. */
+  const columnId = () => (!selection || selection.kind === 'shelf' ? undefined : selection.kind === 'column' ? selection.columnId : findThing(layout, selection.kind === 'item' ? selection.itemId : selection.binId)?.column.id);
   if (mod || e.altKey) {
     if (mod && key === 'd' && selection) {
       e.preventDefault();
       s.run(duplicate(layout, selection), 'Duplicated.');
+    } else if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !menuOpen()) {
+      // Alt + up and down move the selected thing front to back: up is towards the back, as in the plan.
+      const colId = columnId();
+      if (!colId) return;
+      e.preventDefault();
+      const amount = (e.shiftKey ? fromUnits(1) : layout.settings.snap) * (e.key === 'ArrowUp' ? 1 : -1);
+      const r = nudge(layout, colId, 0, amount);
+      if (r.ok) {
+        s.commit(r.layout, `nudge-depth:${colId}`);
+        s.movedInDepth();
+      } else if (r.reason) s.toast(r.reason, 'error');
     }
     return;
   }
@@ -102,7 +119,7 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     s.remove(selection);
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && selection && selection.kind !== 'shelf') {
     e.preventDefault();
-    const colId = selection.kind === 'column' ? selection.columnId : selection.kind === 'item' ? findItem(layout, selection.itemId)?.column.id : findBin(layout, selection.binId)?.ref.column.id;
+    const colId = columnId();
     if (!colId) return;
     // Shift moves a whole inch (or centimetre, when that is the unit shown); otherwise one snap step.
     const amount = (e.shiftKey ? fromUnits(1) : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);
@@ -119,6 +136,12 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     // Turn the selected stack or item a quarter where it stands.
     e.preventDefault();
     s.run(rotate(layout, selection));
+  } else if ((key === 'b' || key === 'f') && selection && selection.kind !== 'shelf') {
+    // Push to the back, pull to the front.
+    const colId = columnId();
+    if (!colId) return;
+    e.preventDefault();
+    s.slide(colId, key === 'b' ? 'back' : 'front');
   } else if (key === 'v') s.toggleView();
   else if (e.key === '+' || e.key === '=') s.zoomBy(1);
   else if (e.key === '-' || e.key === '_') s.zoomBy(-1);

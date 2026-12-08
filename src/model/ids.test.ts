@@ -7,7 +7,7 @@ import demoV2 from '../../e2e/fixtures/demo-v2.shelfvis.json' with { type: 'json
 import { defaultLayout } from './defaults';
 import { exportCSV, exportJSON, exportText, parseLayout, refNumber, search } from './io';
 import { addBin, addItem, applyDrop, duplicate, moveToHolding, moveToShelf, newItem, removeSelection, updateBin } from './ops';
-import { allColumns, resolveDrop } from './rules';
+import { binsOf, itemsOf, isBin, isItem, allColumns, resolveDrop } from './rules';
 import { fourUnits, reopen, testRoom } from './testing';
 import type { SizedLayout } from './types';
 
@@ -20,8 +20,8 @@ function must<R extends { ok: boolean; layout: SizedLayout; reason?: string }>(r
 }
 
 /** Every permanent ID in the layout, in reading order. */
-const refs = (l: SizedLayout) => [...allColumns(l)].flatMap((c) => (c.kind === 'item' ? [c.items[0].ref] : c.bins.map((b) => b.ref)));
-const binByRef = (l: SizedLayout, ref: string) => [...allColumns(l)].flatMap((c) => (c.kind === 'stack' ? c.bins : [])).find((b) => b.ref === ref)!;
+const refs = (l: SizedLayout) => [...allColumns(l)].flatMap((c) => (isItem(c.things[0]) ? [itemsOf(c)[0].ref] : binsOf(c).map((b) => b.ref)));
+const binByRef = (l: SizedLayout, ref: string) => [...allColumns(l)].flatMap((c) => binsOf(c)).find((b) => b.ref === ref)!;
 
 /** Three S bins stacked on Unit 1 › Tier 3, a laptop beside them, one XL on Unit 2 › Tier 3. */
 function room() {
@@ -36,7 +36,7 @@ function room() {
 
 describe('issuing IDs', () => {
   it('a new layout has issued none; bins count B-001…, items I-001…, each on its own counter', () => {
-    expect(defaultLayout()).toMatchObject({ version: 5, lastRef: { bin: 0, item: 0 } });
+    expect(defaultLayout()).toMatchObject({ version: 6, lastRef: { bin: 0, item: 0 } });
     const { layout } = room();
     expect(refs(layout)).toEqual(['B-001', 'B-002', 'B-003', 'I-001', 'B-004']);
     expect(layout.lastRef).toEqual({ bin: 4, item: 1 });
@@ -47,7 +47,7 @@ describe('issuing IDs', () => {
     expect(item.ref).toBe('');
     const { layout } = room();
     const r = must(addItem(layout, item, null));
-    expect(r.layout.holding[0]).toMatchObject({ kind: 'item', items: [{ ref: 'I-002', label: 'Bag' }] });
+    expect(r.layout.holding[0]).toMatchObject({ things: [{ kind: 'item', ref: 'I-002', label: 'Bag' }] });
     expect(item.ref).toBe(''); // the caller's object is not touched
   });
 
@@ -94,11 +94,11 @@ describe('IDs are permanent', () => {
     expect(refs(one.layout).filter((r) => r.startsWith('B')).sort()).toEqual(['B-001', 'B-002', 'B-003', 'B-004', 'B-005']);
     expect(one.select).toEqual({ kind: 'bin', binId: binByRef(one.layout, 'B-005').id });
 
-    const laptop = layout.units[0].shelves[1].columns.find((c) => c.kind === 'item')!;
+    const laptop = layout.units[0].shelves[1].columns.find((c) => isItem(c.things[0]))!;
     const item = must(duplicate(layout, { kind: 'column', columnId: laptop.id })).layout;
     expect(refs(item).filter((r) => r.startsWith('I'))).toEqual(['I-001', 'I-002']);
 
-    const stack = layout.units[0].shelves[1].columns.find((c) => c.kind === 'stack')!;
+    const stack = layout.units[0].shelves[1].columns.find((c) => isBin(c.things[0]))!;
     const whole = must(duplicate(layout, { kind: 'column', columnId: stack.id })).layout;
     expect(refs(whole).filter((r) => r.startsWith('B')).sort()).toEqual(['B-001', 'B-002', 'B-003', 'B-004', 'B-005', 'B-006', 'B-007']);
     expect(whole.lastRef.bin).toBe(7);
@@ -116,10 +116,10 @@ describe('IDs are permanent', () => {
     expect(refs(next)).toContain('B-005');
     expect(refs(next)).not.toContain('B-003');
     // the same when a whole stack goes, and for items
-    const xl = [...allColumns(next)].find((c) => c.kind === 'stack' && c.bins[0].typeId === XL)!;
+    const xl = [...allColumns(next)].find((c) => isBin(c.things[0]) && binsOf(c)[0].typeId === XL)!;
     const noXl = must(removeSelection(next, { kind: 'column', columnId: xl.id })).layout;
     expect(refs(must(addBin(noXl, S, a)).layout)).toContain('B-006');
-    const laptop = layout.units[0].shelves[1].columns.find((c) => c.kind === 'item')!;
+    const laptop = layout.units[0].shelves[1].columns.find((c) => isItem(c.things[0]))!;
     const noItem = must(removeSelection(layout, { kind: 'column', columnId: laptop.id })).layout;
     expect(refs(must(addItem(noItem, newItem(), a)).layout)).toContain('I-002');
   });
@@ -129,10 +129,10 @@ describe('files', () => {
   const v1 = JSON.stringify(demoV1);
   const v2 = JSON.stringify(demoV2);
 
-  it('export writes version 5 with the IDs and the counter, and importing it back keeps them', () => {
+  it('export writes version 6 with the IDs and the counter, and importing it back keeps them', () => {
     const { layout } = room();
     const file = JSON.parse(exportJSON(layout));
-    expect(file.version).toBe(5);
+    expect(file.version).toBe(6);
     expect(file.lastRef).toEqual({ bin: 4, item: 1 });
     expect(file.settings.codes).toBe('id+position');
     const back = reopen(exportJSON(layout));
@@ -151,12 +151,12 @@ describe('files', () => {
 
   it('a version-1 file is migrated on the way in: the demo room gets its IDs in reading order', () => {
     const l = reopen(v1);
-    expect(l.version).toBe(5);
-    expect(l.settings).toEqual({ gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position', stacking: 'identical' });
+    expect(l.version).toBe(6);
+    expect(l.settings).toEqual({ gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position', stacking: 'identical', freeStack: true });
     expect(l.lastRef).toEqual({ bin: 48, item: 6 });
     const label = (ref: string) => binByRef(l, ref).label;
     expect([label('B-001'), label('B-004'), label('B-010'), label('B-047'), label('B-048')]).toEqual(['Holiday decor', 'Network gear', 'Mice', 'Paper', 'Misc']);
-    expect(l.units[0].shelves[0].columns.map((c) => c.kind === 'item' && c.items[0].ref)).toEqual(['I-001', 'I-002', false]);
+    expect(l.units[0].shelves[0].columns.map((c) => isItem(c.things[0]) && itemsOf(c)[0].ref)).toEqual(['I-001', 'I-002', false]);
     // exactly what the version-2 fixture holds, and the same every time
     const now = reopen(v2);
     expect(l.units).toEqual(now.units);
@@ -167,10 +167,10 @@ describe('files', () => {
   it('repairs a version-2 file whose IDs are missing, malformed or used twice, without disturbing the good ones', () => {
     const { layout } = room();
     const file = JSON.parse(exportJSON(layout));
-    const bins = file.units[0].shelves[1].columns[0].bins;
+    const bins = file.units[0].shelves[1].columns[0].things;
     delete bins[0].ref; // missing
     bins[1].ref = 'B-003'; // the same as the bin above it
-    file.units[1].shelves[1].columns[0].bins[0].ref = 'XL-9'; // not an ID
+    file.units[1].shelves[1].columns[0].things[0].ref = 'XL-9'; // not an ID
     file.lastRef = { bin: 1, item: 'lots' }; // and a counter that is behind
     const l = reopen(JSON.stringify(file));
     // B-003 goes to the first bin that claims it, in file order; the other three get new numbers above every number in use
@@ -181,15 +181,15 @@ describe('files', () => {
   it('accepts IDs written without padding and stores them the usual way', () => {
     const { layout } = room();
     const file = JSON.parse(exportJSON(layout));
-    file.units[0].shelves[1].columns[0].bins[0].ref = 'B-41';
+    file.units[0].shelves[1].columns[0].things[0].ref = 'B-41';
     const l = reopen(JSON.stringify(file));
     expect(refs(l)[0]).toBe('B-041');
     expect(l.lastRef.bin).toBe(41);
   });
 
   it('refuses a file from a newer version, saying so', () => {
-    const file = { ...JSON.parse(exportJSON(room().layout)), version: 6 };
-    expect(() => parseLayout(JSON.stringify(file))).toThrow(/saved by a newer version of ShelfVis \(layout version 6; this one reads up to version 5\)/);
+    const file = { ...JSON.parse(exportJSON(room().layout)), version: 7 };
+    expect(() => parseLayout(JSON.stringify(file))).toThrow(/saved by a newer version of ShelfVis \(layout version 7; this one reads up to version 6\)/);
   });
 });
 

@@ -4,20 +4,24 @@ import { defaultLayout } from './defaults';
 import { exportCSV, exportJSON, exportText, parseLayout, search } from './io';
 import { addBin, addItem, applyDrop, moveToHolding, newItem, rotate, updateShelf } from './ops';
 import {
-  autoPlace, columnDims, countBins, describeColumn, isMixed, resolveDrop, stackable, stackBoxes, stackCode, stackDims, turnedToFit, turnToFit, validateLayout,
+  autoPlace, binsOf, columnBoxes, columnDims, columnTurned, countBins, describeColumn, isBin, isItem, isMixed, pairRule, resolveDrop, stackCode, stackOf, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
 } from './rules';
 import { sized } from './sized';
-import type { SizedLayout, StackColumn, StackingRule } from './types';
+import type { SizedLayout, Column, StackingRule } from './types';
 
 /** A new layout (one unit, 70 × 22: three 17" tiers under an open top) with the real catalog sizes and these Custom bins. */
 const room = (reg: BinRegistry = emptyBins(), stacking: StackingRule = 'identical'): SizedLayout => {
   const l = sized(defaultLayout(), binTypes(reg));
   l.settings.stacking = stacking;
+  // These tests are about turning and about which bins stack as bins: "smaller things on larger ones" is off, so that it does not answer for them.
+  l.settings.freeStack = false;
   return l;
 };
+/** The rule by which a bin of the second size may stand on a bin of the first, or null. */
+const stackable = (l: SizedLayout, [lower, upper]: [string, string]) => pairRule(l, { kind: 'bin', typeId: lower }, { kind: 'bin', typeId: upper });
 const tier = (l: SizedLayout, i = 1) => l.units[0].shelves[i];
-const stacksOn = (l: SizedLayout, i = 1) => tier(l, i).columns.filter((c): c is StackColumn => c.kind === 'stack');
+const stacksOn = (l: SizedLayout, i = 1) => tier(l, i).columns.filter((c): c is Column => isBin(c.things[0]));
 function must<R extends { ok: boolean; layout: SizedLayout; reason?: string }>(r: R): R {
   if (!r.ok) throw new Error('expected ok, got: ' + r.reason);
   return r;
@@ -31,11 +35,12 @@ describe('turning a stack or an item a quarter', () => {
     const [col] = stacksOn(l);
     expect(columnDims(l, col)).toEqual({ w: 15.5, d: 11.25, h: 11.5 });
     l = must(rotate(l, { kind: 'column', columnId: col.id })).layout;
-    expect(stacksOn(l)[0].turned).toBe(true);
+    expect(columnTurned(stacksOn(l)[0])).toBe(true);
     expect(columnDims(l, stacksOn(l)[0])).toEqual({ w: 11.25, d: 15.5, h: 11.5 });
     expect(validateLayout(l)).toEqual([]);
     l = must(rotate(l, { kind: 'column', columnId: col.id })).layout;
-    expect('turned' in stacksOn(l)[0]).toBe(false);
+    expect(columnTurned(stacksOn(l)[0])).toBe(false);
+    expect(JSON.stringify(stacksOn(l)[0])).not.toContain('turned');
     expect(columnDims(l, stacksOn(l)[0])).toEqual({ w: 15.5, d: 11.25, h: 11.5 });
   });
 
@@ -43,13 +48,13 @@ describe('turning a stack or an item a quarter', () => {
     let l = put(room(), 'rs-m');
     l = put(l, 'rs-m', stacksOn(l)[0].id);
     const [col] = stacksOn(l);
-    expect(col.bins).toHaveLength(2);
-    l = must(rotate(l, { kind: 'bin', binId: col.bins[1].id })).layout;
+    expect(binsOf(col)).toHaveLength(2);
+    l = must(rotate(l, { kind: 'bin', binId: binsOf(col)[1].id })).layout;
     expect(stacksOn(l)).toHaveLength(1);
-    expect(stacksOn(l)[0].turned).toBe(true);
-    expect(stackBoxes(l, stacksOn(l)[0]).map((b) => [b.w, b.d, b.y])).toEqual([[11, 5.5, 0], [11, 5.5, 5]]);
+    expect(columnTurned(stacksOn(l)[0])).toBe(true);
+    expect(columnBoxes(l, stacksOn(l)[0]).map((b) => [b.w, b.d, b.y])).toEqual([[11, 5.5, 0], [11, 5.5, 5]]);
     // the bins, their IDs and their order are the same ones
-    expect(stacksOn(l)[0].bins.map((b) => b.ref)).toEqual(col.bins.map((b) => b.ref));
+    expect(stacksOn(l)[0].things.map((b) => b.ref)).toEqual(binsOf(col).map((b) => b.ref));
   });
 
   it('an item turns the same way: its column is marked turned, its own size stays as listed', () => {
@@ -92,12 +97,12 @@ describe('turning a stack or an item a quarter', () => {
     const id = stacksOn(l)[0].id;
     l = must(moveToHolding(l, { kind: 'column', columnId: id })).layout;
     l = must(rotate(l, { kind: 'column', columnId: id })).layout;
-    expect(l.holding[0]).toMatchObject({ kind: 'stack', turned: true });
+    expect(l.holding[0]).toMatchObject({ things: [{ kind: 'bin', turned: true }] });
   });
 
   it('the rules read a turned stack as it stands: one that came in too deep is a problem to see', () => {
     const l = put(room(), 'sterilite-4260');
-    stacksOn(l)[0].turned = true;
+    stacksOn(l)[0].things[0].turned = true;
     const problems = validateLayout(l).filter((p) => p.level === 'error');
     expect(problems).toHaveLength(1);
     expect(problems[0].message).toMatch(/Too deep: 4260 bin is 29\.375" deep/);
@@ -157,7 +162,7 @@ describe('something new that is too deep for the shelf, but not when turned', ()
     const drop = autoPlace(l, turned, tier(l).id);
     expect(drop.ok).toBe(true);
     l = must(applyDrop(l, turned, drop)).layout;
-    expect(stacksOn(l)[0]).toMatchObject({ turned: true, x: 0 });
+    expect(stacksOn(l)[0]).toMatchObject({ things: [{ turned: true }], x: 0, z: 0 });
     expect(columnDims(l, stacksOn(l)[0])).toEqual({ w: 10.875, d: 5.5, h: 5 });
     expect(validateLayout(l)).toEqual([]);
     expect(turnedToFit(l, asked, tier(l).id)).toBe('Turned the 30230 bin to fit: this shelf is 10" deep. Rotate (R) turns it back.');
@@ -168,7 +173,7 @@ describe('something new that is too deep for the shelf, but not when turned', ()
     const item: DragPayload = { kind: 'new-item', item: { label: 'Monitor', w: 8, d: 20, h: 10, color: '#475569' }, turned: true };
     const itemDrop = autoPlace(l, item, tier(l).id);
     l = must(applyDrop(l, item, itemDrop)).layout;
-    const placed = tier(l).columns.find((c) => c.kind === 'item')!;
+    const placed = tier(l).columns.find((c) => isItem(c.things[0]))!;
     expect(columnDims(l, placed)).toEqual({ w: 20, d: 8, h: 10 });
   });
 });
@@ -189,9 +194,9 @@ describe('turned stacks in the exports and the search', () => {
 
   it('the CSV has a Turned column, and width and depth as the bin stands', () => {
     const [head, first, second] = exportCSV(turnedRoom()).trim().split(/\r?\n/);
-    expect(head.endsWith(',Width (in),Depth (in),Height (in),From left (in),Turned')).toBe(true);
-    expect(first.endsWith(',11.25,15.5,11.5,0,yes')).toBe(true);
-    expect(second.endsWith(',15.5,11.25,6,11.25,')).toBe(true);
+    expect(head.endsWith(',Width (in),Depth (in),Height (in),From left (in),Turned,From front (in)')).toBe(true);
+    expect(first.endsWith(',11.25,15.5,11.5,0,yes,0')).toBe(true);
+    expect(second.endsWith(',15.5,11.25,6,11.25,,0')).toBe(true);
   });
 
   it('search finds turned bins by the word, and says so in what it shows', () => {
@@ -202,8 +207,8 @@ describe('turned stacks in the exports and the search', () => {
   it('a layout file keeps which stacks are turned', () => {
     const l = turnedRoom();
     const back = parseLayout(exportJSON(l)).layout;
-    expect(back.units[0].shelves[1].columns.map((c) => c.kind === 'stack' && !!c.turned)).toEqual([true, false]);
-    expect(back.version).toBe(5);
+    expect(back.units[0].shelves[1].columns.map((c) => isBin(c.things[0]) && columnTurned(c))).toEqual([true, false]);
+    expect(back.version).toBe(6);
   });
 });
 
@@ -220,9 +225,9 @@ describe('the stacking rule', () => {
     expect(drop.reason).toMatch(/^Bins only stack on identical bins: S11L can't go on S22L\./);
     // a click with that stack selected puts it beside the stack, not on it
     l = put(l, 'samla-11l', under.id);
-    expect(stacksOn(l).map((c) => c.bins.map((b) => b.typeId))).toEqual([['samla-22l'], ['samla-11l']]);
-    expect(stackable(l, ['samla-22l', 'samla-11l'])).toEqual({ ok: false, rule: 'identical' });
-    expect(stackable(l, ['samla-22l', 'samla-22l'])).toEqual({ ok: true });
+    expect(stacksOn(l).map((c) => binsOf(c).map((b) => b.typeId))).toEqual([['samla-22l'], ['samla-11l']]);
+    expect(stackable(l, ['samla-22l', 'samla-11l'])).toBeNull();
+    expect(stackable(l, ['samla-22l', 'samla-22l'])).toBe('identical');
   });
 
   it('"lid" also lets a box go on another size that takes the same lid, in any order', () => {
@@ -231,11 +236,11 @@ describe('the stacking rule', () => {
     const onTop = resolveDrop(l, { kind: 'new-bin', typeId: 'sterilite-4243' }, { area: 'shelf', shelfId: tier(l).id, x: under.x + 1, y: 12 });
     expect(onTop).toMatchObject({ ok: true, mode: 'stack', targetColumnId: under.id, index: 1 });
     l = must(applyDrop(l, { kind: 'new-bin', typeId: 'sterilite-4243' }, onTop)).layout;
-    expect(stacksOn(l)[0].bins.map((b) => b.typeId)).toEqual(['sterilite-4244', 'sterilite-4243']);
+    expect(binsOf(stacksOn(l)[0]).map((b) => b.typeId)).toEqual(['sterilite-4244', 'sterilite-4243']);
     // the other way round: the tall one on the low one
     let other = put(room(emptyBins(), 'lid'), 'sterilite-4243');
     other = put(other, 'sterilite-4244', stacksOn(other)[0].id);
-    expect(stacksOn(other)[0].bins.map((b) => b.typeId)).toEqual(['sterilite-4243', 'sterilite-4244']);
+    expect(binsOf(stacksOn(other)[0]).map((b) => b.typeId)).toEqual(['sterilite-4243', 'sterilite-4244']);
     expect(validateLayout(l)).toEqual([]);
     expect(validateLayout(other)).toEqual([]);
   });
@@ -249,11 +254,11 @@ describe('the stacking rule', () => {
     const wrongGroup = resolveDrop(updateShelf(l, tier(l).id, { w: 16 }), { kind: 'new-bin', typeId: 'samla-5l' }, at);
     expect(wrongGroup.ok).toBe(false);
     expect(wrongGroup.reason).toMatch(/^S5L and S22L do not share a lid, so one can't go on the other\./);
-    expect(stackable(l, ['samla-22l', 'samla-45l'])).toEqual({ ok: false, rule: 'lid' });
+    expect(stackable(l, ['samla-22l', 'samla-45l'])).toBeNull();
     // no lid is stated for the 6 Qt box, nor for the open-fronted lines
-    expect(stackable(l, ['sterilite-4242', 'sterilite-4243'])).toEqual({ ok: false, rule: 'lid' });
-    expect(stackable(l, ['rs-xl', 'rs-l'])).toEqual({ ok: false, rule: 'lid' });
-    expect(stackable(l, ['sterilite-3932', 'sterilite-3933'])).toEqual({ ok: false, rule: 'lid' });
+    expect(stackable(l, ['sterilite-4242', 'sterilite-4243'])).toBeNull();
+    expect(stackable(l, ['rs-xl', 'rs-l'])).toBeNull();
+    expect(stackable(l, ['sterilite-3932', 'sterilite-3933'])).toBeNull();
     // a click goes beside it
     const beside = put(l, 'samla-5l', under.id);
     expect(stacksOn(beside)).toHaveLength(2);
@@ -266,7 +271,7 @@ describe('the stacking rule', () => {
     expect(stacksOn(l)).toHaveLength(2);
     // the 4244 stack selected: it goes on that
     l = put(l, 'sterilite-4243', stacksOn(l)[0].id);
-    expect(stacksOn(l).map((c) => c.bins.map((b) => b.typeId))).toEqual([['sterilite-4244', 'sterilite-4243'], ['sterilite-4243']]);
+    expect(stacksOn(l).map((c) => binsOf(c).map((b) => b.typeId))).toEqual([['sterilite-4244', 'sterilite-4243'], ['sterilite-4243']]);
   });
 });
 
@@ -277,6 +282,9 @@ const mixed = () => {
   return l;
 };
 
+/** A bin of a size, as the rules look at one. */
+const of = (typeId: string, turned?: boolean) => ({ kind: 'bin', typeId, ...(turned ? { turned } : {}) }) as const;
+
 describe('a mixed stack', () => {
 
   it('is as tall as its bins together, less what each sinks into the one below; as wide and deep as the largest', () => {
@@ -285,13 +293,14 @@ describe('a mixed stack', () => {
     expect(isMixed(col)).toBe(true);
     expect(columnDims(l, col)).toEqual({ w: 16.5, d: 11.25, h: 9 + 5.375 });
     // each bin's own stack overlap is what it sinks by; the bottom one sinks into nothing
-    expect(stackDims([{ w: 15, d: 12, h: 8, overlap: 0.5 }, { w: 14, d: 12, h: 5, overlap: 0.5 }, { w: 13, d: 13, h: 11, overlap: 1 }])).toEqual({ w: 15, d: 13, h: 8 + 4.5 + 10 });
-    expect(stackDims([{ w: 15, d: 12, h: 8, overlap: 0.5 }, { w: 14, d: 12, h: 5, overlap: 0.5 }], true)).toEqual({ w: 12, d: 15, h: 12.5 });
+    const reg: BinRegistry = { ...emptyBins(), mine: [TOTE, LOW, { ...CRATE, overlap: 1 }].map((m) => ({ ...m, lid: 'own-1' })) };
+    const sizes = room(reg, 'lid');
+    expect(stackOf(sizes, [of(TOTE.id), of(LOW.id), of(CRATE.id)])).toEqual({ w: 15, d: 13, h: 8 + 4.5 + 10 });
+    expect(stackOf(sizes, [of(TOTE.id, true), of(LOW.id, true)])).toEqual({ w: 12, d: 15, h: 12.5 });
     // a narrower bin stands in the middle of the wider one
-    const reg: BinRegistry = { ...emptyBins(), mine: [TOTE, { ...LOW, lid: 'own-1' }].map((m) => ({ ...m, lid: 'own-1' })) };
-    let own = put(room(reg, 'lid'), TOTE.id);
+    let own = put(sizes, TOTE.id);
     own = put(own, LOW.id, stacksOn(own)[0].id);
-    expect(stackBoxes(own, stacksOn(own)[0]).map((b) => [b.type.code, b.w, b.y, b.dx])).toEqual([['TOTE', 15, 0, 0], ['LOW', 14, 7.5, 0.5]]);
+    expect(columnBoxes(own, stacksOn(own)[0]).map((b) => [b.type!.code, b.w, b.y, b.dx])).toEqual([['TOTE', 15, 0, 0], ['LOW', 14, 7.5, 0.5]]);
   });
 
   it('is named by its sizes, and each bin is counted under its own', () => {
@@ -323,20 +332,20 @@ describe('a mixed stack', () => {
     expect(text).toMatch(/L1 .*4244/);
     const rows = exportCSV(l).trim().split(/\r?\n/).slice(1);
     // width, depth, height and place of each bin: its own size, where its stack stands
-    expect(rows.map((r) => r.split(',').slice(-5, -1).join(','))).toEqual(['16.5,11.25,9,0', '16.5,11.25,5.375,0']);
+    expect(rows.map((r) => r.split(',').slice(-6, -2).join(','))).toEqual(['16.5,11.25,9,0', '16.5,11.25,5.375,0']);
     expect(rows.map((r) => r.includes(',4244,') || r.includes(',4243,'))).toEqual([true, true]);
     // and it reads back from a file as it was
     const back = parseLayout(exportJSON(l)).layout;
     expect(back.settings.stacking).toBe('lid');
     const col = back.units[0].shelves[1].columns[0];
-    expect(col.kind === 'stack' && col.bins.map((b) => b.typeId)).toEqual(['sterilite-4244', 'sterilite-4243']);
+    expect(isBin(col.things[0]) && binsOf(col).map((b) => b.typeId)).toEqual(['sterilite-4244', 'sterilite-4243']);
   });
 
   it('stays where it is when the layout goes back to identical bins, and is a problem to see: one per stack', () => {
     let l = mixed();
     l = put(l, 'sterilite-4243');
     l = put(l, 'sterilite-4244', stacksOn(l)[1].id);
-    expect(stacksOn(l).map((c) => c.bins.length)).toEqual([2, 2]);
+    expect(stacksOn(l).map((c) => binsOf(c).length)).toEqual([2, 2]);
     expect(validateLayout(l)).toEqual([]);
     const back: SizedLayout = { ...l, settings: { ...l.settings, stacking: 'identical' } };
     const problems = validateLayout(back).filter((p) => p.level === 'error');
@@ -350,12 +359,12 @@ describe('a mixed stack', () => {
 
   it('whose sizes take different lids is a problem under either rule (it can only come with imported data)', () => {
     const l = mixed();
-    stacksOn(l)[0].bins[1].typeId = 'samla-11l';
+    binsOf(stacksOn(l)[0])[1].typeId = 'samla-45l';
     const [problem] = validateLayout(l).filter((p) => p.level === 'error');
-    expect(problem.message).toBe('Unit 1 › Tier 3, column 1: the sizes in this stack (4244, S11L) do not share a lid, so they cannot be stacked. Take it apart.');
+    expect(problem.message).toBe('Unit 1 › Tier 3, column 1: the sizes in this stack (4244, S45L) do not share a lid, so they cannot be stacked. Take it apart.');
     // in the holding area as well
     const held = must(moveToHolding(l, { kind: 'column', columnId: stacksOn(l)[0].id })).layout;
-    expect(validateLayout(held).map((p) => p.message)).toEqual(['Holding area, #1: the sizes in this stack (4244, S11L) do not share a lid, so they cannot be stacked. Take it apart.']);
+    expect(validateLayout(held).map((p) => p.message)).toEqual(['Holding area, #1: the sizes in this stack (4244, S45L) do not share a lid, so they cannot be stacked. Take it apart.']);
   });
 });
 
@@ -396,7 +405,7 @@ describe('Custom bins: "Stacks with"', () => {
     expect(lidChoice(r, CRATE.id)).toBe('sterilite-4243-4244');
     let l = put(room(r, 'lid'), 'sterilite-4243');
     l = put(l, CRATE.id, stacksOn(l)[0].id);
-    expect(stacksOn(l)[0].bins.map((b) => b.typeId)).toEqual(['sterilite-4243', CRATE.id]);
+    expect(binsOf(stacksOn(l)[0]).map((b) => b.typeId)).toEqual(['sterilite-4243', CRATE.id]);
     // 13 deep on an 11.25-deep box: the stack is as deep as its largest
     expect(columnDims(l, stacksOn(l)[0])).toEqual({ w: 16.5, d: 13, h: 5.375 + 11 });
     expect(validateLayout(l)).toEqual([]);

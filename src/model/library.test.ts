@@ -6,10 +6,9 @@ import {
   type LibraryEntry, type Template,
 } from './library';
 import { addItem, applyDrop, newItem } from './ops';
-import { autoPlace, resolveDrop } from './rules';
+import { itemsOf, autoPlace, resolveDrop } from './rules';
 import { STORE_KEY } from './storage';
 import { testRoom } from './testing';
-import type { ItemColumn } from './types';
 
 const MONITOR: Template = { label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488' };
 const LAPTOP: Template = { label: 'Work laptop', w: 14, d: 10, h: 1, color: '#475569' };
@@ -176,7 +175,7 @@ describe('the Custom library', () => {
       // (reading a file stamps it with the time it was read)
       expect({ ...back, updatedAt: '' }).toEqual({ ...parseLayout(exportJSON(layout)).layout, updatedAt: '' });
       expect(back.units).toEqual(layout.units);
-      expect(back.version).toBe(5);
+      expect(back.version).toBe(6);
       expect(LIBRARY_FIELD in back).toBe(false);
     });
 
@@ -215,11 +214,11 @@ describe('the Custom library', () => {
         expect(r.ok).toBe(true);
         layout = r.layout;
       }
-      const cols = layout.units[0].shelves[1].columns as ItemColumn[];
-      expect(cols.map((c) => c.kind)).toEqual(['item', 'item']);
-      expect(cols.map((c) => c.items[0].ref)).toEqual(['I-001', 'I-002']);
-      expect(cols.map((c) => c.items[0].label)).toEqual(['Work laptop', 'Work laptop']);
-      expect(new Set(cols.map((c) => c.items[0].id)).size).toBe(2);
+      const cols = layout.units[0].shelves[1].columns;
+      expect(cols.map((c) => c.things.map((t) => t.kind))).toEqual([['item'], ['item']]);
+      expect(cols.map((c) => itemsOf(c)[0].ref)).toEqual(['I-001', 'I-002']);
+      expect(cols.map((c) => itemsOf(c)[0].label)).toEqual(['Work laptop', 'Work laptop']);
+      expect(new Set(cols.map((c) => itemsOf(c)[0].id)).size).toBe(2);
       // side by side, not on top of each other
       expect(cols[1].x).toBeGreaterThanOrEqual(cols[0].x + LAPTOP.w);
       // nothing of the library entry is in the layout
@@ -234,15 +233,15 @@ describe('the Custom library', () => {
       const spot = resolveDrop(layout, payload, { area: 'shelf', shelfId: shelf.id, x: 30, y: 0 });
       expect(spot).toMatchObject({ ok: true, mode: 'floor', x: 30 });
       const dropped = applyDrop(layout, payload, spot);
-      const col = dropped.layout.units[0].shelves[1].columns[0] as ItemColumn;
-      expect(col.items[0]).toMatchObject({ ...MONITOR, ref: 'I-001', contents: '', notes: '' });
+      const col = dropped.layout.units[0].shelves[1].columns[0];
+      expect(itemsOf(col)[0]).toMatchObject({ ...MONITOR, ref: 'I-001', contents: '', notes: '' });
       expect(dropped.select).toEqual({ kind: 'column', columnId: col.id });
 
       const sent = applyDrop(dropped.layout, payload, autoPlace(dropped.layout, payload, layout.units[0].shelves[2].id));
-      expect((sent.layout.units[0].shelves[2].columns[0] as ItemColumn).items[0].ref).toBe('I-002');
+      expect(itemsOf(sent.layout.units[0].shelves[2].columns[0])[0].ref).toBe('I-002');
 
       const held = applyDrop(sent.layout, payload, { ok: true, mode: 'holding' });
-      expect((held.layout.holding[0] as ItemColumn).items[0].ref).toBe('I-003');
+      expect(itemsOf(held.layout.holding[0])[0].ref).toBe('I-003');
       expect(layout.units[0].shelves[1].columns).toHaveLength(0);
     });
 

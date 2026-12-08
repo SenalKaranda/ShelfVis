@@ -3,7 +3,7 @@ import { parseLayout } from './io';
 import {
   addBin, addItem, addShelf, addUnit, alignShelf, applyDrop, isTopShelf, moveShelf, newItem, removalSummary, removeSelection, removeShelf, updateShelf,
 } from './ops';
-import { countBins, resolveDrop, validateLayout } from './rules';
+import { binsOf, isBin, countBins, resolveDrop, validateLayout } from './rules';
 import { testRoom } from './testing';
 import type { Layout, SizedLayout } from './types';
 
@@ -23,10 +23,9 @@ describe('removalSummary (what a delete says it deleted)', () => {
     for (let i = 0; i < 3; i++) l = must(addBin(l, T.S, shelf)).layout;
     const item = must(addItem(l, newItem({ label: 'Bag' }), shelf));
     l = item.layout;
-    const stack = l.units[0].shelves[1].columns.find((c) => c.kind === 'stack')!;
-    if (stack.kind !== 'stack') throw new Error('expected a stack');
+    const stack = l.units[0].shelves[1].columns.find((c) => isBin(c.things[0]))!;
 
-    const oneBin = { kind: 'bin', binId: stack.bins[1].id } as const;
+    const oneBin = { kind: 'bin', binId: binsOf(stack)[1].id } as const;
     expect(removalSummary(l, oneBin)).toBe('1 bin');
     expect(smallBins(removeSelection(l, oneBin).layout)).toBe(2);
 
@@ -138,7 +137,7 @@ function scattered(gap = 0) {
   return { layout, tier };
 }
 /** Left edges, left to right, with what is there. */
-const lefts = (l: SizedLayout) => [...l.units[0].shelves[1].columns].sort((a, b) => a.x - b.x).map((c) => [c.kind === 'stack' ? c.bins[0].typeId : 'item', c.x]);
+const lefts = (l: SizedLayout) => [...l.units[0].shelves[1].columns].sort((a, b) => a.x - b.x).map((c) => [isBin(c.things[0]) ? binsOf(c)[0].typeId : 'item', c.x]);
 
 describe('alignShelf (push left / center / push right / spread)', () => {
   it('left: packed against the left end, in order, with the gap', () => {
@@ -180,7 +179,7 @@ describe('alignShelf (push left / center / push right / spread)', () => {
     const cols = [...after.units[0].shelves[1].columns].sort((a, b) => a.x - b.x);
     expect(cols[0].x).toBe(0);
     const last = cols[cols.length - 1];
-    expect(last.x + (last.kind === 'stack' ? after.binTypes.find((t) => t.id === last.bins[0].typeId)!.w : 0)).toBeCloseTo(70, 3);
+    expect(last.x + (isBin(last.things[0]) ? after.binTypes.find((t) => t.id === binsOf(last)[0].typeId)!.w : 0)).toBeCloseTo(70, 3);
     expect(validateLayout(after)).toEqual([]);
   });
 

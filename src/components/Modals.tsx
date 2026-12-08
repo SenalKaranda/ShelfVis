@@ -97,8 +97,8 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
 
   function change(t: BinRow, patch: Partial<Omit<MyBin, 'id'>>, what: string) {
     const next = updateMine(reg, t.id, patch);
-    // A new width, depth, height or overlap can stop things from fitting; a code, a name or a colour cannot.
-    if ('w' in patch || 'd' in patch || 'h' in patch || 'overlap' in patch) bins.resize(next, what);
+    // A new width, depth, height or overlap can stop things from fitting, and a top that is no longer flat can no longer carry what stands on it; a code, a name or a colour cannot.
+    if ('w' in patch || 'd' in patch || 'h' in patch || 'overlap' in patch || 'flatTop' in patch) bins.resize(next, what);
     else bins.set(next);
   }
   function add() {
@@ -133,6 +133,7 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
         <p className="hint">
           Use the <b>outside</b> size, including rims and lips. Width = across the front opening, depth = front to back. {getUnits() === 'cm' ? <>Sizes are in centimetres; millimetres work too (<code>375 mm</code>).</> : <>Fractions are fine (<code>14 3/4</code>).</>}
           <b> Stack overlap</b>: how far each bin sinks into the one below when stacked (0 if they sit fully on top).
+          <b> Flat top</b>: tick it for a bin with a lid, so that things no wider and no deeper than it can be put on it; without it, only bins of the same size go on it.
           <b> Stacks with</b>: another size that takes the same lid, so the two can be in one stack. It counts only in a layout whose <b>Placement rules</b> allow stacking boxes that share a lid.
           Changing a size changes it in every layout that uses it.
         </p>
@@ -176,7 +177,7 @@ function focusRow(id: string) {
  */
 export function BinSizeModal({ api, onClose }: { api: Api; onClose: () => void }) {
   const mine = api.bins.registry.mine;
-  const [bin, setBin] = useState({ code: '', name: '', w: 0, d: 0, h: 0 });
+  const [bin, setBin] = useState({ code: '', name: '', w: 0, d: 0, h: 0, flatTop: false });
   // The ref is always current, even for a size committed (on blur) by the very click that submits.
   const binRef = useRef(bin);
   const set = (p: Partial<typeof bin>) => {
@@ -253,6 +254,10 @@ export function BinSizeModal({ api, onClose }: { api: Api; onClose: () => void }
         {dim('d', 'Depth')}
         {dim('h', 'Height')}
       </div>
+      <label className="switch" data-flat-top="" title="Tick this for a bin with a lid or another flat top. Anything that is no wider and no deeper than the bin can then be put on it. Without it, only bins of this same size go on it.">
+        <input type="checkbox" checked={bin.flatTop} onChange={(e) => set({ flatTop: e.target.checked })} />
+        <span>Flat top<span className="muted">: things can go on it</span></span>
+      </label>
       {note && !codeSaid && <p className="bin-quick-note" role="status">{note}</p>}
       <p className="hint">
         The <b>outside</b> size in {unitWord()}, rims and lips included: width across the front opening, depth front to back. {getUnits() === 'cm' ? <>Millimetres work too (<code>375 mm</code>).</> : <>Fractions are fine (<code>14 3/4</code>).</>}
@@ -405,6 +410,17 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
           </label>
         ))}
       </div>
+      <label className={'choice' + (s.freeStack ? ' on' : '')} data-free-stack="">
+        <input type="checkbox" checked={s.freeStack} onChange={(e) => set({ freeStack: e.target.checked }, 'the stacking rule')} />
+        <span>
+          <b>Smaller things on larger ones</b>
+          <span className="hint">
+            Anything may stand on a thing with a flat top that is at least as wide and as deep as it is: a small lidded box on a larger one, a box on a custom item, an item on a box.
+            A lidded box has a flat top, and so has a custom item unless it says <i>Nothing goes on top of it</i>. An open bin (ReadySpace, AkroBins) has none: only bins of its own size go on it.
+            Switching this off leaves such stacks where they are and marks each as a problem.
+          </span>
+        </span>
+      </label>
       <h4>Labels &amp; codes</h4>
       <div className="choices" role="radiogroup" aria-label="Labels and codes">
         {CODE_STYLES.map((c) => (
@@ -416,10 +432,11 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
       </div>
       <h4>Fixed rules</h4>
       <ul className="hint">
-        <li>Everything sits flush with the front of the shelf. Nothing goes behind anything else.</li>
+        <li>New things are put down at the front edge of the shelf. Afterwards a thing can be pushed back (<kbd>B</kbd>), pulled to the front (<kbd>F</kbd>) or dragged in the plan, so one thing may stand behind another.</li>
+        <li>Two things are in each other's way only if they overlap both from side to side and from front to back. The gap is kept side to side; front to back, things may touch.</li>
         <li>A stack or an item can be turned a quarter (Rotate, or <kbd>R</kbd>): its depth then goes across the front. A whole stack turns together.</li>
-        <li>Custom items sit directly on a shelf. Nothing stacks on them.</li>
-        <li>Nothing can be deeper than the shelf, or hang off its sides.</li>
+        <li>A stack is as wide and as deep as the largest thing in it, and its whole height has to fit under the shelf above. Weight is not looked at.</li>
+        <li>Nothing can reach past the back of the shelf, or hang off its sides.</li>
       </ul>
     </Modal>
   );
@@ -453,6 +470,8 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
   const [save, setSave] = useState(true);
   /** "Copies stack": copies of the saved item go on each other. */
   const [stacks, setStacks] = useState(!!edit?.stacks);
+  /** "Nothing goes on top of it": it carries nothing (a lamp, a bag). */
+  const [noTop, setNoTop] = useState(!!edit?.noTop);
   // The ref is always current, even for a size committed (on blur) by the very click that submits.
   const itemRef = useRef(item);
   const set = (p: Partial<CustomItem>) => {
@@ -474,11 +493,12 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
   function create(target: string | null) {
     const it = ready();
     if (!it) return;
+    if (noTop) it.noTop = true;
     const r = addItem(api.layout, it, target);
     if (!r.ok) return api.toast(r.reason ?? 'Does not fit.', 'error');
     // Saved, the one just placed is its first copy (of the one that was saved already, if it is just like one).
     const { label, w, d, h, color } = it;
-    const saved = save ? api.custom.add({ label, w, d, h, color, ...(stacks ? { stacks: true } : {}) }) : null;
+    const saved = save ? api.custom.add({ label, w, d, h, color, ...(stacks ? { stacks: true } : {}), ...(noTop ? { noTop: true } : {}) }) : null;
     const where = target ? `Added "${it.label}"` : `"${it.label}" is in the holding area`;
     api.run(saved ? { ...r, layout: setLink(r.layout, it.id, saved.entry.id) } : r, `${where}${saved?.added ? ' and saved it to Custom' : ''}.${target ? '' : ' Drag it onto a shelf.'}`);
     onClose();
@@ -488,7 +508,7 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
     if (!it || !edit) return;
     const { label, w, d, h, color } = it;
     // With copies on the shelves, this asks first; the dialog closes once the change is made.
-    api.saved.change(edit, { label, w, d, h, color, ...(stacks ? { stacks: true } : {}) }, onClose);
+    api.saved.change(edit, { label, w, d, h, color, ...(stacks ? { stacks: true } : {}), ...(noTop ? { noTop: true } : {}) }, onClose);
   }
   return (
     <Modal
@@ -541,11 +561,15 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
         </label>
       )}
       {(edit || save) && (
-        <label className="switch" title="Copies of this saved item can be put on top of each other, like identical bins: click or drop a copy on a stack of them. Nothing else goes on them. Off, each copy sits on the shelf by itself.">
+        <label className="switch" title="Copies of this saved item can be put on top of each other, like identical bins: click or drop a copy on a stack of them. Off, a copy goes on another only as any smaller thing goes on a larger one.">
           <input type="checkbox" checked={stacks} onChange={(e) => setStacks(e.target.checked)} />
           <span>Copies stack<span className="muted">: copies of this item can go on top of each other</span></span>
         </label>
       )}
+      <label className="switch" data-no-top="" title="Tick this for something that cannot carry anything: a lamp, a plant, a bag. Otherwise things that are no wider and no deeper than it can be put on it.">
+        <input type="checkbox" checked={noTop} onChange={(e) => setNoTop(e.target.checked)} />
+        <span>Nothing goes on top of it</span>
+      </label>
       {!edit && !shelfId && <p className="hint">Tip: click a shelf first to add straight onto it.</p>}
     </Modal>
   );
@@ -709,7 +733,9 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['↑ / ↓', 'Previous / next shelf'],
     ['[ / ]', 'Same shelf on the previous / next unit'],
     ['R', 'Rotate what’s selected a quarter (a whole stack turns together)'],
-    ['V', 'Show / hide the depth strip'],
+    ['B / F', 'Push what’s selected to the back of the shelf / pull it to the front'],
+    ['Alt + ↑ / ↓', `Move the selection towards the back / the front by the snap step (Shift = ${lenText(fromUnits(1))})`],
+    ['V', 'Show / hide the plan (the shelf from above)'],
     ['+ / − / 0', 'Zoom in / out / fit'],
     ['Drag empty space', 'Move around a zoomed shelf (or drag the frame in the small overview)'],
     ['← / →', `Nudge the selection by the snap step (Shift = ${lenText(fromUnits(1))})`],
@@ -728,8 +754,9 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
         <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which built-in lines are shown ({LINE_NAMES}); unticking one hides its cards, never the bins on your shelves. A line’s heading folds its cards away. The box at the top (<kbd>A</kbd>) finds a size under <i>Add</i> and <i>Custom</i> by code, name or size. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Turn things.</b> <i>Rotate</i> (or <kbd>R</kbd>) turns the selected stack or item a quarter, so its depth is across the front; it then carries a small round-arrow badge. A new bin or item that is too deep for the shelf, but fits turned, is put down turned, and a message says so. Open-fronted bins can be turned too: the opening then faces the side.</li>
-        <li><b>Mixed stacks.</b> Bins stack only on their own size, unless <i>Setup → Placement rules</i> also allows boxes that share a lid: then a box may go on another size its maker says takes the same lid.</li>
-        <li><b>Anything of your own</b> is under <i>Custom</i>, in every layout, and is clicked or dragged like the cards under <i>Add</i>. <i>Custom → New → Bin size</i> is for a bin that is in no built-in list: its bins stack on each other and are counted, like the built-in ones. The pencil on its card opens <i>Setup → Bins</i>, where a size is changed. <i>Custom → New → Item</i> is for a thing that isn't a bin (a monitor, a bag). Each one placed from <i>Custom</i> is a copy with its own ID, contents and notes; its name, size and colour are the saved item’s, so changing the saved item changes every copy (you are asked first), and changing a copy asks whether all of them change or only that one. Nothing is stacked on an item, except copies of the same saved item where its <i>Copies stack</i> is on.</li>
+        <li><b>Front to back.</b> A new thing is put down at the front edge. Select it and <i>Push to back</i> (<kbd>B</kbd>) slides it to the back of the shelf, or up against whatever stands behind it; <i>Pull to front</i> (<kbd>F</kbd>) brings it back. Something else can then stand in front of it. <i>Plan</i> (<kbd>V</kbd>) shows the shelf from above, to scale: drag things in it to put them anywhere front to back. In the front view, what stands behind something is drawn pale with a dashed outline, and a thing that stands back with nothing in front of it has its distance written on the board under it. The <i>free</i> figure counts only width that is clear from front to back.</li>
+        <li><b>Stacks.</b> A bin goes on bins of its own size. With <i>Smaller things on larger ones</i> on (it is, unless you switch it off in <i>Setup → Placement rules</i>), anything also goes on a flat top that is at least as wide and as deep as it is: drop it there. Lidded boxes have a flat top, and so have custom items unless they say <i>Nothing goes on top of it</i>; open bins (ReadySpace, AkroBins) carry only bins of their own size. A thing that fits a top only when turned is turned as it lands, and a message says so. <i>Placement rules</i> can also allow boxes that share a lid to stack in any order.</li>
+        <li><b>Anything of your own</b> is under <i>Custom</i>, in every layout, and is clicked or dragged like the cards under <i>Add</i>. <i>Custom → New → Bin size</i> is for a bin that is in no built-in list: its bins stack on each other and are counted, like the built-in ones. The pencil on its card opens <i>Setup → Bins</i>, where a size is changed. <i>Custom → New → Item</i> is for a thing that isn't a bin (a monitor, a bag). Each one placed from <i>Custom</i> is a copy with its own ID, contents and notes; its name, size and colour are the saved item’s, so changing the saved item changes every copy (you are asked first), and changing a copy asks whether all of them change or only that one. Copies of one saved item go on each other where its <i>Copies stack</i> is on, whatever their size.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
       </ol>

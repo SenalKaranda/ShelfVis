@@ -23,6 +23,15 @@
  *     ID, the place and the order it had. Which of them are copies of a saved item is not for
  *     this file to say: it has no library. Whoever reads the layout links the ones that match a
  *     saved item exactly (links.ts, linkItems).
+ *  6  A column is one list of `things`, bottom first, where it was a stack of `bins` or a stack of
+ *     `items`: each thing says what it is (`kind`: 'bin' or 'item'), so bins and items can stand
+ *     in one column. A column says how far back from the shelf's front edge it stands (`z`), and
+ *     each thing whether it is `turned` (it was said once, for its whole column).
+ *     `settings.freeStack` says whether smaller things may stand on larger ones with a flat top.
+ *     A custom item may say that nothing goes on top of it (`noTop`). In an older layout every
+ *     column stands at the front (z = 0) with the things, the order, the ids and the place it
+ *     had, every thing is turned as its column was, and smaller things may go on larger ones:
+ *     that only ever allows more, so nothing that stood before is wrong now.
  *
  * migrate() takes the parsed JSON of any version this build knows and returns
  * it in the newest shape. It runs before the file has been checked, so it
@@ -32,7 +41,7 @@ import { catalogEntry, LEGACY_READYSPACE } from './catalog';
 import { binRef, itemRef } from './defaults';
 
 /** The version this build writes. */
-export const LAYOUT_VERSION = 5;
+export const LAYOUT_VERSION = 6;
 
 /** The version from which a placed item names the saved item it is a copy of: the items of an older layout are linked by whoever reads it (links.ts). */
 export const LINKS_SINCE = 5;
@@ -157,6 +166,32 @@ function v4to5(raw: Json): Json {
 }
 
 /**
+ * 5 → 6. Each column becomes a list of things: its bins, or its items, in the order they were,
+ * each marked as what it is and turned as its column was. It stands at the front. The layout
+ * lets smaller things stand on larger ones. Nothing else changes: ids, permanent IDs, labels and
+ * `x` are as they were.
+ */
+function v5to6(raw: Json): Json {
+  const things = (cols: unknown): unknown =>
+    !Array.isArray(cols)
+      ? cols
+      : cols.map((c) => {
+          if (!isObj(c) || Array.isArray(c.things)) return c;
+          const list = c.kind === 'item' ? c.items : c.kind === 'stack' ? c.bins : undefined;
+          if (!Array.isArray(list)) return c;
+          const { kind, bins: _bins, items: _items, turned, ...rest } = c;
+          const as = kind === 'item' ? 'item' : 'bin';
+          return { ...rest, z: 0, things: list.map((t) => ({ kind: as, ...(isObj(t) ? t : {}), ...(turned === true ? { turned: true } : {}) })) };
+        });
+  const units = !Array.isArray(raw.units)
+    ? raw.units
+    : raw.units.map((u) =>
+        !isObj(u) || !Array.isArray(u.shelves) ? u : { ...u, shelves: u.shelves.map((s) => (isObj(s) ? { ...s, columns: things(s.columns) } : s)) },
+      );
+  return { ...raw, version: 6, settings: { ...(isObj(raw.settings) ? raw.settings : {}), freeStack: true }, units, holding: things(raw.holding) };
+}
+
+/**
  * Bring a parsed layout file up to LAYOUT_VERSION, one version at a time.
  * The input is not changed. Throws ImportError for a version this build does not know.
  */
@@ -166,6 +201,7 @@ export function migrate(raw: Json): Json {
   if (out.version === 2) out = v2to3(out);
   if (out.version === 3) out = v3to4(out);
   if (out.version === 4) out = v4to5(out);
+  if (out.version === 5) out = v5to6(out);
   if (out.version === LAYOUT_VERSION) return out;
   const v = raw.version;
   throw new ImportError(

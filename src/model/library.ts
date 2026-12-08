@@ -3,8 +3,9 @@
  *
  * There is one library per browser, shared by every layout, under its own storage key. Placing an
  * entry makes a copy in the layout, with its own I-### ID, contents and notes. The copy remembers
- * the entry it came from (CustomItem.link) and follows it: its label, size, colour and whether
- * copies stack are the entry's, in every layout (links.ts keeps them so).
+ * the entry it came from (CustomItem.link) and follows it: its label, size, colour, whether
+ * copies stack and whether anything goes on top of it are the entry's, in every layout (links.ts
+ * keeps them so).
  */
 import { uid } from './defaults';
 import type { CustomItem } from './types';
@@ -22,6 +23,8 @@ export type Template = Pick<CustomItem, 'label' | 'w' | 'd' | 'h' | 'color'>;
 export interface Saved extends Template {
   /** "Copies stack": copies of this saved item go on top of each other, like identical bins. Off unless it says so. */
   stacks?: boolean;
+  /** "Nothing goes on top of it": no copy of it carries anything (a backpack, a lamp). Off unless it says so: an item has a flat top. */
+  noTop?: boolean;
 }
 
 export interface LibraryEntry extends Saved {
@@ -30,9 +33,9 @@ export interface LibraryEntry extends Saved {
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 /** An item as it is saved: a label, and the colour in lower case. Its sizes are kept exactly as they are (42 cm is 42 / 2.54 in, not 16.535). */
-const tidy = (t: Saved): Saved => ({ label: t.label.trim() || 'Custom item', w: t.w, d: t.d, h: t.h, color: t.color.toLowerCase(), ...(t.stacks ? { stacks: true } : {}) });
+const tidy = (t: Saved): Saved => ({ label: t.label.trim() || 'Custom item', w: t.w, d: t.d, h: t.h, color: t.color.toLowerCase(), ...(t.stacks ? { stacks: true } : {}), ...(t.noTop ? { noTop: true } : {}) });
 
-/** Two saved items are the same when label, size (to a thousandth of an inch) and colour all match. Whether copies stack does not count. */
+/** Two saved items are the same when label, size (to a thousandth of an inch) and colour all match. Whether copies stack, and whether things go on top, do not count. */
 export function sameTemplate(a: Template, b: Template): boolean {
   const x = tidy(a);
   const y = tidy(b);
@@ -111,6 +114,7 @@ export function parseLibrary(value: unknown): LibraryEntry[] {
       w, d, h,
       color: typeof v.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.color) ? v.color : DEFAULT_COLOR,
       ...(v.stacks === true ? { stacks: true } : {}),
+      ...(v.noTop === true ? { noTop: true } : {}),
     };
     const r = addEntry(out, t);
     if (!r.added) continue;

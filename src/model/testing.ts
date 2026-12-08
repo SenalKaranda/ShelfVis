@@ -70,3 +70,21 @@ export function fakeStorage(opts: { failWrites?: boolean; failReads?: boolean } 
   };
   return data;
 }
+
+/** One bin or item as a test reads it out of a layout of any version. */
+type Held = { id: string; ref: string; label: string; typeId?: string };
+
+/**
+ * The bins or items of a column, bottom first, whatever version of layout it is in: `things`
+ * today, `bins` or `items` in version 5, one `item` before that.
+ */
+export function inColumn(c: unknown): Held[] {
+  const o = c as { things?: Held[]; bins?: Held[]; items?: Held[]; item?: Held };
+  return o.things ?? o.bins ?? o.items ?? (o.item ? [o.item] : []);
+}
+
+/** Is this column a stack of bins? In a layout of any version. */
+export function isStack(c: unknown): boolean {
+  const o = c as { kind?: string; things?: Array<{ kind: string }> };
+  return o.things ? o.things[0]?.kind === 'bin' : o.kind === 'stack';
+}

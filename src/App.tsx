@@ -35,9 +35,9 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { updateEntry, type LibraryEntry, type Saved } from './model/library';
 import { copyIds, copyUsage, relink, remapLinks, setLink, syncLinks } from './model/links';
-import { addBin, addItem, moveToHolding, moveToShelf, newItem, removalSummary, removeSelection, touch, updateItem, type OpResult } from './model/ops';
+import { addBin, addItem, moveToHolding, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, updateItem, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findItem, findShelf, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
+  countBins, errorColumnIds, findBin, findItem, findShelf, freeNote, freeWidth, pairStands, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
 } from './model/rules';
 import { len, setUnits, type Units } from './model/units';
@@ -84,7 +84,10 @@ export default function App() {
   const { layout } = st;
   const nav = useNavigation(layout);
   const { shelfId, selection } = nav;
-  /** The depth strip above the front view. Off until asked for. */
+  /**
+   * The plan (the shelf seen from above) over the front view. Off until asked for, or until
+   * something is first moved front to back: then it opens by itself, once, to show where that went.
+   */
   const [depth, setDepth] = useState(() => readView().depth);
   /** Which built-in lines ADD shows: a preference of this browser, whichever layout is open. */
   const [addGroups, setAddGroups] = useState(() => readView().add);
@@ -443,11 +446,15 @@ export default function App() {
       const { stacks: _stacks, ...own } = patch;
       let r = updateItem(setLink(from, item.id, null), item.id, own);
       if (!r.ok) return toast(r.reason ?? 'That size does not fit here.', 'error');
-      const f = findItem(from, item.id);
+      const f = findItem(r.layout, item.id);
       let moved = '';
-      if (f && f.column.items.length > 1) {
+      // In a stack it stays where it may still stand: as something smaller on a flat top, if not as a copy any more.
+      const things = f?.column.things ?? [];
+      const stands = !f || [f.itemIndex, f.itemIndex + 1].every((i) => i <= 0 || i >= things.length || pairStands(r.layout, things[i - 1], things[i]));
+      if (f && !stands) {
         const out = f.ref.shelf ? moveToShelf(r.layout, { kind: 'item', itemId: item.id }, f.ref.shelf.id) : null;
         r = out?.ok ? out : moveToHolding(r.layout, { kind: 'item', itemId: item.id });
+        if (!r.ok) return toast(r.reason ?? 'It cannot be taken out of its stack.', 'error');
         moved = out?.ok ? ' It was taken off the stack and stands beside it.' : ' It was taken off the stack and is in the holding area.';
       }
       commit(r.layout);
@@ -484,7 +491,23 @@ export default function App() {
 
   const savedApi: SavedApi = { change: changeSaved, changeCopy, saveAsCopy, copies: (link) => copyUsage(st.layouts, link).reduce((n, u) => n + u.copies, 0) };
 
-  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast, custom, saved: savedApi, bins: binsApi };
+  /** The plan has been opened for a move front to back (it is done once: closed again, it stays closed). */
+  const planOpened = useRef(false);
+  function movedInDepth() {
+    if (planOpened.current) return;
+    planOpened.current = true;
+    setDepth(true);
+  }
+
+  /** "Push to back" and "Pull to front", from the inspector and the B and F keys. */
+  function slide(columnId: string, to: 'front' | 'back') {
+    const r = slideDepth(layoutRef.current, columnId, to);
+    if (!r.ok) return toast(r.reason ?? 'It cannot move that way.', 'error');
+    commit(r.layout);
+    movedInDepth();
+  }
+
+  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, slide, select: nav.reveal, toast, custom, saved: savedApi, bins: binsApi };
 
   // A drag out of the rail has to reach the stage: where the rail is a drawer over it, the drawer gets out of the way.
   const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav, onLeaveRail: () => setRailOpen(false) });
@@ -501,7 +524,7 @@ export default function App() {
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
     // On a stack it stands as the stack does: only a bin put down on its own is turned.
     const put = r.select?.kind === 'bin' ? findBin(r.layout, r.select.binId)?.ref.column : null;
-    run(r, turned && put?.kind === 'stack' && put.turned && put.bins.length === 1 ? turnedToFit(from, asked, shelfId) : undefined);
+    run(r, turned && put?.things.length === 1 && put.things[0].turned ? turnedToFit(from, asked, shelfId) : undefined);
     learned('tray');
     nav.focusLabel();
   }
@@ -513,7 +536,7 @@ export default function App() {
   function placeCustom(entry: LibraryEntry) {
     blurActive(true);
     const { label, w, d, h, color } = entry;
-    const copy = { label, w, d, h, color, link: entry.id, ...(entry.stacks ? { stacks: true } : {}) };
+    const copy = { label, w, d, h, color, link: entry.id, ...(entry.stacks ? { stacks: true } : {}), ...(entry.noTop ? { noTop: true } : {}) };
     // Too deep for this shelf as it was saved, but not turned a quarter: it goes in turned.
     const from = layoutRef.current;
     const asked: DragPayload = { kind: 'new-item', item: copy };
@@ -587,6 +610,8 @@ export default function App() {
     remove,
     commit,
     toast,
+    slide,
+    movedInDepth,
     undo,
     redo,
     focusSearch: () => searchRef.current?.focus(),
@@ -901,7 +926,7 @@ export default function App() {
               </div>
               <div className="stage-meta">
                 <ShelfSettings api={api} shelf={current.shelf} />
-                <span className="chip-stat" title={`Width you can still use on this shelf${gapNote(layout)}`}>{len(free)} free</span>
+                <span className="chip-stat" title={freeNote(layout)}>{len(free)} free</span>
                 {shelfErrors > 0 && (
                   <button className="chip-stat chip-btn bad" onClick={showProblems} title="Show the problems">
                     <CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}
@@ -912,8 +937,8 @@ export default function App() {
               <div className="stage-nav" ref={setNavSlot} />
               <AlignGroup api={api} shelf={current.shelf} />
               <button className={'btn-toggle' + (depth ? ' on' : '')} aria-pressed={depth} onClick={() => setDepth((d) => !d)}
-                title="Show how deep each thing reaches, in a strip above the shelf (V)">
-                <Layers2 size={15} /> Depth
+                title="Show the shelf from above, over the front view: what stands behind what, and how far back. Drag things in it to move them front to back (V)">
+                <Layers2 size={15} /> Plan
               </button>
               <div className="zoom" role="group" aria-label="Zoom">
                 <button className="btn-icon btn-sm" onClick={() => zoomBy(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out" title="Zoom out (−)"><ZoomOut size={15} /></button>
@@ -937,7 +962,7 @@ export default function App() {
                 errorIds={errorIds}
                 highlightIds={highlightIds}
                 fadedIds={dragUI?.faded ?? EMPTY}
-                preview={dragUI?.result && dragUI.where === 'stage' ? { result: dragUI.result, label: dragUI.label, d: dragUI.d } : null}
+                preview={dragUI?.result && dragUI.where === 'stage' ? { result: dragUI.result, label: dragUI.label } : null}
                 onStartDrag={startDrag}
                 onSelect={(s) => {
                   // The stage never takes focus, so a click on it clears focus from anything, not just fields.

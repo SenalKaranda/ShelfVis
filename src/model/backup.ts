@@ -40,8 +40,12 @@ const BINS_FIELD = 'bins';
  *  4  The layouts are of layout version 5 (an item's column holds a stack of items; an item may
  *     name the saved item it is a copy of), and an entry of `customLibrary` may say that its
  *     copies stack (`stacks`).
+ *  5  The layouts are of layout version 6 (a column is one list of things, bins and items mixed,
+ *     and says how far back it stands; each layout says whether smaller things go on larger
+ *     ones). A Custom bin can say it has a flat top (`bins.mine[].flatTop`), and an entry of
+ *     `customLibrary` that nothing goes on top of its copies (`noTop`).
  */
-export const BACKUP_VERSION = 4;
+export const BACKUP_VERSION = 5;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -262,7 +266,7 @@ export function summarize(layout: Layout): LayoutSummary {
     units: layout.units.length,
     shelves: layout.units.reduce((n, u) => n + u.shelves.length, 0),
     bins,
-    items: columns.reduce((n, c) => n + (c.kind === 'item' ? c.items.length : 0), 0),
+    items: columns.reduce((n, c) => n + c.things.filter((t) => t.kind === 'item').length, 0),
     updatedAt: layout.updatedAt,
   };
 }

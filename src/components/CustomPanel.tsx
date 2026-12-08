@@ -128,7 +128,7 @@ export function CustomPanel(p: Props) {
                         if (ev.button !== 0) return;
                         ev.preventDefault();
                         const { label, w, d, h, color } = e;
-                        onStartDrag(ev, { kind: 'new-item', item: { label, w, d, h, color, link: e.id, ...(e.stacks ? { stacks: true } : {}) } }, e.w / 2, NO_CLICK);
+                        onStartDrag(ev, { kind: 'new-item', item: { label, w, d, h, color, link: e.id, ...(e.stacks ? { stacks: true } : {}), ...(e.noTop ? { noTop: true } : {}) } }, e.w / 2, NO_CLICK);
                       }}
                       // A real click handler, so mouse, Enter/Space and assistive tech all place it the same way.
                       onClick={() => p.onPlace(e)}

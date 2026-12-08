@@ -23,8 +23,6 @@ export interface DragUI {
   miniShelfId: string | null;
   /** Bins / columns to draw faded because they are the ones being moved. */
   faded: Set<string>;
-  /** Depth of the thing being dragged, for the preview in the depth strip. */
-  d: number;
   /** Something new that would go in turned a quarter here, because it is too deep for this shelf the way it is listed. */
   turned: boolean;
 }
@@ -33,8 +31,10 @@ export interface DragUI {
  * Begin a possible drag from a pointerdown.
  * @param grabDX where the thing was grabbed, in inches from its left edge
  * @param click  called instead if the pointer is released without having moved
+ * @param grabDZ where it was grabbed front to back, in inches behind its front face: given when it is picked
+ *               up in the plan. Without it, a thing taken to the plan is held by its middle.
  */
-export type StartDrag = (e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void) => void;
+export type StartDrag = (e: React.PointerEvent, payload: DragPayload, grabDX: number, click: () => void, grabDZ?: number) => void;
 
 interface Deps {
   /** The newest layout, including one committed earlier in the same event. */
@@ -74,7 +74,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
   const latest = useLatest(deps);
 
   const startDrag = useCallback<StartDrag>(
-    (e, payload, grabDX, click) => {
+    (e, payload, grabDX, click, grabDZ) => {
       const now = () => latest.current;
       const layoutNow = () => latest.current.layoutRef.current;
       const stage = () => latest.current.stageRef.current;
@@ -131,8 +131,11 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         if (hit) {
           s.payload = turnToFit(L, payload, hit.shelfId);
           // Turned, it is as wide as it was deep: it stays under the pointer by its middle.
-          const grab = s.payload === payload ? grabDX : (payloadInfo(L, s.payload)?.w ?? 0) / 2;
-          s.result = resolveDrop(L, s.payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grab, y: hit.y });
+          const cur = s.payload === payload ? info : (payloadInfo(L, s.payload) ?? info);
+          const grab = s.payload === payload ? grabDX : cur.w / 2;
+          // Over the plan it is placed front to back as well.
+          const z = hit.z === undefined ? undefined : hit.z - (s.payload === payload && grabDZ !== undefined ? grabDZ : cur.d / 2);
+          s.result = resolveDrop(L, s.payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grab, y: hit.y, ...(z === undefined ? {} : { z }) });
           s.where = 'stage';
         } else {
           const el = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -152,7 +155,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
           s.spring = mini;
           if (mini) s.springTimer = window.setTimeout(() => now().nav.springOpen(mini), SPRING_OPEN_MS);
         }
-        setDrag({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: (s.payload === payload ? info : payloadInfo(L, s.payload) ?? info).d, turned: s.payload !== payload });
+        setDrag({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, turned: s.payload !== payload });
       };
 
       const finish = (dropIt: boolean) => {
@@ -177,6 +180,8 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         const away = land(r, s.result.shelfId ?? null, isNew);
         // Turned to fit, and standing on the floor that way (on a stack it stands as the stack does).
         if (s.payload !== payload && s.result.mode === 'floor' && s.result.shelfId) toast(turnedToFit(layoutNow(), payload, s.result.shelfId));
+        // Turned as it landed, to fit the top it was put on.
+        else if (s.result.turnNote) toast(s.result.turnNote);
         // A new bin is ready to be named. A copy of a saved item has that item's name already.
         if (isNew && !away && payload.kind !== 'new-item') nav.focusLabel();
       };

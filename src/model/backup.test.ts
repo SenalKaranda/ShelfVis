@@ -14,7 +14,7 @@ import { ImportError } from './migrate';
 import { addBin, addItem, newItem } from './ops';
 import { problemKey, validateLayout } from './rules';
 import { bare, sized } from './sized';
-import { garageRoom } from './testing';
+import { garageRoom, inColumn, isStack } from './testing';
 import type { Store } from './storage';
 import type { Layout } from './types';
 
@@ -67,7 +67,7 @@ describe('the full backup file', () => {
     const file = buildBackup(store, BINS, LIBRARY, PREFS, WHEN);
     expect(file).toEqual({
       schema: 'shelfvis-backup',
-      version: 4,
+      version: 5,
       exportedAt: '2026-12-08T10:30:00.000Z',
       activeId: DEMO.id,
       layouts: store.layouts,
@@ -75,7 +75,7 @@ describe('the full backup file', () => {
       customLibrary: LIBRARY,
       preferences: PREFS,
     });
-    expect(BACKUP_VERSION).toBe(4);
+    expect(BACKUP_VERSION).toBe(5);
     // nothing but those: no one-time flags, no hints
     expect(Object.keys(JSON.parse(exportBackup(store, BINS, LIBRARY, PREFS, WHEN))).sort()).toEqual(
       ['activeId', 'bins', 'customLibrary', 'exportedAt', 'layouts', 'preferences', 'schema', 'version'],
@@ -102,11 +102,11 @@ describe('the full backup file', () => {
   it('tells a full backup from a single layout, and reads both; old single-layout files still import', () => {
     expect(readImportFile(exportBackup(twoLayouts(), BINS, [], PREFS)).kind).toBe('backup');
     const v3 = readImportFile(JSON.stringify(demoV3));
-    expect(v3).toMatchObject({ kind: 'layout', layout: { name: 'Demo storage room', version: 5 }, resized: [], library: [] });
+    expect(v3).toMatchObject({ kind: 'layout', layout: { name: 'Demo storage room', version: 6 }, resized: [], library: [] });
     const v2 = readImportFile(JSON.stringify(demoV2));
-    expect(v2).toMatchObject({ kind: 'layout', layout: { name: 'Demo storage room', version: 5 }, resized: ['L', 'MT', 'S', 'XS'], library: [] });
+    expect(v2).toMatchObject({ kind: 'layout', layout: { name: 'Demo storage room', version: 6 }, resized: ['L', 'MT', 'S', 'XS'], library: [] });
     const v1 = readImportFile(JSON.stringify(demoV1));
-    expect(v1).toMatchObject({ kind: 'layout', layout: { version: 5 }, resized: ['L', 'MT', 'S', 'XS'], library: [] });
+    expect(v1).toMatchObject({ kind: 'layout', layout: { version: 6 }, resized: ['L', 'MT', 'S', 'XS'], library: [] });
     expect(v1.kind === 'layout' && v1.layout.lastRef.bin).toBeGreaterThan(0);
   });
 
@@ -121,8 +121,8 @@ describe('the full backup file', () => {
 
   it('version handling: a newer backup is refused with what to do about it; an unknown one is refused', () => {
     const file = buildBackup(twoLayouts(), BINS, LIBRARY, PREFS, WHEN);
-    expect(failure(JSON.stringify({ ...file, version: 5 }))).toBe(
-      'This backup was made by a newer version of ShelfVis (backup version 5; this one reads up to version 4). Reload the page to update, then try again.',
+    expect(failure(JSON.stringify({ ...file, version: 6 }))).toBe(
+      'This backup was made by a newer version of ShelfVis (backup version 6; this one reads up to version 5). Reload the page to update, then try again.',
     );
     expect(failure(JSON.stringify({ ...file, version: 0 }))).toBe('Unsupported backup version 0.');
     expect(failure(JSON.stringify({ ...file, version: undefined }))).toBe('Unsupported backup version undefined.');
@@ -145,7 +145,7 @@ describe('the full backup file', () => {
     const back = read({ ...file, layouts: [newer, ...file.layouts, broken] });
     expect(back.layouts.map((l) => l.name)).toEqual(['Garage', 'Demo storage room']);
     expect(back.invalid).toEqual([
-      { name: 'From the future', reason: 'This layout was saved by a newer version of ShelfVis (layout version 9; this one reads up to version 5). Reload the page to update, then try again.' },
+      { name: 'From the future', reason: 'This layout was saved by a newer version of ShelfVis (layout version 9; this one reads up to version 6). Reload the page to update, then try again.' },
       { name: 'No shelves', reason: 'Missing shelving units.' },
     ]);
     expect(back.activeId).toBe(DEMO.id);
@@ -232,12 +232,10 @@ describe('the full backup file', () => {
 
 const stack = (id: string, typeId: string) => ({ id, kind: 'stack', x: 0, typeId, bins: [{ id: 'b-' + id, ref: '', label: id, contents: '', notes: '', color: null }] });
 const tote = (id: string, owned: number | null) => ({ id, code: 'TOTE', name: 'Grey tote', w: 12, d: 15, h: 8, overlap: 0.5, owned, color: '#475569' });
-/** The one item of an item column, in a layout of today (`items`) or of an older version (`item`). */
-const only = (c: unknown) => { const o = c as { items?: Array<{ id: string; ref: string }>; item?: { id: string; ref: string } }; return (o.items?.[0] ?? o.item)!; };
 /** Where every column is, and the bins (ids and permanent IDs) in each. */
-const places = (l: Layout) => l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns.map((c) => [c.id, c.x, c.kind === 'stack' ? c.bins.map((b) => [b.id, b.ref]) : only(c).ref])));
+const places = (l: Layout) => l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns.map((c) => [c.id, c.x, isStack(c) ? inColumn(c).map((b) => [b.id, b.ref]) : inColumn(c)[0].ref])));
 /** What is on the shelves, in order, without where it stands. */
-const untouched = (l: Layout) => l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns.map((c) => (c.kind === 'stack' ? [c.bins[0].typeId, c.bins.map((b) => b.ref)] : only(c).ref))));
+const untouched = (l: Layout) => l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns.map((c) => (isStack(c) ? [inColumn(c)[0].typeId, inColumn(c).map((b) => b.ref)] : inColumn(c)[0].ref))));
 const errors = (l: Layout, bins: BinRegistry) => validateLayout(sized(l, binTypes(bins))).filter((p) => p.level === 'error');
 /** A browser with one empty layout in it. */
 const shed = (): Store => ({ activeId: 'l-here', layouts: [{ ...defaultLayout('Shed'), id: 'l-here' }] });
@@ -261,13 +259,13 @@ function oldBackup() {
   second.holding = [...second.holding, stack('c-second-tote', 'bt-tote'), stack('c-second-big', 'bt-tote-big'), stack('c-second-akro', 'bt-239')];
   return { schema: 'shelfvis-backup', version: 1, exportedAt: WHEN.toISOString(), activeId: 'l-second', layouts: [first, second], customLibrary: LIBRARY, preferences: { theme: 'dark', view: { shelfId: null, depth: true } } };
 }
-const heldTypes = (l: Layout) => Object.fromEntries(l.holding.map((c) => [c.id, c.kind === 'stack' && c.bins[0].typeId]));
+const heldTypes = (l: Layout) => Object.fromEntries(l.holding.map((c) => [c.id, isStack(c) && inColumn(c)[0].typeId]));
 
 describe('a version-1 backup (from before bin sizes were shared)', () => {
   it('still reads: its layouts come out in today’s shape, and their sizes make one registry', () => {
     const back = read(oldBackup());
     expect(back.invalid).toEqual([]);
-    expect(back.layouts.map((l) => [l.name, l.version, 'binTypes' in l])).toEqual([['Demo storage room', 5, false], ['Second room', 5, false]]);
+    expect(back.layouts.map((l) => [l.name, l.version, 'binTypes' in l])).toEqual([['Demo storage room', 6, false], ['Second room', 6, false]]);
     expect(back.activeId).toBe('l-second');
     expect(back.library).toEqual(LIBRARY);
     expect(back.preferences).toEqual({ theme: 'dark', view: { shelfId: null, depth: true }, add: null });
@@ -430,7 +428,7 @@ describe('Add to what I have', () => {
 describe('a single layout as a file', () => {
   it('carries the sizes it uses, with how many are owned, and no others', () => {
     const file = JSON.parse(exportJSON(sizedGarage())) as { version: number; binTypes: Array<{ id: string; owned: number | null }> };
-    expect(file.version).toBe(5);
+    expect(file.version).toBe(6);
     expect(file.binTypes.map((t) => [t.id, t.owned])).toEqual([['rs-xl', 6], ['mb-tote', 3]]);
     expect(file.binTypes.every((t) => !('group' in t))).toBe(true);
   });
@@ -483,7 +481,7 @@ describe('files from before a bin carried its own size (layout version 3, backup
     // (a layout in a backup keeps its time of last change; DEMO was read from a file, which stamps it)
     expect(back.layouts.map((l) => ({ ...l, updatedAt: '' }))).toEqual([{ ...DEMO, updatedAt: '' }]);
     expect(back.layouts[0].updatedAt).toBe(v3.updatedAt);
-    expect(back.layouts[0].version).toBe(5);
+    expect(back.layouts[0].version).toBe(6);
     expect(back.layouts[0].settings.stacking).toBe('identical');
     expect(places(back.layouts[0])).toEqual(places(v3 as unknown as Layout));
     expect(untouched(back.layouts[0]).map((c) => (Array.isArray(c) ? c[0] : c))).toEqual(
@@ -520,10 +518,10 @@ describe('files from before a bin carried its own size (layout version 3, backup
 
   it('a layout of a newer version inside a backup is listed as unreadable; a newer backup is refused whole', () => {
     const file = buildBackup(twoLayouts(), BINS, LIBRARY, PREFS, WHEN);
-    const back = read({ ...file, layouts: [{ ...file.layouts[0], version: 6 }, file.layouts[1]] });
+    const back = read({ ...file, layouts: [{ ...file.layouts[0], version: 7 }, file.layouts[1]] });
     expect(back.layouts.map((l) => l.name)).toEqual(['Demo storage room']);
-    expect(back.invalid[0].reason).toBe('This layout was saved by a newer version of ShelfVis (layout version 6; this one reads up to version 5). Reload the page to update, then try again.');
-    expect(failure(JSON.stringify({ ...DEMO, binTypes: demoV3.binTypes, version: 6 }))).toBe('This layout was saved by a newer version of ShelfVis (layout version 6; this one reads up to version 5). Reload the page to update, then try again.');
+    expect(back.invalid[0].reason).toBe('This layout was saved by a newer version of ShelfVis (layout version 7; this one reads up to version 6). Reload the page to update, then try again.');
+    expect(failure(JSON.stringify({ ...DEMO, binTypes: demoV3.binTypes, version: 7 }))).toBe('This layout was saved by a newer version of ShelfVis (layout version 7; this one reads up to version 6). Reload the page to update, then try again.');
   });
 });
 

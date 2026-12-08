@@ -14,13 +14,18 @@
  */
 import { CATALOG, catalogEntry, isCatalogId, LID_GROUPS } from './catalog';
 import { layoutName, PALETTE, uid } from './defaults';
-import type { BinType, Column, Layout } from './types';
+import { binsOf } from './rules';
+import type { BinType, Bin, Column, Layout } from './types';
 
 export const BINS_KEY = 'shelfvis.bins.v1';
 const MAX_MINE = 500;
 const DEFAULT_COLOR = '#64748b';
 
-/** One of the owner's own sizes. It may be in a lid group (`lid`): a catalog one, or one made of the owner's own sizes. */
+/**
+ * One of the owner's own sizes. It may be in a lid group (`lid`): a catalog one, or one made of
+ * the owner's own sizes. It carries smaller things only if the owner says it has a flat top
+ * (`flatTop`): a size without it is taken for an open bin.
+ */
 export type MyBin = Omit<BinType, 'group' | 'owned' | 'frontOpening' | 'lidded'>;
 
 export interface BinRegistry {
@@ -49,7 +54,8 @@ export function binTypes(reg: BinRegistry): BinType[] {
         color: has(reg.colors, b.id) ? reg.colors[b.id] : b.color,
         ...(b.lid ? { lid: b.lid } : {}),
         ...(line.frontOpening ? { frontOpening: true } : {}),
-        ...(line.lidded ? { lidded: true } : {}),
+        // A box with its lid on has a flat top: things can stand on it.
+        ...(line.lidded ? { lidded: true, flatTop: true } : {}),
       })),
     ),
     ...reg.mine.map((m) => ({ ...m, group: 'mine' as const, owned: owned(m.id) })),
@@ -137,11 +143,11 @@ export function addBlank(reg: BinRegistry): { registry: BinRegistry; bin: MyBin 
  * name the code unless one was given, a colour no other of their sizes has. Refused (null) for a
  * code that cannot be used, a size that is not one, and when the list is full.
  */
-export function addSize(reg: BinRegistry, size: Pick<MyBin, 'code' | 'name' | 'w' | 'd' | 'h'>): { registry: BinRegistry; bin: MyBin } | null {
+export function addSize(reg: BinRegistry, size: Pick<MyBin, 'code' | 'name' | 'w' | 'd' | 'h' | 'flatTop'>): { registry: BinRegistry; bin: MyBin } | null {
   if (codeProblem(reg.mine, '', size.code) || reg.mine.length >= MAX_MINE) return null;
   if (![size.w, size.d, size.h].every((n) => Number.isFinite(n) && n > 0)) return null;
   const code = codeKey(size.code);
-  const bin: MyBin = { id: uid('mb-'), code, name: size.name.trim() || code, w: size.w, d: size.d, h: size.h, overlap: 0, color: freeColor(reg.mine) };
+  const bin: MyBin = { id: uid('mb-'), code, name: size.name.trim() || code, w: size.w, d: size.d, h: size.h, overlap: 0, color: freeColor(reg.mine), ...(size.flatTop ? { flatTop: true } : {}) };
   return { registry: { ...reg, mine: [...reg.mine, bin] }, bin };
 }
 
@@ -167,6 +173,7 @@ export function updateMine(reg: BinRegistry, id: string, patch: Partial<Omit<MyB
   if (patch.code !== undefined && codeProblem(reg.mine, id, patch.code)) return reg;
   const next = { ...reg.mine[at], ...patch };
   if (patch.code !== undefined) next.code = codeKey(patch.code);
+  if (!next.flatTop) delete next.flatTop;
   return { ...reg, mine: reg.mine.map((m, i) => (i === at ? next : m)) };
 }
 
@@ -267,15 +274,15 @@ export function setColor(reg: BinRegistry, id: string, color: string): BinRegist
 // Who uses a size
 // ---------------------------------------------------------------------------
 
-function* stacks(layout: Pick<Layout, 'units' | 'holding'>): Generator<Extract<Column, { kind: 'stack' }>> {
-  for (const u of layout.units) for (const s of u.shelves) for (const c of s.columns) if (c.kind === 'stack') yield c;
-  for (const c of layout.holding) if (c.kind === 'stack') yield c;
+function* everyBin(layout: Pick<Layout, 'units' | 'holding'>): Generator<Bin> {
+  for (const u of layout.units) for (const s of u.shelves) for (const c of s.columns) yield* binsOf(c);
+  for (const c of layout.holding) yield* binsOf(c);
 }
 
 /** How many bins of each size a layout has (on shelves and in holding), by size id. Sizes it does not use are not in the map. */
 export function usedTypes(layout: Pick<Layout, 'units' | 'holding'>): Map<string, number> {
   const out = new Map<string, number>();
-  for (const c of stacks(layout)) for (const b of c.bins) out.set(b.typeId, (out.get(b.typeId) ?? 0) + 1);
+  for (const b of everyBin(layout)) out.set(b.typeId, (out.get(b.typeId) ?? 0) + 1);
   return out;
 }
 
@@ -350,11 +357,13 @@ export function adoptTypes(reg: BinRegistry, incoming: ReadonlyArray<FileBinType
       if (here.lid) lids.set(t.lid, lids.get(t.lid) ?? here.lid);
       else mine = mine.map((m) => (m.id === here.id ? { ...m, lid: lidHere(t.lid) } : m));
     }
+    // The same for a flat top: where the incoming size has one, the one here gets it, so what came standing on it still may.
+    if (here && t.flatTop && !here.flatTop) mine = mine.map((m) => (m.id === here.id ? { ...m, flatTop: true } : m));
     if (!target) {
       if (mine.length >= MAX_MINE) continue;
       const code = freeCode(codeKey(t.code), mine);
       if (code !== codeKey(t.code)) renamed.push({ from: codeKey(t.code), to: code });
-      const bin: MyBin = { id: freeId(t.id), code, name: t.name.trim() || code, w: t.w, d: t.d, h: t.h, overlap: t.overlap || 0, color: t.color, ...(t.lid ? { lid: lidHere(t.lid) } : {}) };
+      const bin: MyBin = { id: freeId(t.id), code, name: t.name.trim() || code, w: t.w, d: t.d, h: t.h, overlap: t.overlap || 0, color: t.color, ...(t.lid ? { lid: lidHere(t.lid) } : {}), ...(t.flatTop ? { flatTop: true } : {}) };
       mine = [...mine, bin];
       added.push(bin);
       target = bin.id;
@@ -382,9 +391,9 @@ export const asFileType = ({ group: _group, frontOpening: _front, lidded: _lidde
 export function remapTypes<L extends Pick<Layout, 'units' | 'holding'>>(layout: L, ids: ReadonlyMap<string, string>): L {
   let changed = false;
   const col = (c: Column): Column => {
-    if (c.kind !== 'stack' || !c.bins.some((b) => (ids.get(b.typeId) ?? b.typeId) !== b.typeId)) return c;
+    if (!c.things.some((t) => t.kind === 'bin' && (ids.get(t.typeId) ?? t.typeId) !== t.typeId)) return c;
     changed = true;
-    return { ...c, bins: c.bins.map((b) => ({ ...b, typeId: ids.get(b.typeId) ?? b.typeId })) };
+    return { ...c, things: c.things.map((t) => (t.kind === 'bin' ? { ...t, typeId: ids.get(t.typeId) ?? t.typeId } : t)) };
   };
   const units = layout.units.map((u) => ({ ...u, shelves: u.shelves.map((s) => ({ ...s, columns: s.columns.map(col) })) }));
   const holding = layout.holding.map(col);
@@ -419,7 +428,9 @@ export function parseRegistry(value: unknown): BinRegistry {
     if (isCatalogId(id) || out.mine.some((m) => m.id === id || codeKey(m.code) === code)) continue;
     const overlap = typeof v.overlap === 'number' && Number.isFinite(v.overlap) && v.overlap >= 0 && v.overlap <= 10000 ? v.overlap : 0;
     const lid = typeof v.lid === 'string' && v.lid.length > 0 && v.lid.length < 100 ? { lid: v.lid } : {};
-    out.mine.push({ id, code, name: typeof v.name === 'string' && v.name.trim() ? v.name.slice(0, 200) : code, w, d, h, overlap, color: hex(v.color) ? v.color : DEFAULT_COLOR, ...lid });
+    // Absent in what was saved before there was a choice: such a size is an open bin, as it always was.
+    const flat = v.flatTop === true ? { flatTop: true } : {};
+    out.mine.push({ id, code, name: typeof v.name === 'string' && v.name.trim() ? v.name.slice(0, 200) : code, w, d, h, overlap, color: hex(v.color) ? v.color : DEFAULT_COLOR, ...lid, ...flat });
   }
   const known = (id: string) => isCatalogId(id) || out.mine.some((m) => m.id === id);
   for (const [id, n] of Object.entries(isObj(value.owned) ? value.owned : {})) {

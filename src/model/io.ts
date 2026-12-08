@@ -7,12 +7,12 @@ import { binRef, DEFAULT_SETTINGS, itemRef, layoutName, uid } from './defaults';
 import { LIBRARY_FIELD, type LibraryEntry } from './library';
 import { ImportError, LAYOUT_VERSION, migrate } from './migrate';
 import {
-  allColumns, columnDims, countBins, freeWidth, getType, isMixed, itemBoxes, largestFree, locationCode, shelfLabel, sortedColumns,
-  showsIds, stackBoxes, stackCode, structuralProblems, usableHeight, validateLayout,
+  allThings, backNote, columnBoxes, columnDims, columnTurned, countBins, freeWidth, getType, hasBackRow, isMixed, largestFree, locationCode, shelfLabel, sortedColumns,
+  showsIds, stackCode, structuralProblems, usableHeight, validateLayout,
 } from './rules';
 import { fmt, getUnits, lenText, unitSymbol, unitWord } from './units';
 import { bare, sized } from './sized';
-import type { Bin, Column, CustomItem, Layout, Shelf, SizedLayout, Unit } from './types';
+import type { Bin, Column, CustomItem, Layout, Shelf, SizedLayout, Thing, Unit } from './types';
 
 // ---------------------------------------------------------------------------
 // JSON
@@ -66,6 +66,9 @@ export interface ParsedLayout {
   from: number;
 }
 
+/** `turned: true` for a stored thing that says so; nothing for one that does not. */
+const turnedOf = (o: Record<string, unknown>) => (o.turned === true ? { turned: true as const } : {});
+
 /**
  * Parse and sanitise a layout of any version this build knows (older ones
  * are migrated first). Throws ImportError with a readable message if it
@@ -107,6 +110,8 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
     snap: s.snap === undefined ? DEFAULT_SETTINGS.snap : num(s.snap, 'Snap'),
     codes: s.codes === 'position' ? ('position' as const) : DEFAULT_SETTINGS.codes,
     stacking: s.stacking === 'lid' ? ('lid' as const) : DEFAULT_SETTINGS.stacking,
+    // On unless the layout says no: it only ever allows more.
+    freeStack: s.freeStack !== false,
   };
 
   // Permanent IDs: a well-formed one is kept the first time its number is seen; anything else is left blank and issued below.
@@ -134,41 +139,40 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
       owned: t.owned === null || t.owned === undefined || t.owned === '' ? null : Math.floor(num(t.owned, `${code} owned`, { allowZero: true })),
       color: color(t.color, '#64748b'),
       ...(typeof t.lid === 'string' && t.lid.length > 0 && t.lid.length < 100 ? { lid: t.lid } : {}),
+      ...(t.flatTop === true ? { flatTop: true } : {}),
       ...(t.was === undefined ? {} : { was: sizesBefore(t.was) }),
     };
   });
   const typeIds = embedded ? new Set(types.map((t) => t.id)) : opts.known;
 
-  const parseBin = (b: unknown): Bin => {
-    const o = isObj(b) ? b : {};
+  const parseBin = (o: Record<string, unknown>): Bin => {
     const typeId = str(o.typeId);
     if (typeIds ? !typeIds.has(typeId) : !typeId) throw new ImportError(`A stack refers to unknown bin type "${typeId}".`);
-    return { id: uniq(o.id, 'b-'), ref: ref(o.ref, 'B'), typeId, label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null };
+    return { kind: 'bin', id: uniq(o.id, 'b-'), ref: ref(o.ref, 'B'), typeId, label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null, ...turnedOf(o) };
   };
-  const parseItem = (it: unknown): CustomItem => {
-    const o = isObj(it) ? it : {};
+  const parseItem = (o: Record<string, unknown>): CustomItem => {
     const label = str(o.label, 'Custom item');
     return {
-      id: uniq(o.id, 'i-'), ref: ref(o.ref, 'I'), label, w: num(o.w, `"${label}" width`), d: num(o.d, `"${label}" depth`), h: num(o.h, `"${label}" height`),
+      kind: 'item', id: uniq(o.id, 'i-'), ref: ref(o.ref, 'I'), label, w: num(o.w, `"${label}" width`), d: num(o.d, `"${label}" depth`), h: num(o.h, `"${label}" height`),
       contents: str(o.contents), notes: str(o.notes), color: color(o.color, '#475569'),
       // Which saved item it is a copy of. Whether there is such a saved item is for whoever has the library to say (links.ts).
-      ...(typeof o.link === 'string' && o.link.length > 0 && o.link.length < 100 ? { link: o.link, ...(o.stacks === true ? { stacks: true } : {}) } : {}),
+      ...(typeof o.link === 'string' && o.link.length > 0 && o.link.length < 100 ? { link: o.link } : {}),
+      // Kept without a link too: what is left of a stack of copies whose saved item was deleted still says it was stacked as one.
+      ...(o.stacks === true ? { stacks: true } : {}),
+      ...(o.noTop === true ? { noTop: true } : {}),
+      ...turnedOf(o),
     };
   };
-  const parseColumns = (cols: unknown): Column[] => {
+  const parseColumns = (cols: unknown, placed: boolean): Column[] => {
     if (!Array.isArray(cols)) return [];
     const out: Column[] = [];
     for (const c of cols) {
       if (!isObj(c)) continue;
       const x = c.x === undefined ? 0 : num(c.x, 'Column position', { allowZero: true, min: -10000 });
-      const turned = c.turned === true ? { turned: true as const } : {};
-      if (c.kind === 'item') {
-        const items = Array.isArray(c.items) ? c.items.map(parseItem) : [];
-        if (items.length) out.push({ id: uniq(c.id, 'c-'), kind: 'item', x, items, ...turned });
-      } else if (c.kind === 'stack') {
-        const bins = Array.isArray(c.bins) ? c.bins.map(parseBin) : [];
-        if (bins.length) out.push({ id: uniq(c.id, 'c-'), kind: 'stack', x, bins, ...turned });
-      }
+      // How far back it stands. Nothing in the holding area stands anywhere.
+      const z = !placed || c.z === undefined ? 0 : num(c.z, 'Column depth position', { allowZero: true, min: -10000 });
+      const things = (Array.isArray(c.things) ? c.things : []).filter(isObj).map((t): Thing => (t.kind === 'item' ? parseItem(t) : parseBin(t)));
+      if (things.length) out.push({ id: uniq(c.id, 'c-'), x, z, things });
     }
     return out;
   };
@@ -184,13 +188,13 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
         id: uniq(o.id, 's-'), name: sname, code: str(o.code, `S${si + 1}`),
         w: num(o.w, `${name} › ${sname} width`), d: num(o.d, `${name} › ${sname} depth`), h: num(o.h, `${name} › ${sname} height`),
         // Only the top shelf of a unit can be open: anything else has a shelf above it, whatever the file says.
-        open: si === 0 && Boolean(o.open), columns: parseColumns(o.columns),
+        open: si === 0 && Boolean(o.open), columns: parseColumns(o.columns, true),
       };
     });
     return { id: uniq(u.id, 'u-'), name, shelves };
   });
 
-  const holding = parseColumns(raw.holding);
+  const holding = parseColumns(raw.holding, false);
   const counted = isObj(raw.lastRef) ? raw.lastRef : {};
   const layout: Layout = {
     schema: 'shelfvis',
@@ -203,10 +207,7 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
     lastRef: { bin: lastIssued(counted.bin, taken.B), item: lastIssued(counted.item, taken.I) },
     updatedAt: new Date().toISOString(),
   };
-  for (const c of allColumns(layout)) {
-    if (c.kind === 'item') for (const it of c.items) it.ref ||= itemRef(++layout.lastRef.item);
-    else for (const b of c.bins) b.ref ||= binRef(++layout.lastRef.bin);
-  }
+  for (const t of allThings(layout)) t.ref ||= t.kind === 'item' ? itemRef(++layout.lastRef.item) : binRef(++layout.lastRef.bin);
   if (!opts.lenient) {
     // The sizes are judged as the file gives them: where they end up is not this function's business.
     const [bad] = structuralProblems(sized(layout, types.map((t) => ({ ...t, group: 'mine' }))));
@@ -257,34 +258,29 @@ export interface Row {
   d: number;
   h: number;
   x: number | '';
+  /** How far back from the shelf's front edge its column stands; empty in the holding area. */
+  z: number | '';
 }
+
+/** A thing has a level of its own unless it is a custom item that stands alone: that one is its column. */
+const levelOf = (c: Column, i: number): number | undefined => (c.things.length === 1 && c.things[0].kind === 'item' ? undefined : i + 1);
 
 function rows(layout: SizedLayout): Row[] {
   const out: Row[] = [];
-  const emit = (unit: Unit | null, shelf: Shelf | null, cols: Column[], colNo: (c: Column, i: number) => number) => {
+  const emit = (unit: Unit | null, shelf: Shelf | null, cols: Column[]) => {
     cols.forEach((c, i) => {
-      if (c.kind === 'item') {
-        // Each item as it stands. One that is alone in its column has no level; the items of a stack are numbered from the bottom.
-        const stacked = c.items.length > 1;
-        itemBoxes(c).forEach(({ item: it, w, d, h }, ii) => {
-          out.push({
-            id: it.ref, location: locationCode(layout, c.id, stacked ? ii + 1 : undefined), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i),
-            level: stacked ? ii + 1 : '', kind: 'item', type: 'Custom', turned: !!c.turned, label: it.label, contents: it.contents, notes: it.notes, w, d, h, x: shelf ? c.x : '',
-          });
+      // Each thing with its own size, as it stands: turned, its depth is across the front.
+      columnBoxes(layout, c).forEach(({ thing: t, type, w, d, h }, ti) => {
+        const level = levelOf(c, ti);
+        out.push({
+          id: t.ref, location: locationCode(layout, c.id, level), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: i + 1, level: level ?? '',
+          kind: t.kind, type: type ? type.code : 'Custom', turned: !!t.turned, label: t.label, contents: t.contents, notes: t.notes, w, d, h, x: shelf ? c.x : '', z: shelf ? c.z : '',
         });
-      } else {
-        // Each bin with its own size, as it stands: a turned stack has its bins' depth across the front.
-        stackBoxes(layout, c).forEach(({ bin: b, type: t, w, d, h }, bi) => {
-          out.push({
-            id: b.ref, location: locationCode(layout, c.id, bi + 1), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: bi + 1,
-            kind: 'bin', type: t.code, turned: !!c.turned, label: b.label, contents: b.contents, notes: b.notes, w, d, h, x: shelf ? c.x : '',
-          });
-        });
-      }
+      });
     });
   };
-  for (const unit of layout.units) for (const shelf of unit.shelves) emit(unit, shelf, sortedColumns(shelf), (_c, i) => i + 1);
-  emit(null, null, layout.holding, (_c, i) => i + 1);
+  for (const unit of layout.units) for (const shelf of unit.shelves) emit(unit, shelf, sortedColumns(shelf));
+  emit(null, null, layout.holding);
   return out;
 }
 
@@ -302,17 +298,20 @@ function csvCell(v: string | number): string {
 /** A length as a CSV cell: inches as they are stored; centimetres as the app shows them, to a tenth. */
 const csvSize = (n: number | '') => (n === '' || getUnits() === 'in' ? n : fmt(n));
 
-/** One row per bin and item. The first column is the permanent ID, unless the layout shows position codes only. */
+/**
+ * One row per bin and item. The first column is the permanent ID, unless the layout shows position codes only.
+ * "From front" is how far back the thing's column stands from the front edge of its shelf: 0 at the front.
+ */
 export function exportCSV(layout: SizedLayout): string {
   const ids = showsIds(layout);
   // The unit is in the headings.
   const u = unitSymbol();
-  const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', `Width (${u})`, `Depth (${u})`, `Height (${u})`, `From left (${u})`, 'Turned'];
+  const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', `Width (${u})`, `Depth (${u})`, `Height (${u})`, `From left (${u})`, 'Turned', `From front (${u})`];
   const body = rows(layout).map((r) =>
-    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, csvSize(r.w), csvSize(r.d), csvSize(r.h), csvSize(r.x), r.turned ? 'yes' : ''].map(csvCell).join(','),
+    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, csvSize(r.w), csvSize(r.d), csvSize(r.h), csvSize(r.x), r.turned ? 'yes' : '', csvSize(r.z)].map(csvCell).join(','),
   );
   // The byte-order mark makes Excel read the file as UTF-8 (accents, ″, × …).
-  return '\uFEFF' + [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
+  return '﻿' + [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -326,33 +325,27 @@ function columnText(layout: SizedLayout, c: Column, code: (level?: number) => st
   const dims = columnDims(layout, c);
   // The permanent ID comes first, as its own column, when the layout shows IDs.
   const idCol = (ref: string) => (showsIds(layout) ? `${ref} ` : '');
-  if (c.kind === 'item' && c.items.length === 1) {
-    const [it] = c.items;
-    lines.push(`${indent}${prefix}${idCol(it.ref)}[${code()}] Custom item "${it.label}"${c.turned ? ', turned' : ''}  ${fmt(dims.w)} W × ${fmt(dims.d)} D × ${fmt(dims.h)} H`);
-    if (it.contents.trim()) lines.push(`${indent}    contents: ${oneLine(it.contents)}`);
-    if (it.notes.trim()) lines.push(`${indent}    notes: ${oneLine(it.notes)}`);
+  const [only] = c.things;
+  if (c.things.length === 1 && only.kind === 'item') {
+    lines.push(`${indent}${prefix}${idCol(only.ref)}[${code()}] Custom item "${only.label}"${only.turned ? ', turned' : ''}  ${fmt(dims.w)} W × ${fmt(dims.d)} D × ${fmt(dims.h)} H`);
+    if (only.contents.trim()) lines.push(`${indent}    contents: ${oneLine(only.contents)}`);
+    if (only.notes.trim()) lines.push(`${indent}    notes: ${oneLine(only.notes)}`);
     return lines;
   }
-  if (c.kind === 'item') {
-    // A stack of copies of one saved item, top first like a stack of bins.
-    lines.push(`${indent}${prefix}Custom item "${c.items[0].label}" stack × ${c.items.length}${c.turned ? ', turned' : ''}  (${fmt(dims.w)} W × ${fmt(dims.d)} D, ${fmt(dims.h)} tall)`);
-    for (let i = c.items.length - 1; i >= 0; i--) {
-      const it = c.items[i];
-      lines.push(`${indent}    L${i + 1} ${idCol(it.ref)}[${code(i + 1)}] "${it.label}"`);
-      if (it.contents.trim()) lines.push(`${indent}       contents: ${oneLine(it.contents)}`);
-      if (it.notes.trim()) lines.push(`${indent}       notes: ${oneLine(it.notes)}`);
-    }
-    return lines;
-  }
-  // The size is as the stack stands: turned, its depth is across the front. A mixed stack names the size of each bin.
+  // The size is as the column stands: turned, its depth is across the front. A mixed one names each thing, and says which of them are turned.
   const mixed = isMixed(c);
-  const boxes = stackBoxes(layout, c);
-  lines.push(`${indent}${prefix}${stackCode(layout, c)} stack × ${c.bins.length}${c.turned ? ', turned' : ''}  (${fmt(dims.w)} W × ${fmt(dims.d)} D, ${fmt(dims.h)} tall)`);
-  for (let i = c.bins.length - 1; i >= 0; i--) {
-    const b = c.bins[i];
-    lines.push(`${indent}    L${i + 1} ${mixed ? `${boxes[i].type.code} ` : ''}${idCol(b.ref)}[${code(i + 1)}] ${b.label ? `"${b.label}"` : '(no label)'}`);
-    if (b.contents.trim()) lines.push(`${indent}       contents: ${oneLine(b.contents)}`);
-    if (b.notes.trim()) lines.push(`${indent}       notes: ${oneLine(b.notes)}`);
+  const boxes = columnBoxes(layout, c);
+  const allTurned = columnTurned(c);
+  const what = !mixed && only.kind === 'item' ? `Custom item "${only.label}"` : stackCode(layout, c);
+  lines.push(`${indent}${prefix}${what} stack × ${c.things.length}${allTurned ? ', turned' : ''}  (${fmt(dims.w)} W × ${fmt(dims.d)} D, ${fmt(dims.h)} tall)`);
+  // Top first, as the stack is seen.
+  for (let i = c.things.length - 1; i >= 0; i--) {
+    const t = c.things[i];
+    const kind = !mixed ? '' : t.kind === 'bin' ? `${boxes[i].type!.code} ` : 'item ';
+    const name = t.kind === 'item' || t.label ? `"${t.label}"` : '(no label)';
+    lines.push(`${indent}    L${i + 1} ${kind}${idCol(t.ref)}[${code(i + 1)}] ${name}${t.turned && !allTurned ? ', turned' : ''}`);
+    if (t.contents.trim()) lines.push(`${indent}       contents: ${oneLine(t.contents)}`);
+    if (t.notes.trim()) lines.push(`${indent}       notes: ${oneLine(t.notes)}`);
   }
   return lines;
 }
@@ -365,6 +358,7 @@ export function exportText(layout: SizedLayout): string {
   if (showsIds(layout)) L.push('IDs (B-001 for bins, I-001 for items) are permanent: they stay the same wherever a thing is moved. Codes in [brackets] say where it is now.');
   const { gap, headroom } = layout.settings;
   L.push(`Rules: ${gap > 0 ? `${lenText(gap)} gap between columns` : 'columns may touch'}, ${headroom > 0 ? `${lenText(headroom)} headroom above stacks` : 'no headroom above stacks'}.`);
+  if ([...layout.units].some((u) => u.shelves.some(hasBackRow))) L.push('Everything stands at the front edge of its shelf unless it says how far back it is ("6" back").');
   L.push('');
 
   layout.units.forEach((unit) => {
@@ -378,9 +372,10 @@ export function exportText(layout: SizedLayout): string {
         return;
       }
       cols.forEach((c, i) => {
-        L.push(...columnText(layout, c, (lvl) => locationCode(layout, c.id, lvl), '    ', `C${i + 1} @ ${lenText(c.x)} from left: `));
+        const back = backNote(c);
+        L.push(...columnText(layout, c, (lvl) => locationCode(layout, c.id, lvl), '    ', `C${i + 1} @ ${lenText(c.x)} from left${back ? `, ${back}` : ''}: `));
       });
-      L.push(`    free width: ${lenText(freeWidth(layout, shelf))} (largest space ${lenText(largestFree(layout, shelf))})`);
+      L.push(`    free width: ${lenText(freeWidth(layout, shelf))} (largest space ${lenText(largestFree(layout, shelf))})${hasBackRow(shelf) ? ', clear from front to back' : ''}`);
     });
     L.push('');
   });
@@ -404,7 +399,7 @@ export function exportText(layout: SizedLayout): string {
   }
   if (!listed) L.push('  No bins.');
   let items = 0;
-  for (const c of allColumns(layout)) if (c.kind === 'item') items += c.items.length;
+  for (const t of allThings(layout)) if (t.kind === 'item') items++;
   L.push(`  Custom items: ${items}`);
   L.push('');
 
@@ -421,6 +416,7 @@ export interface SearchHit {
   title: string;
   /** Permanent ID; null when the layout shows position codes only. */
   id: string | null;
+  /** The shelf it is on, and how far back it stands there if it is not at the front. */
   where: string;
   code: string;
   snippet: string;
@@ -428,7 +424,7 @@ export interface SearchHit {
 
 /**
  * Search all bins and items by label, contents, notes and bin type (each bin's own, in a mixed stack); "turned" finds
- * the bins of stacks that are, and items that are. Each item of a stack of items is found on its own.
+ * the things that are. Each thing of a column is found on its own.
  * Returns matches with location and a snippet.
  * Something that looks like an ID ("b-042", "B042", "b42") also finds that bin or item, listed first,
  * unless the layout shows position codes only.
@@ -450,29 +446,23 @@ export function search(layout: SizedLayout, query: string): SearchHit[] {
   const out: SearchHit[] = [];
   const visit = (unit: Unit | null, shelf: Shelf | null, cols: Column[]) => {
     for (const c of cols) {
-      if (c.kind === 'item') {
-        const stacked = c.items.length > 1;
-        c.items.forEach((it, i) => {
-          const hay = [it.label, it.contents, it.notes, c.turned ? 'turned' : ''].join('\n');
-          const byId = idMatch(it.ref);
-          if (byId || hay.toLowerCase().includes(q))
-            (byId === 2 ? exact : out).push({
-              key: stacked ? it.id : c.id, select: stacked ? { kind: 'item', itemId: it.id } : { kind: 'column', columnId: c.id },
-              title: `${it.label || 'Custom item'}${c.turned ? ' · turned' : ''}`, id: ids ? it.ref : null,
-              where: shelfLabel(unit, shelf), code: locationCode(layout, c.id, stacked ? i + 1 : undefined), snippet: snippet(hay, q),
-            });
-        });
-      } else {
-        stackBoxes(layout, c).forEach(({ bin: b, type: t }, i) => {
-          const hay = [b.label, b.contents, b.notes, t.code, c.turned ? 'turned' : ''].join('\n');
-          const byId = idMatch(b.ref);
-          if (byId || hay.toLowerCase().includes(q))
-            (byId === 2 ? exact : out).push({
-              key: b.id, select: { kind: 'bin', binId: b.id }, title: `${b.label || '(no label)'} · ${t.code}${c.turned ? ' · turned' : ''}`, id: ids ? b.ref : null,
-              where: shelfLabel(unit, shelf), code: locationCode(layout, c.id, i + 1), snippet: snippet(hay, q),
-            });
-        });
-      }
+      const back = shelf ? backNote(c) : '';
+      const where = shelfLabel(unit, shelf) + (back ? ` · ${back}` : '');
+      columnBoxes(layout, c).forEach(({ thing: t, type }, i) => {
+        const hay = [t.label, t.contents, t.notes, type?.code ?? '', t.turned ? 'turned' : ''].join('\n');
+        const byId = idMatch(t.ref);
+        if (!byId && !hay.toLowerCase().includes(q)) return;
+        const level = levelOf(c, i);
+        const turned = t.turned ? ' · turned' : '';
+        (byId === 2 ? exact : out).push(
+          t.kind === 'bin'
+            ? { key: t.id, select: { kind: 'bin', binId: t.id }, title: `${t.label || '(no label)'} · ${type!.code}${turned}`, id: ids ? t.ref : null, where, code: locationCode(layout, c.id, level), snippet: snippet(hay, q) }
+            : {
+                key: level ? t.id : c.id, select: level ? { kind: 'item', itemId: t.id } : { kind: 'column', columnId: c.id },
+                title: `${t.label || 'Custom item'}${turned}`, id: ids ? t.ref : null, where, code: locationCode(layout, c.id, level), snippet: snippet(hay, q),
+              },
+        );
+      });
     }
   };
   for (const u of layout.units) for (const s of u.shelves) visit(u, s, sortedColumns(s));
