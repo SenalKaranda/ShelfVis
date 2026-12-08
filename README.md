@@ -21,18 +21,18 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 A browser with nothing saved opens on the setup, not on an example room. It has three steps and cannot be skipped:
 
 1. **Shelving.** How many units, the size of a shelf, how many tiers, the clear height between them, and whether the top is open. The size buttons fill in the width and depth of common wire and garage shelving; those are the nominal sizes on the box, so measure the space you can really use. The clear height has no default, because no maker publishes it: measure from the top of one shelf to the underside of the next. Tiers can each have their own height.
-2. **Bins.** Start from ReadySpace stacking bins (XS to XL) or AkroBins (30210 to 30270) and edit the table, or add your own sizes. The preset numbers are the makers' published outside dimensions; measure your own bins where a fit is tight.
+2. **Your bins.** The list starts empty. **Add a bin** offers a size of your own ("Custom size…") and the known sizes of ReadySpace stacking bins (XS to XL) and AkroBins (30210 to 30270), one at a time or a whole line at once, so brands and your own sizes mix freely in one list. Every row stays editable. A known size that is in the list is marked as added and cannot be added twice; if its code is already in use it gets one of its own (`XL-2`). The known sizes are the makers' published outside dimensions, so measure your own bins where a fit is tight. You can also go on with no bins ("Skip for now") and add them later.
 3. **Your data.** Where the plan is kept, what can delete it, and a name for the room (it is called "Default" unless you say otherwise). Finishing also asks the browser to keep the data.
 
 **Have a backup file? Restore it**, on the first step, puts back a full backup (or a single exported layout) and skips the setup.
 
 Later, **Setup → Run setup again…** goes through the same steps to make another layout; the ones you have stay as they are. In the layout list, **New layout (same shelves & bins)** makes an empty copy of the room you are in.
 
-The small "dev: load defaults" link on the setup is for development: it loads four 70 × 22 in units (three 17 in tiers under a 24 in open top) with the ReadySpace sizes.
+The small "dev: load defaults" link on the setup is for development: it loads four 70 × 22 in units (three 17 in tiers under a 24 in open top) with the seven ReadySpace sizes.
 
 ## Features
 
-- **Bin sizes:** an editable table, filled in by the setup. Accepts tape-measure fractions such as `14 3/4`.
+- **Bin sizes:** an editable table, filled in by the setup. **Add a bin** under it is the same picker as in the setup: a size of your own, or a known ReadySpace or AkroBins size. Accepts tape-measure fractions such as `14 3/4`.
 - **Custom items:** laptops, monitors, bags and so on, with your own dimensions. Nothing stacks on them.
 - **Custom library:** items you save appear under **Custom** in the left rail, in every layout. Click one to put another on the shelf in view, or drag it onto a shelf, the room map or holding. Save one from the **New item** dialog ("Save to Custom" is ticked by default) or with **Save to Custom** on a selected item. A saved item is a template: each one you place is its own item with its own ID, so editing or deleting the saved one never changes what is already on your shelves. Deleting one offers Undo.
 - **Rack setup:** the setup builds the units you describe. Afterwards add any number of units, each with any number of shelves. Only the top shelf of a unit can be an open top, which can go up to the ceiling. The size in the shelf's header opens the settings for that one shelf.
