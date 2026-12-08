@@ -35,9 +35,9 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { updateEntry, type LibraryEntry, type Saved } from './model/library';
 import { copyIds, copyUsage, relink, remapLinks, setLink, syncLinks } from './model/links';
-import { addBin, addItem, moveToHolding, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, updateItem, type OpResult } from './model/ops';
+import { addBin, addItem, changeOrTakeOff, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findItem, findShelf, freeNote, freeWidth, pairStands, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
+  countBins, errorColumnIds, findBin, findItem, findShelf, freeNote, freeWidth, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
 } from './model/rules';
 import { len, setUnits, type Units } from './model/units';
@@ -444,19 +444,10 @@ export default function App() {
       const from = layoutRef.current;
       // It stands alone from here on: no longer a copy, with the change made to it. Out of a stack of copies it goes beside it, or to holding.
       const { stacks: _stacks, ...own } = patch;
-      let r = updateItem(setLink(from, item.id, null), item.id, own);
+      // In a stack it stays where it may still stand (as something no larger on a flat top, if not as a copy any more); else it is taken off.
+      const r = changeOrTakeOff(setLink(from, item.id, null), item.id, own);
       if (!r.ok) return toast(r.reason ?? 'That size does not fit here.', 'error');
-      const f = findItem(r.layout, item.id);
-      let moved = '';
-      // In a stack it stays where it may still stand: as something smaller on a flat top, if not as a copy any more.
-      const things = f?.column.things ?? [];
-      const stands = !f || [f.itemIndex, f.itemIndex + 1].every((i) => i <= 0 || i >= things.length || pairStands(r.layout, things[i - 1], things[i]));
-      if (f && !stands) {
-        const out = f.ref.shelf ? moveToShelf(r.layout, { kind: 'item', itemId: item.id }, f.ref.shelf.id) : null;
-        r = out?.ok ? out : moveToHolding(r.layout, { kind: 'item', itemId: item.id });
-        if (!r.ok) return toast(r.reason ?? 'It cannot be taken out of its stack.', 'error');
-        moved = out?.ok ? ' It was taken off the stack and stands beside it.' : ' It was taken off the stack and is in the holding area.';
-      }
+      const moved = r.moved === 'beside' ? ' It was taken off the stack and stands beside it.' : r.moved === 'holding' ? ' It was taken off the stack and is in the holding area.' : '';
       commit(r.layout);
       nav.reveal(r.select ?? selection, r.layout);
       const rest = copies - 1;

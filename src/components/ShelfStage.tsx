@@ -2,10 +2,10 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { createPortal } from 'react-dom';
 import { blurActive } from '../app/focus';
 import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
-import { columnBoxes, columnDims, columnTurned, depthWords, describeColumn, isMixed, showsIds, sortedColumns, stackCode, thingColor, usableHeight, type DropResult } from '../model/rules';
+import { columnBoxes, columnDims, isMixed, planTitle, showsIds, sortedColumns, stackCode, thingColor, usableHeight, type DropResult } from '../model/rules';
 import { len, fromUnits, rulerSteps, toUnits } from '../model/units';
 import type { Column, SizedLayout, Selection, Shelf } from '../model/types';
-import { ColumnFront, DepthMark, FONT, frontOrder, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
+import { ColumnFront, DepthMark, FONT, frontOrder, HatchDefs, HiddenOutline, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { emWidth, truncate } from '../render/text';
 import { binColors, mix, type DrawTheme } from '../render/theme';
 import { useLatest } from '../state/useLatest';
@@ -83,6 +83,8 @@ const PX = {
   labelMax: 17,
   /** The badge on a turned stack or item. */
   badge: 15,
+  /** Names in the plan grow with the shape they are on, up to this. */
+  planMax: 14,
 };
 const EPS = 1e-6;
 
@@ -323,14 +325,17 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       p.onStartDrag(e, hit.sel, pt.x - colLeft(hit.columnId), () => p.onSelect(hit.sel));
       return;
     }
-    // In the plan a column is picked and dragged whole, by where it was taken hold of from side to side and front to back.
+    // In the plan a column is picked and dragged by where it was taken hold of from side to side and front to back: whole,
+    // or (without Shift) only the smaller thing on top of it that was pressed, as in the front view.
     const planId = t.closest('[data-depth-col]')?.getAttribute('data-depth-col');
     const planCol = planId ? shelf.columns.find((c) => c.id === planId) : undefined;
     if (planCol) {
-      const sel: Picked = { kind: 'column', columnId: planCol.id };
+      const thingId = e.shiftKey ? null : t.closest('[data-plan-thing]')?.getAttribute('data-plan-thing');
+      const top = thingId ? columnBoxes(layout, planCol).find((b) => b.thing.id === thingId) : undefined;
+      const sel: Picked = !top ? { kind: 'column', columnId: planCol.id } : top.thing.kind === 'bin' ? { kind: 'bin', binId: top.thing.id } : { kind: 'item', itemId: top.thing.id };
       lastPress.current = { sel, columnId: planCol.id, x: e.clientX, y: e.clientY, t: e.timeStamp };
       e.preventDefault();
-      p.onStartDrag(e, sel, pt.x - (g.x0 + planCol.x), () => p.onSelect(sel), g.stripBottom - pt.y - planCol.z);
+      p.onStartDrag(e, sel, pt.x - (g.x0 + planCol.x + (top?.dx ?? 0)), () => p.onSelect(sel), g.stripBottom - pt.y - planCol.z);
       return;
     }
     lastPress.current = null;
@@ -462,6 +467,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
             )}
             {order.map(({ c, back }) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} back={back} />)}
             <rect x={frameL} y={g.floorY} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />
+            {order.map(({ c, back }) => back?.behind && <HiddenOutline key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} />)}
             {order.map(({ c, back }) => back && !back.behind && (
               <DepthMark key={c.id} x={g.x0 + c.x} w={columnDims(layout, c).w} floorY={g.floorY} board={BOARD} note={back.note} size={text} theme={th} />
             ))}
@@ -510,33 +516,43 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                   const x = g.x0 + c.x;
                   const y = planY(c.z, d.d);
                   const deep = c.z + d.d > shelf.d + EPS;
-                  const sel = selectedColId === c.id;
+                  /** The things on top that are smaller than the column, each seen from above as an outline that can be picked on its own. */
+                  const tops = columnBoxes(layout, c).slice(1).filter((b) => b.w < d.w - EPS || b.d < d.d - EPS);
+                  const topSel = tops.find((b) => (p.selection?.kind === 'bin' && p.selection.binId === b.thing.id) || (p.selection?.kind === 'item' && p.selection.itemId === b.thing.id));
+                  const sel = selectedColId === c.id && !topSel;
                   const bad = deep || p.errorIds.has(c.id);
                   const n = c.things.length;
                   const name = `${first.kind === 'item' && !isMixed(c) ? first.label || 'Custom item' : stackCode(layout, c)}${n > 1 ? ` ×${n}` : ''}`;
-                  // Its name, and under it how far back it stands, where they fit.
-                  const fits = (s: string) => emWidth(s) * text <= d.w - 4 * u;
-                  const title = truncate(name, (d.w - 4 * u) / text);
+                  // Its name, and under it how far back it stands, where they fit: a little larger on a large shape, never under the smallest text.
+                  const fs = Math.max(text, Math.min(PX.planMax * u, d.w / 9, d.d / 3.2));
+                  const room = d.w - 4 * u;
+                  const title = truncate(name, room / fs);
                   const where = c.z > EPS ? `${len(c.z)} back` : '';
-                  const rows = Math.floor((d.d * scale - 2) / (PX.text + 3));
-                  const second = rows >= 2 && where && fits(where) ? where : '';
+                  const rows = Math.floor((d.d * scale - 2) / (fs * scale + 3));
+                  const second = rows >= 2 && where && emWidth(where) * fs * 0.9 <= room ? where : '';
                   const cy = y + d.d / 2;
+                  const ty = second ? cy - fs * 0.62 : cy;
+                  // A backing under the name, so the outlines of what stands on top never run through it.
+                  const backW = Math.min(d.w - 2 * u, Math.max(emWidth(title) * fs, second ? emWidth(second) * fs * 0.9 : 0) + 8 * u);
+                  const backH = (second ? fs * 2.35 : fs * 1.25) + 2 * u;
                   return (
                     <g key={c.id} data-depth-col={c.id} data-too-deep={deep ? '' : undefined} data-z={c.z} opacity={fadedIds.has(c.id) ? 0.3 : 1} style={{ cursor: 'grab' }}>
-                      <title>{`${describeColumn(layout, c)}${columnTurned(c) ? ', turned' : ''}: ${len(d.w)} wide, ${len(d.d)} deep · ${depthWords(layout, shelf, c, len)}${deep ? ` — ${len(c.z + d.d - shelf.d)} past the back of this shelf` : ''}`}</title>
+                      <title>{planTitle(layout, shelf, c, len)}</title>
                       <rect x={x} y={y} width={d.w} height={d.d} rx={Math.min(3 * u, d.d / 2, d.w / 2)} fill={deep ? mix(th.error, th.plan, 0.72) : k.body}
                         stroke={sel ? th.select : bad ? th.error : k.stroke} strokeWidth={(sel ? 2.5 : bad ? 1.5 : 1) * u} />
                       {/* what stands on the bottom thing, where it is smaller: its outline, seen from above */}
-                      {columnBoxes(layout, c).slice(1).filter((b) => b.w < d.w - EPS || b.d < d.d - EPS).map((b) => (
-                        <rect key={b.thing.id} data-plan-top="" x={x + b.dx} y={planY(c.z, b.d)} width={b.w} height={b.d} rx={Math.min(2 * u, b.d / 2)} fill={binColors(thingColor(layout, b.thing), th).body}
-                          fillOpacity={0.7} stroke={k.stroke} strokeWidth={1 * u} strokeDasharray={`${3 * u} ${2 * u}`} />
+                      {tops.map((b) => (
+                        <rect key={b.thing.id} data-plan-top="" data-plan-thing={b.thing.id} x={x + b.dx} y={planY(c.z, b.d)} width={b.w} height={b.d} rx={Math.min(2 * u, b.d / 2)}
+                          fill={binColors(thingColor(layout, b.thing), th).body} fillOpacity={0.75} stroke={b === topSel ? th.select : k.stroke}
+                          strokeWidth={(b === topSel ? 2.5 : 1) * u} strokeDasharray={b === topSel ? undefined : `${3 * u} ${2 * u}`} />
                       ))}
                       {/* the face it shows to the front */}
-                      <rect x={x} y={y + d.d - 2.5 * u} width={d.w} height={2.5 * u} fill={k.mouth} opacity={0.9} />
+                      <rect x={x} y={y + d.d - 2.5 * u} width={d.w} height={2.5 * u} fill={k.mouth} opacity={0.9} style={{ pointerEvents: 'none' }} />
                       {rows >= 1 && (
                         <>
-                          <Txt x={x + d.w / 2} y={second ? cy - (PX.text / 2 + 1) * u : cy} s={title} size={text} anchor="middle" weight={650} fill={deep ? th.error : k.text} />
-                          {second && <Txt x={x + d.w / 2} y={cy + (PX.text / 2 + 2) * u} s={second} size={text} anchor="middle" fill={k.textDim} />}
+                          {tops.length > 0 && <rect x={x + d.w / 2 - backW / 2} y={ty - fs * 0.62 - 1 * u} width={backW} height={backH} rx={3 * u} fill={k.body} opacity={0.92} style={{ pointerEvents: 'none' }} />}
+                          <Txt x={x + d.w / 2} y={ty} s={title} size={fs} anchor="middle" weight={650} fill={deep ? th.error : k.text} />
+                          {second && <Txt x={x + d.w / 2} y={ty + fs * 1.2} s={second} size={Math.max(text, fs * 0.9)} anchor="middle" fill={k.textDim} />}
                         </>
                       )}
                     </g>

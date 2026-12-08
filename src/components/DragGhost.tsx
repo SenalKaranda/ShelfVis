@@ -21,8 +21,8 @@ export function DragGhost({ drag, layout }: { drag: DragUI; layout: SizedLayout 
               : drag.where === 'mini'
                 ? `Send to ${target ? `${target.unit.name} › ${target.shelf.code}` : 'shelf'} · hold to open`
                 : drag.result.mode === 'stack'
-                  ? 'Stack it here'
-                  : `${len(drag.result.x ?? 0)} from the left${pushes(drag.result.moves?.length ?? 0)}`}
+                  ? `Stack it here${drag.result.turnNote ? ', turned to fit' : ''}`
+                  : `${len(drag.result.x ?? 0)} from the left${(drag.result.z ?? 0) > 1e-6 ? `, ${len(drag.result.z!)} back` : ''}${pushes(drag.result.moves?.length ?? 0)}`}
       </span>
     </div>
   );

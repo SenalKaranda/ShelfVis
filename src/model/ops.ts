@@ -254,15 +254,16 @@ export function updateBin(layout: SizedLayout, binId: string, patch: Partial<Omi
  * Change a custom item, by its id. A change of size, or of whether things go on top of it, is
  * checked: ok:false with a reason if it no longer fits where it stands, or if it could no longer
  * stand on what is under it or carry what is on it. (What a copy takes from its saved item is
- * changed there: see links.ts.)
+ * changed there: see links.ts.) `checked` false makes the change as it is, for a caller that
+ * takes the item out of its column next (see `offStack`).
  */
-export function updateItem(layout: SizedLayout, itemId: string, patch: Partial<Omit<CustomItem, 'kind' | 'id' | 'ref'>>): OpResult {
+export function updateItem(layout: SizedLayout, itemId: string, patch: Partial<Omit<CustomItem, 'kind' | 'id' | 'ref'>>, checked = true): OpResult {
   const draft = draftOf(layout);
   const f = findThing(draft, itemId);
   if (!f || f.thing.kind !== 'item') return { ok: false, layout };
   Object.assign(f.thing, patch);
   if ('noTop' in patch && !patch.noTop) delete f.thing.noTop;
-  if ('w' in patch || 'd' in patch || 'h' in patch || 'noTop' in patch) {
+  if (checked && ('w' in patch || 'd' in patch || 'h' in patch || 'noTop' in patch)) {
     const lower = f.column.things[f.index - 1];
     const upper = f.column.things[f.index + 1];
     if (lower && !pairStands(draft, lower, f.thing)) return { ok: false, layout, reason: whyNotOn(draft, lower, f.thing) };
@@ -274,6 +275,26 @@ export function updateItem(layout: SizedLayout, itemId: string, patch: Partial<O
     }
   }
   return { ok: true, layout: touch(draft) };
+}
+
+/**
+ * Change one item, and keep it where it stands if it may still stand there. If it may not (it is
+ * no longer what the stack under it or over it allows, or its column no longer fits), it is taken
+ * off its column: to the first free spot on the same shelf, else to the holding area. `moved` says
+ * where it went. Refused, with the reason, only where it cannot be taken off either (what is above
+ * it could not stand on what is below it), or it stands alone and no longer fits.
+ */
+export function changeOrTakeOff(layout: SizedLayout, itemId: string, patch: Partial<Omit<CustomItem, 'kind' | 'id' | 'ref'>>): OpResult & { moved?: 'beside' | 'holding' } {
+  const r = updateItem(layout, itemId, patch);
+  if (r.ok) return r;
+  const f = findThing(layout, itemId);
+  if (!f || f.column.things.length < 2) return r;
+  const changed = updateItem(layout, itemId, patch, false).layout;
+  const payload: DragPayload = { kind: 'item', itemId };
+  const beside = f.ref.shelf ? moveToShelf(changed, payload, f.ref.shelf.id) : null;
+  if (beside?.ok) return { ...beside, moved: 'beside' };
+  const held = moveToHolding(changed, payload);
+  return held.ok ? { ...held, moved: 'holding' } : { ok: false, layout, reason: held.reason ?? r.reason };
 }
 
 function checkColumnAt(layout: SizedLayout, shelf: Shelf, col: Column, x: number, z: number) {

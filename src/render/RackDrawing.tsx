@@ -3,7 +3,7 @@
  * they also render to static markup for exports. Interactive elements carry
  * data-* attributes; the canvas handles events.
  */
-import { backNote, columnBoxes, columnDims, columnTurned, freeWidth, hiddenColumns, showsIds, usableHeight, type Box } from '../model/rules';
+import { backNote, columnBoxes, columnDims, columnTurned, freeWidth, hiddenColumns, screensOf, showsIds, usableHeight, type Box } from '../model/rules';
 import { fmt, lenText, unitSymbol } from '../model/units';
 import type { Column, SizedLayout, Selection, Shelf } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
@@ -118,10 +118,15 @@ function TurnedBadge({ x, y, w, h, st, label, callout }: {
 
 /** How a column stands front to back, as far as the front view shows it. */
 export interface BackMark {
-  /** It stands behind another column: drawn pale, behind it, with a dashed outline. */
+  /**
+   * It stands behind another column: drawn pale, under what is in front of it, with its top face
+   * saying how far back it is, and its whole outline dashed over everything (HiddenOutline).
+   */
   behind: boolean;
   /** How far back it stands, in words ("6″ back"); added to what its tooltip says. */
   note: string;
+  /** What stands in front of it and hides part of it (see screensOf): the shelf's x, width and height of each. */
+  screens: Array<{ x: number; w: number; h: number }>;
 }
 
 /**
@@ -133,7 +138,38 @@ export function frontOrder(layout: SizedLayout, shelf: Shelf): Array<{ c: Column
   const hidden = hiddenColumns(layout, shelf);
   return [...shelf.columns]
     .sort((a, b) => b.z - a.z)
-    .map((c) => ({ c, back: c.z > 1e-6 ? { behind: hidden.has(c.id), note: backNote(c) } : null }));
+    .map((c) => ({ c, back: c.z > 1e-6 ? { behind: hidden.has(c.id), note: backNote(c), screens: hidden.has(c.id) ? screensOf(layout, shelf, c) : [] } : null }));
+}
+
+/** How much of a column that stands behind another is drawn: pale, so that what is in front reads as in front. */
+const BEHIND_OPACITY = 0.5;
+
+/**
+ * The outline of a column that stands behind another, drawn over everything in front of it with
+ * dashed lines (the way a drawing shows an edge that is out of sight): it shows the whole of what
+ * stands back there, down to the floor, so a box that shows above a lower one in front is not taken
+ * for one standing on it. The selected one is outlined in full, in front of everything. Draw it after
+ * every column of the shelf; it takes no clicks.
+ */
+export function HiddenOutline({ layout, c, x, floorY, st }: { layout: SizedLayout; c: Column; x: number; floorY: number; st: ColumnStyle }) {
+  const th = st.theme;
+  const sel = st.selection;
+  const whole = columnDims(layout, c);
+  const colSel = sel?.kind === 'column' && sel.columnId === c.id;
+  return (
+    <g data-hidden-outline={c.id} style={{ pointerEvents: 'none' }}>
+      {columnBoxes(layout, c).map((b) => {
+        const on = (sel?.kind === 'bin' && sel.binId === b.thing.id) || (sel?.kind === 'item' && sel.itemId === b.thing.id);
+        return (
+          <rect key={b.thing.id} x={x + b.dx} y={floorY - b.y - b.h} width={b.w} height={b.h} rx={0.4} fill="none"
+            stroke={on ? th.select : th.ink} strokeOpacity={on ? 1 : th.dark ? 0.6 : 0.5} strokeWidth={on ? 0.3 : 0.12} strokeDasharray={on ? undefined : '0.55 0.4'} />
+        );
+      })}
+      {colSel && (
+        <rect x={x - 0.35} y={floorY - whole.h - 0.35} width={whole.w + 0.7} height={whole.h + 0.35} rx={0.6} fill="none" stroke={th.select} strokeWidth={0.3} />
+      )}
+    </g>
+  );
 }
 
 /**
@@ -172,6 +208,13 @@ export function ColumnFront({ layout, c, x, floorY, st, back }: { layout: SizedL
   const loneItem = boxes.length === 1 && boxes[0].thing.kind === 'item';
   const where = back ? ` · ${back.note}${back.behind ? ', behind something' : ''}` : '';
   const behind = !!back?.behind;
+  /**
+   * On the top face of a column that stands behind another, where nothing in front hides any of
+   * that face, a line that says how far back it is. (Half hidden, the line would be cut in two.)
+   */
+  const topBox = boxes[boxes.length - 1];
+  const topClear = behind && !back!.screens.some((k) => k.x < c.x + topBox.dx + topBox.w - 1e-6 && c.x + topBox.dx < k.x + k.w - 1e-6 && topBox.y < k.h - 1e-6);
+  const depthLine = (top: boolean): string | null => (topClear && top ? `↑ ${back!.note}` : null);
 
   const face = ({ thing, type: t, w, d, h, y: up, dx }: Box, i: number) => {
     const bx = x + dx;
@@ -188,7 +231,7 @@ export function ColumnFront({ layout, c, x, floorY, st, back }: { layout: SizedL
       const k = binColors(it.color, th);
       const strip = Math.min(0.5, w / 6);
       const name = it.label || 'Custom item';
-      const lines = fitLabel(name, st.ids ? it.ref : null, st.extras ? `${fmt(w)} × ${fmt(d)} × ${fmt(h)}` : null, w - strip - 0.6, h - 0.15, {
+      const lines = fitLabel(name, st.ids ? it.ref : null, depthLine(top) ?? (st.extras ? `${fmt(w)} × ${fmt(d)} × ${fmt(h)}` : null), w - strip - 0.6, h - 0.15, {
         min, max: Math.min(st.maxFont, 1.4), ideal: Math.max(st.baseFont ?? 0, Math.min(h * 0.42, w * 0.13)),
       });
       // Too thin to write on (a laptop lying flat): the name goes just above it, tied to it by a short leader.
@@ -235,7 +278,7 @@ export function ColumnFront({ layout, c, x, floorY, st, back }: { layout: SizedL
     const body = h - band;
     const fit = { min, max: st.maxFont, ideal: Math.max(st.baseFont ?? 0, Math.min(body * 0.4, w * 0.15)) };
     // The label (or, without one, the type code), then the ID, then (in exports) the first line of contents: as many as fit.
-    const lines = fitLabel(b.label || type.code, st.ids ? b.ref : null, st.extras && b.label ? firstContent : null, w - 0.6, body - 0.1, fit);
+    const lines = fitLabel(b.label || type.code, st.ids ? b.ref : null, depthLine(top) ?? (st.extras && b.label ? firstContent : null), w - 0.6, body - 0.1, fit);
     return (
       <g key={b.id} data-bin-id={b.id} opacity={st.fadedIds?.has(b.id) ? 0.3 : 1}>
         <title>{`${st.ids ? `${b.ref} · ` : ''}${b.label || '(no label)'} — ${type.name}${turned ? ' (turned)' : ''}${where}${b.contents ? '\n' + b.contents : ''}`}</title>
@@ -263,16 +306,11 @@ export function ColumnFront({ layout, c, x, floorY, st, back }: { layout: SizedL
 
   return (
     <g data-col-id={c.id} data-turned={columnTurned(c) ? '' : undefined} data-behind={behind ? '' : undefined} style={{ cursor: 'grab' }}
-      opacity={st.fadedIds?.has(c.id) ? 0.3 : behind && !colSel ? 0.55 : 1}>
+      opacity={st.fadedIds?.has(c.id) ? 0.3 : behind ? BEHIND_OPACITY : 1}>
       {boxes.map(face)}
       {!loneItem && (colSel || err) && (
         <rect x={x - 0.35} y={floorY - whole.h - 0.35} width={whole.w + 0.7} height={whole.h + 0.35} rx={0.6} fill="none"
           stroke={err && !colSel ? th.error : th.select} strokeWidth={0.3} strokeDasharray={colSel ? undefined : '0.8 0.4'} style={{ pointerEvents: 'none' }} />
-      )}
-      {/* Something that stands behind another: a dashed line round it says it is not in the front row. */}
-      {behind && !colSel && !err && (
-        <rect data-behind-outline="" x={x - 0.1} y={floorY - whole.h - 0.1} width={whole.w + 0.2} height={whole.h + 0.1} rx={0.5} fill="none"
-          stroke={th.ink} strokeWidth={0.14} strokeDasharray="0.6 0.45" style={{ pointerEvents: 'none' }} />
       )}
     </g>
   );
@@ -336,6 +374,7 @@ export function RackDrawing(p: DrawingProps) {
                   <Txt x={sg.x0 + 0.4} y={sg.floorY + G.BOARD / 2} s={`${fmt(s.w)} × ${fmt(s.d)} × ${fmt(s.h)} ${unitSymbol()}`} size={0.8} fill={th.boardTextDim} />
                   <Txt x={sg.x0 + s.w - 0.4} y={sg.floorY + G.BOARD / 2} s={`${lenText(free)} free`} size={0.85} anchor="end" weight={700} fill={th.boardText} />
                   {frontOrder(layout, s).map(({ c, back }) => <ColumnFront key={c.id} layout={layout} c={c} x={sg.x0 + c.x} floorY={sg.floorY} st={st} back={back} />)}
+                  {frontOrder(layout, s).map(({ c, back }) => back?.behind && <HiddenOutline key={c.id} layout={layout} c={c} x={sg.x0 + c.x} floorY={sg.floorY} st={st} />)}
                   {frontOrder(layout, s).map(({ c, back }) => back && !back.behind && (
                     <DepthMark key={c.id} x={sg.x0 + c.x} w={columnDims(layout, c).w} floorY={sg.floorY} board={G.BOARD} note={back.note} size={0.8} theme={th} />
                   ))}

@@ -168,19 +168,28 @@ export function whyNotOn(layout: SizedLayout, lower: ThingLike, upper: ThingLike
     const wide = it.w > on.w + EPS;
     return `Too ${wide ? 'wide' : 'deep'} for the top of the ${thingName(layout, lower)}: ${wide ? `${lenText(it.w)} wide on ${lenText(on.w)}` : `${lenText(it.d)} deep on ${lenText(on.d)}`}.`;
   }
-  if (layout.settings.freeStack && lower.kind === 'bin') {
-    const code = binType(layout, lower).code;
-    const also = lid && binType(layout, lower).lid !== undefined ? ', or boxes that share its lid,' : '';
-    return `The ${code} bin has an open top: only ${code} bins${also} go on it.`;
-  }
+  if (layout.settings.freeStack && lower.kind === 'bin') return openTop(binType(layout, lower), lid);
   if (lower.kind === 'item' && lower.noTop) return `Nothing goes on top of ${thingName(layout, lower)}.`;
+  // With "smaller things on larger ones" switched off, say so where it would have allowed this.
+  const off = !layout.settings.freeStack && pairRule({ ...layout, settings: { ...layout.settings, freeStack: true } }, lower, upper) ? ' Smaller things on larger ones is switched off in this layout (Setup → Placement rules).' : '';
   if (bins) {
     const mine = binType(layout, upper).code;
     const theirs = binType(layout, lower).code;
-    return lid ? `${mine} and ${theirs} do not share a lid, so one can't go on the other.` : `Bins only stack on identical bins: ${mine} can't go on ${theirs}.`;
+    return (lid ? `${mine} and ${theirs} do not share a lid, so one can't go on the other.` : `Bins only stack on identical bins: ${mine} can't go on ${theirs}.`) + off;
   }
-  if (lower.kind === 'item' && upper.kind === 'item') return `Only copies of one saved item stack, and only when its "Copies stack" is on (${thingName(layout, lower)}).`;
+  if (lower.kind === 'item' && upper.kind === 'item') return `Only copies of one saved item stack, and only when its "Copies stack" is on (${thingName(layout, lower)}).${off}`;
   return 'This layout does not put smaller things on larger ones (Setup → Placement rules).';
+}
+
+/**
+ * Why nothing but its own size goes on an open bin, in the words its line is known by: "An AkroBin
+ * has an open top: only AkroBins of the same size go on it." One of the owner's own sizes is named by its code.
+ */
+function openTop(t: BinType, lid: boolean): string {
+  if (t.group === 'akrobins') return 'An AkroBin has an open top: only AkroBins of the same size go on it.';
+  if (t.group === 'readyspace') return 'A ReadySpace bin has an open top: only ReadySpace bins of the same size go on it.';
+  const also = lid && t.lid !== undefined ? ', or boxes that share its lid,' : '';
+  return `The ${t.code} bin has an open top: only ${t.code} bins${also} go on it.`;
 }
 
 /** One thing of a column as it stands on the shelf. */
@@ -558,6 +567,19 @@ export function behindOf(layout: SizedLayout, shelf: Shelf, col: Column): Column
   return best;
 }
 
+/**
+ * What hides a column in the front view: each column that stands in front of it and overlaps it
+ * from side to side, as the front view sees it (its left edge, width and height, in inches).
+ */
+export function screensOf(layout: SizedLayout, shelf: Shelf, col: Column): Array<{ x: number; w: number; h: number }> {
+  const me = footprint(layout, col);
+  return shelf.columns.flatMap((o) => {
+    if (o.id === col.id) return [];
+    const f = footprint(layout, o);
+    return sharesWidth(me, f) && f.z + f.d <= me.z + EPS ? [{ x: f.x, w: f.w, h: columnDims(layout, o).h }] : [];
+  });
+}
+
 /** The ids of the columns of a shelf that stand behind another one. */
 export function hiddenColumns(layout: SizedLayout, shelf: Shelf): Set<string> {
   return new Set(shelf.columns.filter((c) => inFrontOf(layout, shelf, c)).map((c) => c.id));
@@ -570,8 +592,22 @@ export function hiddenColumns(layout: SizedLayout, shelf: Shelf): Set<string> {
 export function depthWords(layout: SizedLayout, shelf: Shelf, col: Column, len: (n: number) => string = lenText): string {
   const { d } = columnDims(layout, col);
   const front = col.z <= EPS;
-  const back = col.z + d >= shelf.d - EPS;
+  const back = Math.abs(col.z + d - shelf.d) <= EPS;
   return front && back ? 'Fills the shelf front to back' : front ? 'At the front' : back ? 'At the back' : `${len(col.z)} from the front`;
+}
+
+/**
+ * What the plan says about a column when it is pointed at: what it is, how much floor it takes, where it
+ * stands front to back, and how much room is left behind it (up to the back of the shelf or whatever
+ * stands behind it), or how far it reaches past the back.
+ */
+export function planTitle(layout: SizedLayout, shelf: Shelf, col: Column, len: (n: number) => string = lenText): string {
+  const d = columnDims(layout, col);
+  const turned = columnTurned(col) ? ', turned' : col.things.some((t) => t.turned) ? ', partly turned' : '';
+  const past = col.z + d.d - shelf.d;
+  const left = depthRoom(layout, shelf, col).back - col.z;
+  const behind = past > EPS ? ` — ${len(past)} ${col.z > EPS ? 'past the back of this shelf' : 'too deep for this shelf'}` : left > EPS ? ` · ${len(left)} left behind it` : '';
+  return `${describeColumn(layout, col)}${turned}: ${len(d.w)} wide, ${len(d.d)} deep · ${depthWords(layout, shelf, col, len)}${behind}`;
 }
 
 /** ", 6" back" for a column that does not stand at the front edge; nothing for one that does (and for the holding area). */

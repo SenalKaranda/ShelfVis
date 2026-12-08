@@ -1039,6 +1039,10 @@ textarea.soft { background: var(--surface-2); }
   pointer-events: auto;
   animation: rise 0.18s ease-out;
 }
+/* While a dialog is open, a message goes to the bottom edge, and the dialog keeps clear of it: it never lies over the dialog's buttons. */
+body:has(.modal-backdrop) .toasts { bottom: 10px; }
+body:has(.toast) .modal-backdrop { padding-bottom: 72px; }
+body:has(.toast) .modal { max-height: calc(100vh - 96px); }
 .toast svg { flex: none; margin-top: 1px; }
 .toast.error { background: var(--danger-solid); color: #fff; }
 .toast-action {
