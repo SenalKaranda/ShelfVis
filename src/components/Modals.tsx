@@ -155,7 +155,7 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
 
   return (
     <Modal title="Rack setup" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
-      <p className="hint">Shelves are listed top → bottom. <b>Clear height</b> = from the shelf surface to the underside of the shelf above (for an open top, as high as you're willing to stack).</p>
+      <p className="hint">Shelves are listed top → bottom. <b>Clear height</b> = from the shelf surface to the underside of the shelf above (for an open top, as high as you're willing to stack). Only the top shelf of a unit can be an open top.</p>
       <fieldset className="bulk">
         <legend>Set every shelf at once</legend>
         <InchField label="Width" value={bulk.w} onCommit={(w) => setBulk({ ...bulk, w })} onValidity={form.field('w')} width={88} />
@@ -178,7 +178,7 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
                 }}><Trash2 size={16} /></button>
             </header>
             <table className="edit-table compact">
-              <thead><tr><th>Name</th><th>Code</th><th>W</th><th>D</th><th>Clear H</th><th title="Open top">Open</th><th></th></tr></thead>
+              <thead><tr><th>Name</th><th>Code</th><th>W</th><th>D</th><th>Clear H</th><th title="Open top: nothing above it. Only the top shelf of a unit can be open.">Open</th><th></th></tr></thead>
               <tbody>
                 {u.shelves.map((s, i) => (
                   <tr key={s.id}>
@@ -187,7 +187,7 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
                     <td><InchField value={s.w} suffix="" onCommit={(w) => api.commitChecked(updateShelf(layout, s.id, { w }), 'shelf width')} width={62} /></td>
                     <td><InchField value={s.d} suffix="" onCommit={(d) => api.commitChecked(updateShelf(layout, s.id, { d }), 'shelf depth')} width={62} /></td>
                     <td><InchField value={s.h} suffix="" onCommit={(h) => api.commitChecked(updateShelf(layout, s.id, { h }), 'shelf height')} width={62} /></td>
-                    <td><input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} aria-label="Open top" /></td>
+                    <td>{i === 0 && <input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} aria-label="Open top" />}</td>
                     <td className="nowrap">
                       <button className="btn-icon" disabled={i === 0} onClick={() => api.commit(moveShelf(layout, s.id, -1))} aria-label="Move up"><ArrowUp size={15} /></button>
                       <button className="btn-icon" disabled={i === u.shelves.length - 1} onClick={() => api.commit(moveShelf(layout, s.id, 1))} aria-label="Move down"><ArrowDown size={15} /></button>

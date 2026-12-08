@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
-  centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openShelfSettings, openWith, pxPerInch,
+  centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
   SHELF, shelfSettings, stageBins, stageColumns, test, toastText,
 } from './helpers';
 
@@ -263,6 +263,37 @@ test.describe('this shelf’s settings', () => {
     await dialogs(page).last().getByRole('button', { name: 'Cancel' }).click();
     await expect(shelfSettings(page)).toBeVisible();
     await expect(height).toHaveValue('17');
+  });
+
+  test('"Open top" is offered for the top shelf of a unit only, here and in Rack setup', async ({ page }) => {
+    await gotoShelf(page, SHELF.U1_TOP);
+    await openShelfSettings(page);
+    const open = shelfSettings(page).getByRole('checkbox', { name: /Open top/ });
+    await expect(open).toBeChecked();
+    await page.keyboard.press('Escape');
+    await gotoShelf(page, SHELF.U1_T2);
+    await openShelfSettings(page);
+    await expect(shelfSettings(page).getByRole('textbox', { name: 'Clear height' })).toBeVisible();
+    await expect(open).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Rack setup: one checkbox per unit, in its first row
+    await openSetup(page, 'Rack & shelves');
+    const unit1 = dialogs(page).locator('.unit-card').first();
+    await expect(unit1.getByRole('checkbox', { name: 'Open top' })).toHaveCount(1);
+    await expect(unit1.locator('tbody tr').first().getByRole('checkbox', { name: 'Open top' })).toBeChecked();
+    // moving the open top down closes it: it now has a shelf above it
+    await unit1.locator('tbody tr').first().getByRole('button', { name: 'Move down' }).click();
+    await expect(unit1.getByRole('checkbox', { name: 'Open top' })).not.toBeChecked();
+    await expectSaved(page, (l) => expect(l.units[0].shelves.map((s) => [s.code, s.open])).toEqual([['T3', false], ['TOP', false], ['T2', false], ['T1', false]]));
+  });
+
+  test('a saved layout with an open shelf under another opens with it closed', async ({ page }) => {
+    await openWith(page, demoWith((l) => { l.units[0].shelves[2].open = true; }));
+    await gotoShelf(page, SHELF.U1_T2);
+    await expect(svg(page)).not.toContainText('OPEN TOP');
+    await gotoShelf(page, SHELF.U1_TOP);
+    await expect(svg(page)).toContainText('OPEN TOP');
   });
 
   test('"Push all left" closes the gaps, and going to another shelf closes the settings', async ({ page }) => {

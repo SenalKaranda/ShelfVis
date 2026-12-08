@@ -1,6 +1,6 @@
 import { AlignStartVertical, Eraser, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { clearShelf, compactShelf, updateShelf } from '../model/ops';
+import { clearShelf, compactShelf, isTopShelf, updateShelf } from '../model/ops';
 import { fmt } from '../model/rules';
 import type { Shelf } from '../model/types';
 import type { Api } from './Inspector';
@@ -66,10 +66,13 @@ export function ShelfSettings({ api, shelf }: { api: Api; shelf: Shelf }) {
             <InchField label="Depth" value={s.d} onCommit={(d) => set({ d }, 'shelf depth')} />
             <InchField label={s.open ? 'Max height' : 'Clear height'} value={s.h} onCommit={(h) => set({ h }, 'shelf height')} title="Shelf surface to the underside of the shelf above (or how high you'll stack on an open top)" />
           </div>
-          <label className="switch">
-            <input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} />
-            <span>Open top (nothing above it)</span>
-          </label>
+          {/* Offered only where it can be true: every other shelf has a shelf above it. */}
+          {isTopShelf(layout, s.id) && (
+            <label className="switch">
+              <input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} />
+              <span>Open top (nothing above it)</span>
+            </label>
+          )}
           <div className="actions">
             <button className="btn btn-sm" onClick={() => api.run(compactShelf(layout, s.id))} disabled={!s.columns.length} title="Close the gaps, keeping the order"><AlignStartVertical size={14} /> Push all left</button>
             <button className="btn btn-sm" onClick={() => api.commitUndoable(clearShelf(layout, s.id), `Moved everything on ${s.name} to holding`)} disabled={!s.columns.length} title="Move everything to the holding area"><Eraser size={14} /> Clear to holding</button>

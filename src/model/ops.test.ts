@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayout } from './defaults';
-import { addBin, addBinType, addItem, newItem, removalSummary, removeBinType, removeSelection, updateBinType } from './ops';
+import { parseLayout } from './io';
+import {
+  addBin, addBinType, addItem, addShelf, addUnit, isTopShelf, moveShelf, newItem, removalSummary, removeBinType, removeSelection, removeShelf, updateBinType,
+  updateShelf,
+} from './ops';
 import { countBins, validateLayout } from './rules';
 import type { Layout } from './types';
 
@@ -142,5 +146,94 @@ describe('removalSummary (what a delete says it deleted)', () => {
 
     expect(removalSummary(l, item.select!)).toBe('1 item');
     expect(removalSummary(removeSelection(l, oneBin).layout, wholeStack)).toBe('2 bins');
+  });
+});
+
+const opens = (l: Layout, unit = 0) => l.units[unit].shelves.map((s) => s.open);
+
+describe('open top: only the top shelf of a unit', () => {
+  it('a new unit has an open top and closed tiers', () => {
+    const l = defaultLayout();
+    expect(opens(l)).toEqual([true, false, false, false]);
+    expect(isTopShelf(l, l.units[0].shelves[0].id)).toBe(true);
+    expect(isTopShelf(l, l.units[0].shelves[1].id)).toBe(false);
+    expect(isTopShelf(l, 'no-such-shelf')).toBe(false);
+  });
+
+  it('updateShelf refuses to open a shelf that has one above it, and changes nothing', () => {
+    const l = defaultLayout();
+    const tier = l.units[0].shelves[2];
+    expect(updateShelf(l, tier.id, { open: true })).toBe(l);
+    // the rest of the same change still applies; only the impossible part is dropped
+    const renamed = updateShelf(l, tier.id, { open: true, name: 'Middle' });
+    expect(renamed.units[0].shelves[2]).toMatchObject({ name: 'Middle', open: false });
+    // closing is always allowed, and so is `open: false` on a lower shelf
+    expect(updateShelf(l, tier.id, { open: false }).units[0].shelves[2].open).toBe(false);
+  });
+
+  it('updateShelf opens and closes the top shelf', () => {
+    const l = defaultLayout();
+    const top = l.units[0].shelves[0].id;
+    const closed = updateShelf(l, top, { open: false });
+    expect(opens(closed)).toEqual([false, false, false, false]);
+    expect(opens(updateShelf(closed, top, { open: true }))).toEqual([true, false, false, false]);
+  });
+
+  it('moving the open top down closes it; the shelf that takes its place stays closed', () => {
+    const l = defaultLayout();
+    const top = l.units[0].shelves[0].id;
+    const moved = moveShelf(l, top, 1);
+    expect(moved.units[0].shelves.map((s) => s.code)).toEqual(['T3', 'TOP', 'T2', 'T1']);
+    expect(opens(moved)).toEqual([false, false, false, false]);
+    // moving it back up does not reopen it by itself: that is the owner's call
+    expect(opens(moveShelf(moved, top, -1))).toEqual([false, false, false, false]);
+    expect(opens(l)).toEqual([true, false, false, false]);
+  });
+
+  it('moving a lower shelf above the open top closes the old top', () => {
+    const l = defaultLayout();
+    const moved = moveShelf(l, l.units[0].shelves[1].id, -1);
+    expect(moved.units[0].shelves.map((s) => s.code)).toEqual(['T3', 'TOP', 'T2', 'T1']);
+    expect(opens(moved)).toEqual([false, false, false, false]);
+  });
+
+  it('moving shelves below the top leaves the open top alone', () => {
+    const l = defaultLayout();
+    expect(opens(moveShelf(l, l.units[0].shelves[2].id, 1))).toEqual([true, false, false, false]);
+  });
+
+  it('removing a shelf never leaves an open shelf under another', () => {
+    const l = defaultLayout();
+    // remove the top: the next one becomes the top and stays closed
+    expect(opens(removeShelf(l, l.units[0].shelves[0].id))).toEqual([false, false, false]);
+    // remove a tier: the top stays open
+    expect(opens(removeShelf(l, l.units[0].shelves[2].id))).toEqual([true, false, false]);
+    // data that was already wrong is put right by the next rack change
+    const wrong = structuredClone(l);
+    wrong.units[0].shelves[2].open = true;
+    expect(opens(removeShelf(wrong, wrong.units[0].shelves[3].id))).toEqual([true, false, false]);
+    expect(opens(addShelf(wrong, wrong.units[0].id))).toEqual([true, false, false, false, false]);
+  });
+
+  it('a shelf added at the bottom is closed, and a copied unit has one open top at most', () => {
+    const l = defaultLayout();
+    const last = l.units.length - 1;
+    const more = addShelf(l, l.units[last].id);
+    expect(opens(more, last)).toEqual([true, false, false, false, false]);
+    // a new unit copies the last one's shelves
+    expect(opens(addUnit(more), last + 1)).toEqual([true, false, false, false, false]);
+  });
+
+  it('a saved or imported layout with an open shelf below the top is read as closed there', () => {
+    const file = structuredClone(defaultLayout());
+    file.units[0].shelves[2].open = true;
+    file.units[0].shelves[3].open = true;
+    for (const lenient of [false, true]) {
+      const back = parseLayout(JSON.stringify(file), { lenient });
+      expect(opens(back)).toEqual([true, false, false, false]);
+    }
+    // a closed top stays closed
+    file.units[0].shelves[0].open = false;
+    expect(opens(parseLayout(JSON.stringify(file)))).toEqual([false, false, false, false]);
   });
 });

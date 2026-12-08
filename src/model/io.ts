@@ -135,7 +135,8 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
       return {
         id: uniq(o.id, 's-'), name: sname, code: str(o.code, `S${si + 1}`),
         w: num(o.w, `${name} › ${sname} width`), d: num(o.d, `${name} › ${sname} depth`), h: num(o.h, `${name} › ${sname} height`),
-        open: Boolean(o.open), columns: parseColumns(o.columns),
+        // Only the top shelf of a unit can be open: anything else has a shelf above it, whatever the file says.
+        open: si === 0 && Boolean(o.open), columns: parseColumns(o.columns),
       };
     });
     return { id: uniq(u.id, 'u-'), name, shelves };

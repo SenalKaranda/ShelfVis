@@ -361,7 +361,26 @@ export function removeBinType(layout: Layout, typeId: string): Layout {
 // Rack: shelves and units
 // ---------------------------------------------------------------------------
 
+/** Is this the topmost shelf of its unit? Only that one can be an open top: every other shelf has a shelf above it. */
+export function isTopShelf(layout: Layout, shelfId: string): boolean {
+  return layout.units.some((u) => u.shelves[0]?.id === shelfId);
+}
+
+/** A shelf that is not at the top of its unit has a shelf above it, so it cannot be open. */
+function closeLowerShelves(draft: Layout): void {
+  for (const u of draft.units) for (let i = 1; i < u.shelves.length; i++) u.shelves[i].open = false;
+}
+
+/**
+ * Change a shelf. `open: true` is refused for any shelf but the top one of its unit:
+ * that part of the patch is dropped, and if nothing else was asked for, nothing changes.
+ */
 export function updateShelf(layout: Layout, shelfId: string, patch: Partial<Omit<Shelf, 'id' | 'columns'>>): Layout {
+  if (patch.open && !isTopShelf(layout, shelfId)) {
+    const { open: _open, ...rest } = patch;
+    if (!Object.keys(rest).length) return layout;
+    patch = rest;
+  }
   const draft = clone(layout);
   const s = draftShelf(draft, shelfId);
   if (s) Object.assign(s, patch);
@@ -404,9 +423,11 @@ export function addShelf(layout: Layout, unitId: string): Layout {
   const ref = u.shelves[u.shelves.length - 1];
   const n = u.shelves.filter((s) => !s.open).length + 1;
   u.shelves.push(makeShelf(`Tier ${n}`, `T${n}`, ref?.w ?? 70, ref?.d ?? 22, ref && !ref.open ? ref.h : 17));
+  closeLowerShelves(draft);
   return touch(draft);
 }
 
+/** Remove a shelf; anything on it goes to the holding area. The shelf that is now at the top stays as it was (closed). */
 export function removeShelf(layout: Layout, shelfId: string): Layout {
   const draft = clone(layout);
   for (const u of draft.units) {
@@ -414,12 +435,14 @@ export function removeShelf(layout: Layout, shelfId: string): Layout {
     if (i >= 0) {
       draft.holding.push(...sortedColumns(u.shelves[i]));
       u.shelves.splice(i, 1);
+      closeLowerShelves(draft);
       return touch(draft);
     }
   }
   return layout;
 }
 
+/** Move a shelf up or down within its unit. An open top that is moved down gets a shelf above it, so it becomes closed. */
 export function moveShelf(layout: Layout, shelfId: string, dir: -1 | 1): Layout {
   const draft = clone(layout);
   for (const u of draft.units) {
@@ -427,6 +450,7 @@ export function moveShelf(layout: Layout, shelfId: string, dir: -1 | 1): Layout 
     const j = i + dir;
     if (i >= 0 && j >= 0 && j < u.shelves.length) {
       [u.shelves[i], u.shelves[j]] = [u.shelves[j], u.shelves[i]];
+      closeLowerShelves(draft);
       return touch(draft);
     }
   }
