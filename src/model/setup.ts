@@ -78,16 +78,35 @@ export function shelvingProblems(draft: RoomDraft): Partial<Record<ShelvingField
   return out;
 }
 
-/** What is wrong with a list of bin sizes, by bin type id. An empty list is fine: sizes can be added later. */
-export function binProblems(types: BinType[]): Map<string, string> {
-  const out = new Map<string, string>();
+/** A code as it is compared: codes differ by more than case and spaces. */
+const key = (t: BinType) => t.code.trim().toUpperCase();
+
+export interface BinRowProblem {
+  /** What is wrong with the code, to say under it. */
+  code?: string;
+  /** A width, depth or height is not there yet (0), or is not a size. */
+  sizes: boolean;
+  /**
+   * The row is only unfinished: nothing in it is wrong, some of it is not typed yet. That is
+   * worth pointing out when the owner tries to go on, not while they are still typing.
+   */
+  unfinished: boolean;
+}
+
+/**
+ * What stops each bin size from being used, by type id: no code, a code another size also has
+ * (codes are what tell sizes apart on the shelf), or a size that is missing. Rows with nothing
+ * wrong are not in the map.
+ */
+export function binProblems(types: ReadonlyArray<BinType>): Map<string, BinRowProblem> {
+  const out = new Map<string, BinRowProblem>();
   const seen = new Map<string, number>();
-  for (const t of types) seen.set(t.code.trim().toUpperCase(), (seen.get(t.code.trim().toUpperCase()) ?? 0) + 1);
+  for (const t of types) if (key(t)) seen.set(key(t), (seen.get(key(t)) ?? 0) + 1);
   for (const t of types) {
-    const code = t.code.trim().toUpperCase();
-    if (!code) out.set(t.id, 'Give it a code');
-    else if (seen.get(code)! > 1) out.set(t.id, `Another size is also called ${code}`);
-    else if (![t.w, t.d, t.h].every((n) => Number.isFinite(n) && n > 0)) out.set(t.id, 'Sizes must be more than 0');
+    const twin = (seen.get(key(t)) ?? 0) > 1;
+    const code = !key(t) ? 'Give it a code' : twin ? `Another size is also called ${key(t)}` : undefined;
+    const sizes = ![t.w, t.d, t.h].every((n) => Number.isFinite(n) && n > 0);
+    if (code || sizes) out.set(t.id, { ...(code ? { code } : {}), sizes, unfinished: !twin });
   }
   return out;
 }

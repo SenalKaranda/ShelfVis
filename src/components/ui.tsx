@@ -79,6 +79,8 @@ export function Modal(p: { title: string; onClose: () => void; children: ReactNo
  */
 export function InchField(p: {
   label?: string;
+  /** What the field is, read out, where the label is elsewhere (a column heading). */
+  name?: string;
   value: number | null;
   onCommit: (v: number) => void;
   /** Told whenever the text becomes readable / unreadable, so a form can refuse to submit. */
@@ -163,6 +165,7 @@ export function InchField(p: {
             }
           }}
           aria-invalid={!!said}
+          aria-label={p.label ? undefined : p.name}
         />
         {unit && <span className="unit">{unit}</span>}
       </span>

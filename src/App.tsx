@@ -341,7 +341,8 @@ export default function App() {
       st.replaceStore({ activeId: room.id, layouts: [room] });
       leaveFirstRun();
       // One message instead of a second wall of text: the help is a click away, here and under the ? button.
-      toast('Your room is ready. Click a size under Add to place a bin. The ? button explains the rest.', 'info', { label: 'How it works', run: () => setModal('help') });
+      const then = room.binTypes.length ? 'Click a size under Add to place a bin.' : 'Add your bins in Setup → Bin sizes.';
+      toast(`Your room is ready. ${then} The ? button explains the rest.`, 'info', { label: 'How it works', run: () => setModal('help') });
       return;
     }
     st.addLayout(room);

@@ -24,8 +24,6 @@ export interface BinPresetSet {
   id: 'readyspace' | 'akrobins';
   /** The name of the line, as its maker writes it. */
   label: string;
-  /** One line on what the set is. */
-  about: string;
   bins: BinPreset[];
 }
 
@@ -46,7 +44,6 @@ export interface BinPresetSet {
 const READYSPACE: BinPresetSet = {
   id: 'readyspace',
   label: 'ReadySpace',
-  about: 'Stacking bins sold in XS to XL.',
   bins: [
     { code: 'XL', name: 'XL Stacking Bin', w: 16.5, d: 14.75, h: 7, color: '#2563eb' },
     { code: 'L', name: 'L Stacking Bin', w: 8.25, d: 14.75, h: 7, color: '#0891b2' },
@@ -81,7 +78,6 @@ const READYSPACE: BinPresetSet = {
 const AKROBINS: BinPresetSet = {
   id: 'akrobins',
   label: 'AkroBins',
-  about: 'Akro-Mils stacking bins, 30210 to 30270.',
   bins: [
     { code: '210', name: 'AkroBin 30210', w: 4.125, d: 5.375, h: 3, color: '#ca8a04' },
     { code: '220', name: 'AkroBin 30220', w: 4.125, d: 7.375, h: 3, color: '#ea580c' },
@@ -100,10 +96,16 @@ const AKROBINS: BinPresetSet = {
 
 export const BIN_PRESETS: readonly BinPresetSet[] = [READYSPACE, AKROBINS];
 
+/**
+ * The id of the bin type made from a preset. It is the same every time, which is how a list of
+ * bin sizes knows the preset is already in it. No two presets share one.
+ */
+export const presetTypeId = (preset: BinPreset): string => 'bt-' + preset.code.toLowerCase();
+
 /** The bin types of a preset set, ready to go into a layout: nothing owned, no stack overlap. */
 export function presetBinTypes(id: BinPresetSet['id']): BinType[] {
   const set = BIN_PRESETS.find((s) => s.id === id)!;
-  return set.bins.map((b) => ({ id: 'bt-' + b.code.toLowerCase(), ...b, overlap: 0, owned: null }));
+  return set.bins.map((b) => ({ id: presetTypeId(b), ...b, overlap: 0, owned: null }));
 }
 
 export interface ShelvingPreset {

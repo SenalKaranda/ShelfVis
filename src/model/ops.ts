@@ -3,6 +3,7 @@
  * Operations that place things go through rules.ts first, so they can only
  * produce arrangements that physically fit.
  */
+import { blankBinType } from './binSizes';
 import { binRef, itemRef, makeShelf, uid } from './defaults';
 import {
   autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, inch, sortedColumns, stackHeight, typeOf, usableHeight,
@@ -357,20 +358,17 @@ export function clearShelf(layout: Layout, shelfId: string): Layout {
 // Bin types
 // ---------------------------------------------------------------------------
 
-/**
- * A bin type with placeholder sizes for the owner to fill in, to go with `types`.
- * Its code is "NEW", or "NEW2", "NEW3"… if that is taken.
- */
-export function blankBinType(types: ReadonlyArray<BinType>): BinType {
-  let code = 'NEW';
-  for (let i = 2; types.some((t) => t.code === code); i++) code = `NEW${i}`;
-  return { id: uid('bt-'), code, name: 'New bin type', w: 10, d: 10, h: 5, overlap: 0, owned: null, color: '#64748b' };
+/** Append these bin types (binSizes.ts makes the rows). */
+export function addBinTypes(layout: Layout, rows: ReadonlyArray<BinType>): Layout {
+  if (!rows.length) return layout;
+  const draft = clone(layout);
+  draft.binTypes.push(...rows.map((r) => ({ ...r })));
+  return touch(draft);
 }
 
+/** Append a bin type with placeholder sizes for the owner to correct. */
 export function addBinType(layout: Layout): Layout {
-  const draft = clone(layout);
-  draft.binTypes.push(blankBinType(draft.binTypes));
-  return touch(draft);
+  return addBinTypes(layout, [blankBinType(layout.binTypes)]);
 }
 
 /**

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, defaultLayout } from './defaults';
 import { parseLayout } from './io';
-import { addBin, addItem, blankBinType, newItem, updateBinType } from './ops';
-import { presetBinTypes } from './presets';
+import { blankBinType, emptyBinType, presetRows } from './binSizes';
+import { addBin, addItem, newItem, updateBinType } from './ops';
+import { BIN_PRESETS, presetBinTypes } from './presets';
 import { countBins, validateLayout } from './rules';
 import {
   binProblems, blankDraft, buildRoom, emptyCopy, freeName, ownerRoom, SETUP_LIMITS, shelvingProblems, tierHeights, withPerTier, withTiers, type RoomDraft,
@@ -98,14 +99,40 @@ describe('bin sizes in the setup', () => {
     expect(binProblems(presetBinTypes('akrobins'))).toEqual(new Map());
   });
 
-  it('names what is wrong with a row: no code, a code used twice, a size that is not one', () => {
+  it('names what is wrong with a row: no code, a code used twice, a size that is missing', () => {
     const [xl, l, mw] = presetBinTypes('readyspace');
     const twin = { ...l, id: 'twin', code: 'xl' };
     const blank = { ...mw, code: ' ' };
     const flat = { ...blankBinType([]), id: 'flat', h: 0 };
+    const taken = 'Another size is also called XL';
     expect(binProblems([xl, twin, blank, flat])).toEqual(
-      new Map([[xl.id, 'Another size is also called XL'], ['twin', 'Another size is also called XL'], [mw.id, 'Give it a code'], ['flat', 'Sizes must be more than 0']]),
+      new Map([
+        [xl.id, { code: taken, sizes: false, unfinished: false }],
+        ['twin', { code: taken, sizes: false, unfinished: false }],
+        [mw.id, { code: 'Give it a code', sizes: false, unfinished: true }],
+        ['flat', { sizes: true, unfinished: true }],
+      ]),
     );
+  });
+
+  it('two rows with no code yet are unfinished, not twins of each other', () => {
+    const [a, b] = [emptyBinType([]), emptyBinType([])];
+    expect(binProblems([a, b])).toEqual(
+      new Map([[a.id, { code: 'Give it a code', sizes: true, unfinished: true }], [b.id, { code: 'Give it a code', sizes: true, unfinished: true }]]),
+    );
+  });
+
+  it('a mix of makers and sizes of one’s own makes the room with exactly those bins', () => {
+    const [READYSPACE, AKROBINS] = BIN_PRESETS;
+    let bins = presetRows([], [READYSPACE.bins[0]]);
+    bins = [...bins, ...presetRows(bins, [AKROBINS.bins[6]])];
+    bins = [...bins, { ...emptyBinType(bins), code: 'TOTE', name: 'Grey tote', w: 15, d: 21.25, h: 12.5 }];
+    expect(binProblems(bins)).toEqual(new Map());
+    const room = buildRoom('Mixed', wire, bins);
+    expect(room.binTypes.map((t) => [t.code, t.w, t.d, t.h])).toEqual([['XL', 16.5, 14.75, 7], ['239', 8.25, 10.875, 7], ['TOTE', 15, 21.25, 12.5]]);
+    expect(new Set(room.binTypes.map((t) => t.color)).size).toBe(3);
+    expect(validateLayout(room)).toEqual([]);
+    expect(validateLayout(buildRoom('Bare', wire, []))).toEqual([]);
   });
 });
 

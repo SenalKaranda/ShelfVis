@@ -3,25 +3,24 @@ import { useEffect, useRef, useState } from 'react';
 import { readImportFile, summarize, type ImportFile } from '../model/backup';
 import { DEFAULT_LAYOUT_NAME, layoutName } from '../model/defaults';
 import { ImportError } from '../model/migrate';
-import { blankBinType } from '../model/ops';
-import { BIN_PRESETS, presetBinTypes, SHELVING_PRESETS, type BinPresetSet, type ShelvingPreset } from '../model/presets';
+import { SHELVING_PRESETS, type ShelvingPreset } from '../model/presets';
 import { fmt } from '../model/rules';
 import {
   binProblems, blankDraft, buildRoom, freeName, SETUP_LIMITS, shelvingProblems, tierHeights, withPerTier, withTiers, type RoomDraft, type ShelvingField,
 } from '../model/setup';
 import type { BinType, Layout } from '../model/types';
 import { useLatest } from '../state/useLatest';
+import { AddBinMenu } from './AddBinMenu';
 import { BackupContents } from './BackupContents';
 import { BinTypeTable } from './BinTypeTable';
 import { InchField, TextField, useFormValidity } from './ui';
 
-type BinChoice = BinPresetSet['id'] | 'none';
 const STEPS = ['Shelving', 'Bins', 'Your data'] as const;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**
- * The setup: three short steps that describe the room (shelving, bins) and say where the data
- * lives, and end in a layout.
+ * The setup: three short steps that describe the room (the shelving, the owner's own series of
+ * bins) and say where the data lives, and end in a layout.
  *
  *  - `first`: a first visit. It is the whole page and cannot be put aside: the ways out are to
  *    finish it, to restore a backup instead, or the developer's shortcut.
@@ -52,10 +51,9 @@ export function SetupScreen(p: {
   };
   /** The shelving size picked: a preset's id, 'custom', or nothing yet. */
   const [size, setSize] = useState<string | null>(null);
-  const [choice, setChoice] = useState<BinChoice | null>(null);
-  /** The bin sizes of each starting point, as edited: going back to one finds it as it was left. */
-  const [tables, setTables] = useState<Partial<Record<BinChoice, BinType[]>>>({});
-  const tablesRef = useRef(tables);
+  /** The owner's bins: any mix of known sizes and their own. It starts empty and may stay so. */
+  const [bins, setBins] = useState<BinType[]>([]);
+  const binsRef = useRef(bins);
   const [name, setName] = useState(() => freeName(DEFAULT_LAYOUT_NAME, p.layouts));
   /** Steps on which Next was pressed with something missing: from then on, what is missing is marked. */
   const [tried, setTried] = useState<boolean[]>([false, false]);
@@ -71,8 +69,9 @@ export function SetupScreen(p: {
   const errors = shelvingProblems(draft);
   /** A complaint is shown at once for a value that is there, and for a missing one only after Next. */
   const err = (field: ShelvingField, value: number | null): string | undefined => (tried[0] || value !== null ? errors[field] : undefined);
-  const types = choice ? (tables[choice] ?? []) : [];
-  const rowProblems = binProblems(types);
+  const rowProblems = binProblems(bins);
+  /** A code used twice is said at once. A row that is only unfinished is marked when Next is pressed, not while it is being typed. */
+  const rowsShown = new Map([...rowProblems].filter(([, pr]) => tried[1] || !pr.unfinished));
 
   // Esc closes it, where it can be closed. A field that used Esc to undo its own edit has handled it already.
   const close = useLatest(p.onClose);
@@ -109,13 +108,11 @@ export function SetupScreen(p: {
       if (form.check() || Object.keys(shelvingProblems(draftRef.current)).length) return stay(0);
       return go(1);
     }
-    const list = choice ? (tablesRef.current[choice] ?? []) : [];
-    if (!choice || form.check() || binProblems(list).size) return stay(1);
+    if (form.check() || binProblems(binsRef.current).size) return stay(1);
     go(2);
   }
   function finish() {
-    const list = choice ? (tablesRef.current[choice] ?? []) : [];
-    p.onFinish(buildRoom(name, draftRef.current, list));
+    p.onFinish(buildRoom(name, draftRef.current, binsRef.current));
   }
 
   function pickSize(preset: ShelvingPreset) {
@@ -130,13 +127,9 @@ export function SetupScreen(p: {
     set(nextDraft);
   }
 
-  function putTable(of: BinChoice, list: BinType[]) {
-    tablesRef.current = { ...tablesRef.current, [of]: list };
-    setTables(tablesRef.current);
-  }
-  function choose(c: BinChoice) {
-    setChoice(c);
-    if (!tablesRef.current[c]) putTable(c, c === 'none' ? [] : presetBinTypes(c));
+  function putBins(list: BinType[]) {
+    binsRef.current = list;
+    setBins(list);
   }
 
   async function readFile(f: File) {
@@ -313,47 +306,28 @@ export function SetupScreen(p: {
             )}
 
             {step === 1 && (
-              <section className="setup-card setup-bins" aria-label="Bins">
+              <section className="setup-card setup-bins" aria-label="Your bins">
                 <div className="setup-q">
-                  <h2>Which bins do you use?</h2>
-                  <div className="bin-choices" role="radiogroup" aria-label="Bin sizes to start from">
-                    {BIN_PRESETS.map((s) => (
-                      <label key={s.id} className={'choice' + (choice === s.id ? ' on' : '')}>
-                        <input type="radio" name="bins" checked={choice === s.id} onChange={() => choose(s.id)} />
-                        <span><b>{s.label}</b><span className="hint">{s.bins.length} sizes. {s.about}</span></span>
-                      </label>
-                    ))}
-                    <label className={'choice' + (choice === 'none' ? ' on' : '')}>
-                      <input type="radio" name="bins" checked={choice === 'none'} onChange={() => choose('none')} />
-                      <span><b>I’ll add my own</b><span className="hint">Start with an empty list.</span></span>
-                    </label>
-                  </div>
-                  {!choice && <p className={tried[1] ? 'field-err setup-need' : 'hint'}>{tried[1] ? 'Choose one of the three to go on.' : 'Pick a starting point. You can change every size before you go on, and at any time afterwards.'}</p>}
+                  <h2>Your bins</h2>
+                  {bins.length > 0 ? (
+                    <BinTypeTable
+                      types={bins}
+                      blanks
+                      problems={rowsShown}
+                      onValidity={form.field}
+                      onChange={(t, patch) => putBins(binsRef.current.map((x) => (x.id === t.id ? { ...x, ...patch } : x)))}
+                      onRemove={(t) => putBins(binsRef.current.filter((x) => x.id !== t.id))}
+                    />
+                  ) : (
+                    <p className="setup-empty">Add the bins you own. Pick a known size or type your own.</p>
+                  )}
+                  <AddBinMenu types={bins} blank onAdd={(rows) => putBins([...binsRef.current, ...rows])} />
+                  <p className="hint">
+                    Outside sizes in inches: width across the front opening, depth front to back.
+                    Known sizes are the makers’ published outside dimensions, so measure your own bins where a fit is tight.
+                    {' '}Stack overlap, how many you own and colours are in Setup → Bin sizes.
+                  </p>
                 </div>
-                {choice && (
-                  <div className="setup-q">
-                    <h2>{choice === 'none' ? 'Your bin sizes' : `${BIN_PRESETS.find((s) => s.id === choice)!.label} sizes`}</h2>
-                    {types.length > 0 ? (
-                      <BinTypeTable
-                        types={types}
-                        problems={rowProblems}
-                        onValidity={form.field}
-                        onChange={(t, patch) => putTable(choice, (tablesRef.current[choice] ?? []).map((x) => (x.id === t.id ? { ...x, ...patch } : x)))}
-                        onRemove={(t) => putTable(choice, (tablesRef.current[choice] ?? []).filter((x) => x.id !== t.id))}
-                      />
-                    ) : (
-                      <p className="setup-empty">No sizes yet. Add them here, or later in Setup → Bin sizes.</p>
-                    )}
-                    <button className="btn setup-add" onClick={() => putTable(choice, [...(tablesRef.current[choice] ?? []), blankBinType(tablesRef.current[choice] ?? [])])}>
-                      <Plus size={15} /> Add a size
-                    </button>
-                    <p className="hint">
-                      Outside sizes in inches: width across the front opening, depth front to back.
-                      {choice !== 'none' && <> These are the maker’s published outside dimensions; measure your own bins where a fit is tight.</>}
-                      {' '}Stack overlap, how many you own and colours are in Setup → Bin sizes.
-                    </p>
-                  </div>
-                )}
               </section>
             )}
 
@@ -378,10 +352,12 @@ export function SetupScreen(p: {
                       ({new Set(heights).size === 1 ? `${fmt(heights[0] ?? 0)}″ clear` : `${heights.map((h) => fmt(h ?? 0)).reverse().join(', ')}″ clear, highest first`})
                       {draft.openTop ? `, under an open top (up to ${fmt(draft.topH ?? 0)}″)` : ', nothing on top'}
                     </li>
-                    <li>{types.length === 0 ? 'No bin sizes yet' : `${plural(types.length, 'bin size')}: ${types.map((t) => t.code).join(', ')}`}</li>
+                    <li>{bins.length === 0 ? 'No bins yet' : `${plural(bins.length, 'bin size')}: ${bins.map((t) => t.code).join(', ')}`}</li>
                   </ul>
                   {p.current && <p className="hint">This adds a new layout and opens it. “{layoutName(p.current)}” stays as it is.</p>}
-                  <p className="hint">Next, click a size under <b>Add</b> to put a bin on the shelf. The <b>?</b> button in the top bar explains the rest.</p>
+                  {bins.length > 0
+                    ? <p className="hint">Next, click a size under <b>Add</b> to put a bin on the shelf. The <b>?</b> button in the top bar explains the rest.</p>
+                    : <p className="hint">Next, add your bins in <b>Setup → Bin sizes</b>; they then appear under <b>Add</b>. The <b>?</b> button in the top bar explains the rest.</p>}
                 </div>
               </section>
             )}
@@ -401,9 +377,10 @@ export function SetupScreen(p: {
                 </>
               )}
               <span className="setup-foot-gap" />
-              {tried[step] && (step === 0 ? Object.keys(errors).length > 0 : !!choice && rowProblems.size > 0) && <span className="field-err">Fill in what is marked in red.</span>}
+              {tried[step] && (step === 0 ? Object.keys(errors).length > 0 : rowProblems.size > 0) && <span className="field-err">Fill in what is marked in red.</span>}
+              {step === 1 && bins.length === 0 && <span className="hint setup-foot-hint">You can add bins later in Setup → Bin sizes.</span>}
               {step < 2 ? (
-                <button className="btn btn-primary" onClick={next}>Next <ArrowRight size={15} /></button>
+                <button className="btn btn-primary" onClick={next}>{step === 1 && bins.length === 0 ? 'Skip for now' : 'Next'} <ArrowRight size={15} /></button>
               ) : (
                 <button className="btn btn-primary" onClick={finish}><Check size={16} /> {first ? 'Create my room' : 'Create the layout'}</button>
               )}

@@ -29,6 +29,7 @@ export function AddPanel({ layout, counts, hint, onStartDrag, onAdd }: Props) {
   return (
     <section className="rail-section rail-add" aria-label="Add bins">
       <h2 className="rail-title">Add <span className="muted">{hint ? 'click or drag a size' : 'planned / owned'}</span></h2>
+      {layout.binTypes.length === 0 && <p className="custom-empty">No bins yet. Add them in Setup → Bin sizes.</p>}
       <div className="add-grid">
         {layout.binTypes.map((t) => {
           const n = counts.get(t.id) ?? { placed: 0, holding: 0, total: 0 };

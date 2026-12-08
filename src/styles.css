@@ -298,6 +298,42 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .menu-label { flex: 1; }
 .menu-check { color: var(--accent-text); font-weight: 700; }
 
+/* "Add a bin": a menu of sizes, in groups. It is placed on the page by the component (fixed),
+   so neither a dialog's scrolling body nor the setup's bar of buttons cuts it off. */
+.add-bin { justify-self: start; }
+.add-bin > .btn { gap: 6px; }
+.add-bin > .btn > svg:last-child { margin-left: 2px; color: var(--ink-3); }
+.add-bin-menu { position: fixed; top: auto; display: block; padding: 0 5px 5px; overflow: hidden auto; overscroll-behavior: contain; }
+.add-bin-menu .menu-item { width: 100%; }
+.add-bin-custom { margin-top: 5px; font-weight: 600; }
+.add-bin-note { font-size: 12px; font-weight: 400; color: var(--ink-3); letter-spacing: 0; text-transform: none; }
+.menu-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 5px;
+  padding: 9px 4px 5px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.menu-group-name { font-size: 11.5px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em; }
+.menu-group-all { margin-left: auto; padding: 2px 6px; border: none; border-radius: 6px; background: none; color: var(--accent-text); font-size: 12.5px; font-weight: 600; }
+.menu-group-all:hover { background: var(--accent-soft); }
+.add-bin-item svg { flex: none; }
+.add-bin-code { flex: none; min-width: 34px; font-family: var(--mono); font-size: 12.5px; font-weight: 700; }
+.add-bin-item .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-bin-size { flex: none; color: var(--ink-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.add-bin-added { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ok-text); font-size: 12.5px; font-weight: 600; }
+.add-bin-menu [aria-disabled='true'] { cursor: default; }
+.add-bin-menu .menu-item[aria-disabled='true'] { color: var(--ink-3); }
+.add-bin-menu .menu-item[aria-disabled='true']:hover { background: transparent; }
+.add-bin-menu .menu-item[aria-disabled='true'] > svg { opacity: 0.55; }
+.menu-group-all[aria-disabled='true'], .menu-group-all[aria-disabled='true']:hover { background: none; color: var(--ink-3); font-weight: 500; }
+.add-bin-menu :focus-visible { outline-offset: -2px; }
+
 /* chips (contents) */
 .chips {
   display: flex;
@@ -1071,7 +1107,6 @@ textarea.soft { background: var(--surface-2); }
 .setup-fields .field { align-content: start; }
 .setup-inline { align-items: center; flex-wrap: nowrap; }
 .setup-inline .hint { min-width: 0; }
-.setup-need { font-size: 13px; }
 .setup-empty { padding: 14px; border: 1px dashed var(--line-strong); border-radius: var(--r); color: var(--ink-3); }
 .setup-foot {
   position: sticky;
@@ -1087,6 +1122,7 @@ textarea.soft { background: var(--surface-2); }
 .setup-foot-gap { flex: 1; }
 .setup-restore-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 550; }
 .setup-foot .field-err { font-size: 12.5px; }
+.setup-foot-hint { font-size: 12.5px; }
 
 /* The developer's way past the setup: always there, in a corner, easy to overlook. */
 .dev-skip { position: fixed; right: 10px; bottom: 6px; z-index: 2; padding: 2px 4px; border: none; background: none; color: var(--ink-4); font-size: 11px; opacity: 0.55; }
@@ -1136,7 +1172,6 @@ textarea.soft { background: var(--surface-2); }
 .sketch-label { fill: var(--ink-2); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sketch-label.unknown { fill: var(--ink-4); font-weight: 500; }
 
-.bin-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .setup-bins .edit-table .field-err { max-width: 150px; }
 
 .data-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
@@ -1207,7 +1242,6 @@ textarea.soft { background: var(--surface-2); }
 @media (max-width: 900px) {
   .setup-shelving, .setup-data { grid-template-columns: minmax(0, 1fr); }
   .setup-preview { position: static; }
-  .bin-choices { grid-template-columns: minmax(0, 1fr); }
   .backup-nudge-text { display: none; }
   .backup-nudge { padding-left: 2px; }
 }
