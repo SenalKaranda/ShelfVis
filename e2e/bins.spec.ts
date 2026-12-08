@@ -8,7 +8,7 @@ import { ALL_GROUPS, buildBackup, type BackupFile } from '../src/model/backup';
 import type { BinRegistry } from '../src/model/bins';
 import type { Column, Layout } from '../src/model/types';
 import {
-  addBinButton, addBinSize, addCard, addCards, addFilter, addGroup, backedUp, BACKUP_KEY, binRow, binsSection, centre, chooseFile, customBins, customNew, customPanel, DEMO, DEMO_BINS, DEMO_BINS_TOTE, dialogs,
+  addBinButton, addBinSize, addCard, railSearch, addCards, addFilter, addGroup, backedUp, BACKUP_KEY, binRow, binsSection, centre, chooseFile, customBins, customNew, customPanel, DEMO, DEMO_BINS, DEMO_BINS_TOTE, dialogs,
   downloadFrom, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, LIBRARY_KEY, openBackupTab, openSetup, openWith, savedBins, savedStore, setup, SHELF, showGroup, stageBins, STORE_KEY, test, toastButton,
   toastText, TOTE, VIEW_KEY,
 } from './helpers';
@@ -437,7 +437,7 @@ test.describe('data from before bin sizes were built in', () => {
 
     // what no longer fits is under Problems, and the message goes there
     const problems = page.locator('.rail').getByRole('region', { name: 'Problems' });
-    const count = await problems.locator('li.error').count();
+    const count = Number(await page.locator('.rail-head .pill-err').textContent());
     expect(count).toBeGreaterThan(0);
     await expect(banner(page)).toContainText(`${count} in “Demo storage room”`);
     await banner(page).getByRole('button', { name: 'Show problems' }).click();
@@ -643,7 +643,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await expect(open).toHaveAttribute('aria-expanded', 'true');
     await expect(newMenu(page).getByRole('menuitem')).toHaveText([
       'Bin sizeA bin you have several of. Stacks on bins of the same size, is counted, and is in every layout.',
-      'ItemA one-off thing: a boxed monitor, a backpack. Nothing is stacked on it.',
+      'ItemA thing that is not a bin: a boxed monitor, a backpack. Copies of it can stack if you say so.',
     ]);
     // all of it on the page, though the rail around it clips what hangs out of it
     await expect(newMenu(page)).toBeInViewport({ ratio: 1 });
@@ -794,6 +794,8 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await page.keyboard.press('Escape');
 
     // onto a shelf on the room map: the view stays, and a message offers to go there
+    // (the search brings the size up beside the map; without it, holding it at the top of the rail scrolls there)
+    await railSearch(page).fill('tote');
     await dragTo(page, await centre(addCard(page, 'TOTE')), await centre(page.locator('[data-mini-shelf]').nth(SHELF.U4_T1)));
     await page.mouse.up();
     await expect(toastText(page).last()).toHaveText('Added to Unit 4 › Tier 1');
@@ -817,6 +819,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await expect(addCard(page, 'TOTE')).toHaveAccessibleName(/4 in the plan \(3 on shelves, 1 in holding\)$/);
     await expect(planned(page, 'TOTE')).toHaveText('4');
     // with only one kind there is nothing to tell apart, and no headings
+    await railSearch(page).fill('');
     await customPanel(page).getByRole('button', { name: 'Delete saved item Dell 27in monitor' }).click();
     await expect(customPanel(page).locator('.custom-sub')).toHaveCount(0);
   });
@@ -908,32 +911,4 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     expect(await savedBins(page)).toEqual(here);
   });
-
-  for (const size of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
-    test(`with many bin sizes and items CUSTOM scrolls inside itself and ADD keeps the larger part, at ${size.width} × ${size.height}`, async ({ page }) => {
-      await page.setViewportSize(size);
-      const mine = Array.from({ length: 6 }, (_, i) => ({ ...TOTE, id: `mb-${i}`, code: `T${i + 1}`, w: 10 + i }));
-      await openWith(page, DEMO, undefined, { ...DEMO_BINS, mine });
-      await page.evaluate(([key, lib]) => localStorage.setItem(key, JSON.stringify(lib)), [LIBRARY_KEY, Array.from({ length: 6 }, (_, i) => ({ ...MONITOR, id: `t-${i}`, label: `Thing ${i + 1}` }))] as const);
-      await page.reload();
-      await expect(customPanel(page).locator('.custom-row')).toHaveCount(12);
-      // the rail is the height of the window, and does not scroll as a whole
-      const rail = page.locator('.rail');
-      expect(await rail.evaluate((el) => el.scrollHeight <= el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
-      const list = customPanel(page).locator('.custom-list');
-      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-      // ADD has more of the room than CUSTOM, and two rows of its cards whole; CUSTOM shows its first two sizes whole
-      const add = (await page.locator('.rail-add').boundingBox())!.height;
-      const custom = (await customPanel(page).boundingBox())!.height;
-      expect(add).toBeGreaterThan(custom);
-      for (const code of ['XL', 'L', 'MW', 'MT']) await expect(addCard(page, code)).toBeInViewport({ ratio: 1 });
-      for (const code of ['T1', 'T2']) await expect(addCard(page, code)).toBeInViewport({ ratio: 1 });
-      await expect(customPanel(page).getByRole('button', { name: 'New', exact: true })).toBeInViewport({ ratio: 1 });
-      // nothing on a row is cut short, and the last item can be reached and used
-      const cut = await customBins(page).locator('.bin-card-dims, .bin-card-code').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
-      expect(cut).toEqual([]);
-      await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-      await expect(customPanel(page).getByRole('button', { name: /^Place Thing 6:/ })).toBeInViewport({ ratio: 1 });
-    });
-  }
 });

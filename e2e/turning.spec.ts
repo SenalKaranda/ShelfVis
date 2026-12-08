@@ -556,7 +556,7 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
 /** Every stack as [id, place, [bin id, permanent ID, size]…]; version 3 names the size on the stack. */
 const shape = (l: Layout) =>
   [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].map((c) =>
-    c.kind === 'stack' ? [c.id, c.x, ...c.bins.map((b) => [b.id, b.ref, b.typeId ?? (c as { typeId?: string }).typeId])] : [c.id, c.x, c.items[0].ref],
+    c.kind === 'stack' ? [c.id, c.x, ...c.bins.map((b) => [b.id, b.ref, b.typeId ?? (c as { typeId?: string }).typeId])] : [c.id, c.x, (c.items?.[0] ?? (c as unknown as { item: { ref: string } }).item).ref],
   );
 test.describe('data from before a bin carried its own size (layout version 3)', () => {
 

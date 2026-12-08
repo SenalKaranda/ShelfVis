@@ -31,6 +31,14 @@ export function controlOwnsKey(e: KeyboardEvent): boolean {
   return e.key.startsWith('Arrow') && e.target instanceof Element && !!e.target.closest(ARROW_OWNERS);
 }
 
+/**
+ * A menu or a dropdown list is open (Setup, Export, the lines under ADD, "New" under CUSTOM …):
+ * until it is closed the keys are its own, wherever focus happens to be.
+ */
+export function menuOpen(): boolean {
+  return document.querySelector('[role="menu"], .menu') !== null;
+}
+
 /** Take focus off whatever has it. A field that is being edited commits on blur. */
 export function blurActive(onlyFields = false) {
   const el = document.activeElement;

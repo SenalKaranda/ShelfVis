@@ -328,6 +328,7 @@ test.describe('problems', () => {
 
     await expect(page.locator('.stage-meta .chip-stat.bad')).toHaveText('7 problems');
     await expect(page.locator('.rail-head .pill-err')).toHaveText('7');
+    await page.locator('.rail').getByRole('button', { name: 'Show all 8' }).click();
     await expect(page.locator('.rail .problems li.error')).toHaveCount(7);
     // the header keeps its place and height when the count appears in it: the row never reflows
     expect(await page.locator('.stage-head').boundingBox()).toEqual(header);

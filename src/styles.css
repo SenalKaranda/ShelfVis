@@ -529,6 +529,8 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
   /* the height of a part's heading, and of ADD's heading with the search box under it */
   --rail-title: 30px;
   --rail-add-head: 64px;
+  /* what is scrolled to (a card that takes the focus) stops below the headings that stay put, not under them */
+  scroll-padding-top: calc(var(--rail-add-head) + 22px);
 }
 .rail > * { flex: none; }
 .rail-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; margin-top: 12px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; padding: 0 2px; }

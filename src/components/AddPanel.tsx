@@ -215,7 +215,9 @@ function GroupChecklist({ groups, shown, onShow }: {
   function show() {
     const r = trigger.current!.getBoundingClientRect();
     opened.current = { left: r.left, bottom: r.bottom };
-    setAt({ left: r.left, top: r.bottom + 4, width: r.width });
+    // About this tall: a row per line. Above the button where there is no room below it.
+    const below = window.innerHeight - r.bottom > groups.length * 34 + 24;
+    setAt({ left: r.left, width: r.width, ...(below ? { top: r.bottom + 4 } : { bottom: window.innerHeight - r.top + 4 }) });
     setOpen(true);
   }
 

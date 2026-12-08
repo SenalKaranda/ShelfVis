@@ -106,7 +106,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
     const el = problemsRef.current;
     const rail = railRef.current;
     if (!el || !rail) return;
-    rail.scrollTo({ top: el.offsetTop - rail.offsetTop });
+    rail.scrollTo({ top: rail.scrollTop + el.getBoundingClientRect().top - rail.getBoundingClientRect().top });
     // restart the flash even when it is already running
     el.classList.remove('flash');
     el.getBoundingClientRect();

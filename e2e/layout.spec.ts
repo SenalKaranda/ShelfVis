@@ -715,6 +715,10 @@ test.describe('the rail', () => {
     await openWith(page, demoWith((l) => { l.units[0].shelves[1].h = 10; }));
     await expectShelf(page, 'Unit 1', 'TOP');
     const problems = rail(page).getByRole('region', { name: 'Problems' });
+    // the heading says how many; the first five are listed, the rest after "Show all"
+    await expect(problems.locator('.rail-title')).toHaveText('7 problems');
+    await expect(problems.locator('li.error')).toHaveCount(5);
+    await problems.getByRole('button', { name: 'Show all 8' }).click();
     await expect(problems.locator('li.error')).toHaveCount(7);
     await expect(problems.locator('li.warning')).toHaveText(['XL: plan uses 9 but you own 6 (need 3 more).']);
     await expect(rail(page).locator('.all-good')).toHaveCount(0);
@@ -728,7 +732,7 @@ test.describe('the rail', () => {
     await expectShelf(page, 'Unit 1', 'T3');
     await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T3-C4');
     // the count for this shelf is in the header too, and leads to the same list
-    await page.getByRole('button', { name: '7 problems', exact: true }).click();
+    await page.locator('.stage-meta').getByRole('button', { name: '7 problems', exact: true }).click();
     await expect(problems).toHaveClass(/flash/);
   });
 
@@ -788,21 +792,17 @@ test.describe('the rail', () => {
     });
   }
 
-  test('in a low window the cards scroll inside ADD: the rail never outgrows the window', async ({ page }) => {
+  test('in a low window the rail scrolls as one: nothing in it scrolls inside itself, and every card can be reached', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 560 });
     await openWith(page);
-    const fits = await rail(page).evaluate((el) => ({ inner: el.scrollHeight <= el.clientHeight, bottom: el.getBoundingClientRect().bottom <= innerHeight }));
-    expect(fits).toEqual({ inner: true, bottom: true });
-    const grid = rail(page).locator('.add-groups');
-    expect(await grid.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    // the first row of cards is whole even here
-    await expect(addCard(page, 'XL')).toBeInViewport({ ratio: 1 });
-    // the title and the checklist stay where they are, and the last card can still be reached and used
+    expect(await rail(page).evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight && el.scrollHeight > el.clientHeight)).toBe(true);
+    expect(await rail(page).evaluate((el) => [...el.querySelectorAll('*')].filter((x) => x.scrollHeight > x.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(x).overflowY)).length)).toBe(0);
+    // the last card is reached by scrolling the rail, with ADD's heading and its search box still at the top
     await expect(addCard(page, '3938')).not.toBeInViewport();
-    await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-    await expect(addCard(page, '3938')).toBeInViewport();
-    await expect(rail(page).locator('.rail-add .rail-title')).toBeInViewport();
-    await expect(rail(page).getByRole('button', { name: /^Bins shown under Add/ })).toBeInViewport();
+    await addCard(page, '3938').scrollIntoViewIfNeeded();
+    await expect(addCard(page, '3938')).toBeInViewport({ ratio: 1 });
+    await expect(rail(page).locator('.rail-add .rail-title')).toBeInViewport({ ratio: 1 });
+    await expect(rail(page).getByRole('searchbox', { name: 'Find a size under Add and Custom' })).toBeInViewport({ ratio: 1 });
     await gotoShelf(page, SHELF.U2_T2);
     await addCard(page, '30270').click();
     await expect(stageBins(page)).toHaveCount(1);
@@ -820,15 +820,15 @@ test.describe('the rail', () => {
   test('its tip and the one over the ADD cards go away for good once used', async ({ page }) => {
     await openWith(page);
     await expect(rail(page).locator('.rail-tip')).toBeVisible();
-    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText('Add click or drag a size');
+    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText(/^Add\s*click or drag a size$/);
     await gotoShelf(page, SHELF.U2_T2);
     await expect(rail(page).locator('.rail-tip')).toHaveCount(0);
     await page.getByRole('button', { name: /^Add S bin/ }).click();
-    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText('Add planned / owned');
+    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText(/^Add\s*planned \/ owned$/);
     await page.reload();
     await expect(svg(page)).toBeVisible();
     await expect(rail(page).locator('.rail-tip')).toHaveCount(0);
-    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText('Add planned / owned');
+    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText(/^Add\s*planned \/ owned$/);
   });
 
   test.describe('in a window narrower than a laptop', () => {

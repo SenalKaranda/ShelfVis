@@ -179,6 +179,8 @@ export async function addBinSize(page: Page, code: string, [w, d, h]: [number | 
   await expect(form).toHaveCount(0);
 }
 /** The cards under ADD, all groups. */
+/** The search box at the top of ADD: it narrows ADD and CUSTOM together. */
+export const railSearch = (page: Page): Locator => page.getByRole('searchbox', { name: 'Find a size under Add and Custom' });
 export const addCards = (page: Page): Locator => page.locator('.rail-add .bin-card');
 /** The button at the top of ADD that opens the checklist of groups. */
 export const addFilter = (page: Page): Locator => page.getByRole('button', { name: /^Bins shown under Add/ });
@@ -237,6 +239,8 @@ export function pxPerInch(page: Page): Promise<number> {
 type Point = { x: number; y: number };
 
 export async function centre(target: Locator): Promise<Point> {
+  // The rail is one long scrolling column: what is pressed has to be in view first.
+  await target.scrollIntoViewIfNeeded();
   const b = await target.boundingBox();
   if (!b) throw new Error('element is not visible');
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };

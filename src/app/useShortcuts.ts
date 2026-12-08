@@ -4,7 +4,7 @@ import { fromUnits } from '../model/units';
 import { findBin, findItem } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
-import { controlOwnsKey, isTyping } from './focus';
+import { controlOwnsKey, menuOpen, isTyping } from './focus';
 import type { Navigation } from './useNavigation';
 import type { ShowToast } from './useToasts';
 
@@ -88,7 +88,7 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     return;
   }
 
-  if (controlOwnsKey(e)) return;
+  if (controlOwnsKey(e) || menuOpen()) return;
   if (e.key === '/') {
     e.preventDefault();
     s.focusSearch();

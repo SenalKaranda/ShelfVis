@@ -1,11 +1,12 @@
 /**
  * CUSTOM: the library of saved custom items in the left rail. One list per browser, shared by
- * every layout; an entry is a template, and each one placed from it is an item of its own.
+ * every layout. Each one placed from an entry is a copy of it, with an ID, contents and notes of
+ * its own, that takes its name, size and colour from the saved item (see copies.spec.ts).
  */
 import type { Page } from '@playwright/test';
 import type { ItemColumn } from '../src/model/types';
 import {
-  addCard, centre, DEMO, customNew, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
+  centre, DEMO, customNew, railSearch, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
 } from './helpers';
 
 const LIBRARY_KEY = 'shelfvis.custom.v1';
@@ -67,14 +68,14 @@ test.describe('the Custom library', () => {
     // placed, and selected
     await expect(stageColumns(page)).toHaveCount(1);
     await expect(inspector(page).locator('.title-input')).toHaveValue('Toolbox');
-    await expect(inspector(page).locator('.in-custom')).toHaveText('Saved in Custom');
+    await expect(inspector(page).locator('.link-note')).toContainText('Copy of “Toolbox” in Custom · the only copy');
     // saved: colour, label and size
     await expect(entries(page)).toHaveCount(1);
     await expect(names(page)).toHaveText(['Toolbox']);
     await expect(custom(page).locator('.custom-dims')).toHaveText(['20×9×9']);
-    await expect(entry(page, 'Toolbox')).toHaveAccessibleName('Place Toolbox: 20 by 9 by 9 inches');
-    // a tooltip says that the ones placed are items of their own
-    await expect(entry(page, 'Toolbox')).toHaveAttribute('title', /Each one you place is its own item, with its own ID/);
+    await expect(entry(page, 'Toolbox')).toHaveAccessibleName('Place Toolbox: 20 by 9 by 9 inches. 1 copy in this layout');
+    // a tooltip says what the ones placed are
+    await expect(entry(page, 'Toolbox')).toHaveAttribute('title', /Each one you place is a copy with its own ID, contents and notes\. Copies follow the saved item/);
     expect(await savedLibrary(page)).toMatchObject([{ label: 'Toolbox', w: 20, d: 9, h: 9, color: '#475569' }]);
 
     // under its own key, not in the layout
@@ -109,29 +110,28 @@ test.describe('the Custom library', () => {
     await expect(custom(page).locator('.custom-dims')).toHaveText(['20×9×9', '20×9×12']);
   });
 
-  test('a click places one on the shelf in view, selected and ready to be named; a second click places another', async ({ page }) => {
+  test('a click places a copy on the shelf in view, selected; a second click places another', async ({ page }) => {
     await openWithLibrary(page, [MONITOR, LAPTOP]);
     await gotoShelf(page, SHELF.U3_T2);
     await entry(page, 'Work laptop').click();
     await expect(stageColumns(page)).toHaveCount(1);
     const title = inspector(page).locator('.title-input');
     await expect(title).toHaveValue('Work laptop');
-    await expect(title).toBeFocused();
+    // it has the saved item's name already: nothing waits to be typed, and the keyboard stays with the shelf
+    await expect(title).not.toBeFocused();
     await expect(inspector(page).locator('.bin-id')).toHaveText('I-007');
-    // naming this one does not rename the saved item
-    await title.fill('Laptop (mine)');
+    await expect(entry(page, 'Work laptop')).toHaveAccessibleName(/1 copy in this layout$/);
 
     await entry(page, 'Work laptop').click();
     await expect(stageColumns(page)).toHaveCount(2);
     await expect(title).toHaveValue('Work laptop');
-    await expect(title).toBeFocused();
     await expect(inspector(page).locator('.bin-id')).toHaveText('I-008');
     await expect(names(page)).toHaveText(['Dell 27in monitor', 'Work laptop']);
 
     await expectSaved(page, (l) => {
       const placed = itemsOn(l.units[2].shelves[2].columns);
-      // two items of their own, side by side on the floor (items never stack)
-      expect(placed.map((c) => c.items[0].label)).toEqual(['Laptop (mine)', 'Work laptop']);
+      // two copies, each with an ID of its own, side by side on the floor (this item's copies do not stack)
+      expect(placed.map((c) => [c.items[0].label, c.items[0].link])).toEqual([['Work laptop', 't-laptop'], ['Work laptop', 't-laptop']]);
       expect(placed.map((c) => c.items[0].ref)).toEqual(['I-007', 'I-008']);
       expect(placed[0].items[0]).toMatchObject({ w: 14, d: 10, h: 1, color: '#475569' });
       expect(placed[1].x).toBeGreaterThanOrEqual(placed[0].x + 14);
@@ -158,20 +158,20 @@ test.describe('the Custom library', () => {
     const front = (await page.locator('.stage-host [data-front]').boundingBox())!;
     const inch = await pxPerInch(page);
 
-    // onto the shelf: it lands where it is dropped (grabbed by its middle), and its label is ready to type in
+    // onto the shelf: it lands where it is dropped (grabbed by its middle), selected
     await dragTo(page, await centre(entry(page, 'Dell 27in monitor')), { x: front.x + 40 * inch, y: front.y + front.height - 30 });
     await expect(page.locator('.drag-ghost')).toContainText('Dell 27in monitor');
     await page.mouse.up();
     await expect(stageColumns(page)).toHaveCount(1);
     await expect(inspector(page).locator('.title-input')).toHaveValue('Dell 27in monitor');
-    await expect(inspector(page).locator('.title-input')).toBeFocused();
     await expectSaved(page, (l) => {
       const [monitor] = itemsOn(l.units[2].shelves[2].columns);
-      expect(monitor.items[0]).toMatchObject({ label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488', ref: 'I-007' });
+      expect(monitor.items[0]).toMatchObject({ label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488', ref: 'I-007', link: 't-monitor' });
       expect(Math.abs(monitor.x - 28)).toBeLessThanOrEqual(0.5);
     });
 
     // onto a shelf on the room map: the view stays, and a message offers to go there
+    await railSearch(page).fill('laptop');
     await dragTo(page, await centre(entry(page, 'Work laptop')), await centre(page.locator('[data-mini-shelf]').nth(SHELF.U4_T1)));
     await page.mouse.up();
     await expect(toastText(page).last()).toHaveText('Added to Unit 4 › Tier 1');
@@ -186,51 +186,42 @@ test.describe('the Custom library', () => {
     await expect(held).toHaveCount(before + 1);
     await expect(held.last()).toContainText('Work laptop');
     // nothing left the library
+    await railSearch(page).fill('');
     await expect(names(page)).toHaveText(['Dell 27in monitor', 'Work laptop']);
   });
 
-  test('deleting a saved item leaves the placed ones alone, and Undo on the message puts it back where it was', async ({ page }) => {
+  test('deleting a saved item with no copies needs no asking, and Undo on the message puts it back where it was', async ({ page }) => {
     await openWithLibrary(page, [MONITOR, LAPTOP, TOOLBOX]);
-    await gotoShelf(page, SHELF.U3_T2);
-    await entry(page, 'Work laptop').click();
-    await expect(stageColumns(page)).toHaveCount(1);
-    await page.keyboard.press('Escape');
-
     await custom(page).getByRole('button', { name: 'Delete saved item Work laptop' }).click();
+    await expect(dialogs(page)).toHaveCount(0);
     await expect(names(page)).toHaveText(['Dell 27in monitor', 'Toolbox']);
-    await expect(toastText(page).last()).toHaveText('Deleted "Work laptop" from Custom. The ones already placed stay.');
-    await expect(stageColumns(page)).toHaveCount(1);
+    await expect(toastText(page).last()).toHaveText('Deleted "Work laptop" from Custom.');
     expect((await savedLibrary(page)).map((e) => e.label)).toEqual(['Dell 27in monitor', 'Toolbox']);
-    // not a change to the layout: the layout's own Undo still takes back the placing, not this
-    await expect(page.getByRole('button', { name: 'Undo', exact: true }).first()).toBeEnabled();
+    // not a change to the layout: there is nothing for the layout's own Undo
+    await expect(page.getByRole('button', { name: 'Undo', exact: true }).first()).toBeDisabled();
 
     await toastButton(page, 'Undo').click();
     await expect(names(page)).toHaveText(['Dell 27in monitor', 'Work laptop', 'Toolbox']);
     await expect(toasts(page)).toHaveCount(0);
-    await expect(stageColumns(page)).toHaveCount(1);
     expect(await savedLibrary(page)).toEqual([MONITOR, LAPTOP, TOOLBOX]);
     await page.reload();
     await expect(names(page)).toHaveText(['Dell 27in monitor', 'Work laptop', 'Toolbox']);
   });
 
-  test('a saved item can be changed; items already placed from it keep what they had', async ({ page }) => {
+  test('a saved item with no copies is changed without asking; it cannot be turned into another saved item', async ({ page }) => {
     await openWithLibrary(page, [MONITOR, LAPTOP]);
-    await gotoShelf(page, SHELF.U3_T2);
-    await entry(page, 'Work laptop').click();
-    await page.keyboard.press('Escape');
-
     await custom(page).getByRole('button', { name: 'Edit saved item Work laptop' }).click();
     const form = dialogs(page);
     await expect(form).toContainText('Edit saved item');
-    await expect(form).toContainText('Items already on your shelves stay as they are.');
+    await expect(form).toContainText('This changes the saved item, and every copy of it on your shelves, in every layout.');
     await expect(form.getByLabel('Label')).toHaveValue('Work laptop');
     await form.getByLabel('Label').fill('Old laptop');
     await form.locator('.dims input').nth(2).fill('1.5');
     await form.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialogs(page)).toHaveCount(0);
+    await expect(toastText(page).last()).toHaveText('Saved "Old laptop".');
     await expect(names(page)).toHaveText(['Dell 27in monitor', 'Old laptop']);
     await expect(custom(page).locator('.custom-dims').nth(1)).toHaveText('14×10×1.5');
-    await expectSaved(page, (l) => expect(itemsOn(l.units[2].shelves[2].columns)[0].items[0]).toMatchObject({ label: 'Work laptop', h: 1 }));
 
     // it cannot be turned into a copy of another saved item
     await custom(page).getByRole('button', { name: 'Edit saved item Old laptop' }).click();
@@ -242,21 +233,33 @@ test.describe('the Custom library', () => {
     await expect(dialogs(page)).toHaveCount(1);
   });
 
-  test('an item on a shelf can be saved from the inspector', async ({ page }) => {
+  test('an item on a shelf can be saved from the inspector: it becomes the first copy of what was saved', async ({ page }) => {
     await openWith(page);
     await stageColumns(page).filter({ hasText: 'Backpack' }).click();
     await inspector(page).getByRole('button', { name: 'Save to Custom' }).click();
-    await expect(toastText(page).last()).toHaveText('Saved "Backpack" to Custom.');
+    await expect(toastText(page).last()).toHaveText('Saved "Backpack" to Custom. This item now follows it.');
     await expect(names(page)).toHaveText(['Backpack']);
     await expect(custom(page).locator('.custom-dims')).toHaveText(['12×8×18']);
     // once saved, the inspector says so instead of offering it again
     await expect(inspector(page).getByRole('button', { name: 'Save to Custom' })).toHaveCount(0);
-    await expect(inspector(page).locator('.in-custom')).toHaveText('Saved in Custom');
-    // the item itself is what it was
-    await expectSaved(page, (l) => expect(l.units[0].shelves[0].columns).toEqual(DEMO.units[0].shelves[0].columns));
-    // resized, it is no longer the saved one
+    await expect(inspector(page).locator('.link-note')).toContainText('Copy of “Backpack” in Custom · the only copy');
+    // the item itself is what it was, but for the link
+    const saved = await savedLibrary(page);
+    await expectSaved(page, (l) => {
+      const [was] = itemsOn(DEMO.units[0].shelves[0].columns).filter((c) => c.items[0].label === 'Backpack');
+      const now = itemsOn(l.units[0].shelves[0].columns).find((c) => c.id === was.id)!;
+      expect(now).toEqual({ ...was, items: [{ ...was.items[0], link: saved[0].id }] });
+    });
+    // turned, it is still the saved item's copy: turning is where it stands, not what it is
     await inspector(page).getByRole('button', { name: 'Rotate' }).click();
-    await expect(inspector(page).getByRole('button', { name: 'Save to Custom' })).toBeVisible();
+    await expect(inspector(page).locator('.link-note')).toBeVisible();
+    // and it is one step of the layout's undo: undone, the item stands alone again (the saved item stays)
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await stageColumns(page).filter({ hasText: 'Backpack' }).click();
+    await expect(inspector(page).getByRole('button', { name: /Follow the saved item|Save to Custom/ })).toBeVisible();
+    await expect(names(page)).toHaveText(['Backpack']);
   });
 
   test('is the same list in every layout', async ({ page }) => {
@@ -339,30 +342,27 @@ test.describe('the Custom library', () => {
     await expect(names(page)).toHaveText(['Work laptop']);
   });
 
-  test('a long list scrolls inside CUSTOM: the rail stays the height of the window and ADD keeps its rows', async ({ page }) => {
+  test('a long list is part of the one scrolling rail: the last entry is reached by scrolling it, and by the search', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const many = Array.from({ length: 14 }, (_, i) => ({ ...LAPTOP, id: `t-${i}`, label: `Thing ${i + 1}`, w: 6 + i }));
     await openWithLibrary(page, many);
     const rail = page.locator('.rail');
-    expect(await rail.evaluate((el) => el.scrollHeight <= el.clientHeight && el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
+    expect(await rail.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight && el.scrollHeight > el.clientHeight)).toBe(true);
     const list = custom(page).locator('.custom-list');
-    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    // the first entries show without scrolling, and "New" stays in reach
-    await expect(entry(page, 'Thing 1')).toBeInViewport({ ratio: 1 });
-    await expect(entry(page, 'Thing 2')).toBeInViewport({ ratio: 1 });
-    await expect(custom(page).getByRole('button', { name: 'New', exact: true })).toBeInViewport();
+    expect(await list.evaluate((el) => el.scrollHeight === el.clientHeight)).toBe(true);
     await expect(entry(page, 'Thing 14')).not.toBeInViewport();
-    // however long the list, ADD keeps the larger part of what the two share, with two rows of its cards whole
-    const add = (await page.locator('.rail-add').boundingBox())!.height;
-    expect((await custom(page).boundingBox())!.height).toBeLessThan(add);
-    for (const code of ['XL', 'MT']) await expect(addCard(page, code)).toBeInViewport({ ratio: 1 });
-    // the third is there in part, which says there is more
-    await expect(entry(page, 'Thing 3')).toBeInViewport({ ratio: 0.3 });
-    // the last one can be reached and used
     await gotoShelf(page, SHELF.U3_T2);
-    await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+    await entry(page, 'Thing 14').scrollIntoViewIfNeeded();
+    await expect(entry(page, 'Thing 14')).toBeInViewport({ ratio: 1 });
+    // CUSTOM's heading, with "New", is at the top of the rail while its rows are in view
+    await expect(custom(page).getByRole('button', { name: 'New', exact: true })).toBeInViewport({ ratio: 1 });
     await entry(page, 'Thing 14').click();
     await expect(stageColumns(page)).toHaveCount(1);
+    // the search finds it without scrolling
+    await rail.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+    await railSearch(page).fill('19x10');
+    await expect(names(page)).toHaveText(['Thing 14']);
+    await expect(entry(page, 'Thing 14')).toBeInViewport({ ratio: 1 });
   });
 
   test.describe('in a window narrower than a laptop', () => {
