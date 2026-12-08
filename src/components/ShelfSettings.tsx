@@ -1,6 +1,6 @@
-import { AlignStartVertical, Eraser, Settings2 } from 'lucide-react';
+import { Eraser, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { clearShelf, compactShelf, isTopShelf, updateShelf } from '../model/ops';
+import { clearShelf, isTopShelf, updateShelf } from '../model/ops';
 import { fmt } from '../model/rules';
 import type { Shelf } from '../model/types';
 import type { Api } from './Inspector';
@@ -8,7 +8,7 @@ import { InchField } from './ui';
 
 /**
  * This shelf's size, shown once in the stage header; press it to change the shelf
- * (name, code, size, open top) or to tidy it. Setup → Rack & shelves edits the whole rack.
+ * (name, code, size, open top) or to clear it. Lining things up is in the stage header (AlignGroup). Setup → Rack & shelves edits the whole rack.
  */
 export function ShelfSettings({ api, shelf }: { api: Api; shelf: Shelf }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +74,6 @@ export function ShelfSettings({ api, shelf }: { api: Api; shelf: Shelf }) {
             </label>
           )}
           <div className="actions">
-            <button className="btn btn-sm" onClick={() => api.run(compactShelf(layout, s.id))} disabled={!s.columns.length} title="Close the gaps, keeping the order"><AlignStartVertical size={14} /> Push all left</button>
             <button className="btn btn-sm" onClick={() => api.commitUndoable(clearShelf(layout, s.id), `Moved everything on ${s.name} to holding`)} disabled={!s.columns.length} title="Move everything to the holding area"><Eraser size={14} /> Clear to holding</button>
           </div>
         </div>

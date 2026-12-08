@@ -276,31 +276,63 @@ export function duplicate(layout: Layout, sel: Selection): OpResult {
   return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: copy.id } };
 }
 
+/** Where alignShelf puts the row of things on a shelf. */
+export type Alignment = 'left' | 'center' | 'right' | 'spread';
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
 /**
- * Push everything on a shelf to the left, keeping order and the gap rule.
- * Refused (nothing moves) if the row would no longer fit inside the shelf.
+ * Line up everything on a shelf, keeping its order:
+ *
+ *  - 'left' / 'right'  packed together with the gap rule's gap, against that end of the shelf
+ *  - 'center'          packed the same way, with equal room left at both ends
+ *  - 'spread'          the first at the left end, the last at the right end, and the same space
+ *                      between each pair of neighbours (one thing alone goes in the middle)
+ *
+ * Refused (nothing moves) if the row, with its gaps, is wider than the shelf.
+ * If everything is already there, the same layout comes back, so no undo step is made.
  */
-export function compactShelf(layout: Layout, shelfId: string): OpResult {
+export function alignShelf(layout: Layout, shelfId: string, how: Alignment): OpResult {
   const draft = clone(layout);
   const shelf = draftShelf(draft, shelfId);
   if (!shelf) return { ok: false, layout };
+  const cols = sortedColumns(shelf);
+  if (!cols.length) return { ok: true, layout };
   const gap = draft.settings.gap;
-  let x = 0;
-  let end = 0;
-  let moved = false;
-  for (const c of sortedColumns(shelf)) {
-    const nx = Math.round(x * 1000) / 1000;
-    if (Math.abs(c.x - nx) > EPS) moved = true;
-    c.x = nx;
-    end = nx + columnDims(draft, c).w;
-    x = end + gap;
-  }
-  if (end > shelf.w + EPS)
+  const widths = cols.map((c) => columnDims(draft, c).w);
+  const total = widths.reduce((a, w) => a + w, 0);
+  const steps = cols.length - 1;
+  const packed = total + steps * gap;
+  if (packed > shelf.w + EPS)
     return {
       ok: false,
       layout,
-      reason: `These don't fit side by side any more: they need ${inch(Math.round(end * 1000) / 1000)}${gap > 0 ? ` with the ${inch(gap)} gap` : ''}, but the shelf is ${inch(shelf.w)} wide. Move something off the shelf first.`,
+      reason: `These don't fit side by side any more: they need ${inch(round3(packed))}${gap > 0 ? ` with the ${inch(gap)} gap` : ''}, but the shelf is ${inch(shelf.w)} wide. Move something off the shelf first.`,
     };
+  const spread = how === 'spread' && steps > 0;
+  /** Space between neighbours, and the width of the row with those spaces. */
+  const between = spread ? (shelf.w - total) / steps : gap;
+  const row = spread ? shelf.w : packed;
+  const start = how === 'left' || spread ? 0 : how === 'right' ? shelf.w - row : (shelf.w - row) / 2;
+
+  const exact: number[] = [];
+  let x = start;
+  for (const w of widths) {
+    exact.push(x);
+    x += w + between;
+  }
+  // Positions are kept to a thousandth of an inch, unless rounding would push neighbours
+  // closer than the gap or past an end (only with sizes finer than that).
+  const rounded = exact.map(round3);
+  const fits = (xs: number[]) =>
+    xs.every((v, i) => v >= -EPS && v + widths[i] <= shelf.w + EPS && (i === 0 || xs[i - 1] + widths[i - 1] + gap <= v + EPS));
+  const xs = fits(rounded) ? rounded : exact;
+
+  let moved = false;
+  cols.forEach((c, i) => {
+    if (Math.abs(c.x - xs[i]) > EPS) moved = true;
+    c.x = xs[i];
+  });
   if (!moved) return { ok: true, layout };
   return { ok: true, layout: touch(draft) };
 }

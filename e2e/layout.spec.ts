@@ -296,15 +296,58 @@ test.describe('this shelf’s settings', () => {
     await expect(svg(page)).toContainText('OPEN TOP');
   });
 
-  test('"Push all left" closes the gaps, and going to another shelf closes the settings', async ({ page }) => {
+  test('going to another shelf closes the settings; lining things up is not in here any more', async ({ page }) => {
     await gotoShelf(page, SHELF.U1_T2);
     await openShelfSettings(page);
-    await shelfSettings(page).getByRole('button', { name: 'Push all left' }).click();
-    await expectSaved(page, (l) => expect(l.units[0].shelves[2].columns.map((c) => c.x)).toEqual([0, 4.25, 8.5, 12.75, 17, 31.25, 45.5]));
-    await page.keyboard.press('Escape');
-    await openShelfSettings(page);
+    await expect(shelfSettings(page).getByRole('button', { name: 'Clear to holding' })).toBeVisible();
+    await expect(shelfSettings(page).getByRole('button', { name: 'Push all left' })).toHaveCount(0);
     await gotoShelf(page, SHELF.U1_T1);
     await expect(shelfSettings(page)).toHaveCount(0);
+  });
+});
+
+const alignGroup = (page: Page) => page.getByRole('group', { name: 'Line up everything on this shelf' });
+/** Left edges of everything on Unit 1 › Tier 2, left to right. */
+const lefts = (l: Layout) => [...l.units[0].shelves[2].columns].map((c) => c.x).sort((a, b) => a - b);
+
+test.describe('lining up a shelf', () => {
+  test.beforeEach(({ page }) => openWith(page));
+
+  test('the four buttons are in the stage header: left, center, right and spread, each one undo step', async ({ page }) => {
+    await gotoShelf(page, SHELF.U1_T2);
+    const before = lefts(DEMO);
+    await expect(alignGroup(page).getByRole('button')).toHaveCount(4);
+    // Unit 1 › Tier 2: four S stacks (4"), two laptops (14") and an MW stack (11") on 70", with a ¼" gap
+    const expected: Array<[string, number[]]> = [
+      ['Push all left', [0, 4.25, 8.5, 12.75, 17, 31.25, 45.5]],
+      ['Center', [6.75, 11, 15.25, 19.5, 23.75, 38, 52.25]],
+      ['Push all right', [13.5, 17.75, 22, 26.25, 30.5, 44.75, 59]],
+      ['Spread evenly', [0, 6.5, 13, 19.5, 26, 42.5, 59]],
+    ];
+    for (const [name, xs] of expected) {
+      const button = alignGroup(page).getByRole('button', { name });
+      await expect(button).toHaveAttribute('title', new RegExp(`^${name}`));
+      await button.click();
+      await expectSaved(page, (l) => expect(lefts(l)).toEqual(xs));
+      await page.keyboard.press('Control+z');
+      await expectSaved(page, (l) => expect(lefts(l)).toEqual(before));
+    }
+    // nothing is selected by it, and the order along the shelf is the same
+    await expect(inspector(page)).toBeHidden();
+    await expect(page.locator('.rail .all-good')).toHaveText('Everything fits');
+  });
+
+  test('they are off on an empty shelf, and say why when the things cannot fit side by side', async ({ page }) => {
+    await gotoShelf(page, SHELF.U2_T2);
+    for (const button of await alignGroup(page).getByRole('button').all()) await expect(button).toBeDisabled();
+
+    // Unit 2 › Tier 3 (two things, 27.5" of them) with a gap rule of 50": they no longer fit on 70"
+    await openWith(page, demoWith((l) => { l.settings.gap = 50; }));
+    await gotoShelf(page, SHELF.U2_T3);
+    const saved = await page.evaluate(() => localStorage.getItem('shelfvis.v1'));
+    await alignGroup(page).getByRole('button', { name: 'Spread evenly' }).click();
+    await expect(toastText(page).last()).toContainText('but the shelf is 70" wide');
+    expect(await page.evaluate(() => localStorage.getItem('shelfvis.v1'))).toBe(saved);
   });
 });
 

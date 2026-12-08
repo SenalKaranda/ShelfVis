@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { defaultLayout } from './defaults';
 import { parseLayout } from './io';
 import {
-  addBin, addBinType, addItem, addShelf, addUnit, isTopShelf, moveShelf, newItem, removalSummary, removeBinType, removeSelection, removeShelf, updateBinType,
+  addBin, addBinType, addItem, addShelf, addUnit, alignShelf, applyDrop, isTopShelf, moveShelf, newItem, removalSummary, removeBinType, removeSelection, removeShelf, updateBinType,
   updateShelf,
 } from './ops';
-import { countBins, validateLayout } from './rules';
+import { countBins, resolveDrop, validateLayout } from './rules';
 import type { Layout } from './types';
 
 const T = { XL: 'bt-xl', L: 'bt-l', S: 'bt-s' };
@@ -235,5 +235,114 @@ describe('open top: only the top shelf of a unit', () => {
     // a closed top stays closed
     file.units[0].shelves[0].open = false;
     expect(opens(parseLayout(JSON.stringify(file)))).toEqual([false, false, false, false]);
+  });
+});
+
+/** M (5.5"), L (8") and XL (16.5") on Unit 1 › Tier 3 (70" wide), at 10", 30" and 50", with this gap rule. */
+function scattered(gap = 0) {
+  let layout = defaultLayout();
+  layout.settings.gap = gap;
+  const tier = layout.units[0].shelves[1].id;
+  for (const [typeId, x] of [['bt-m', 10], [T.L, 30], [T.XL, 50]] as const)
+    layout = must(applyDrop(layout, { kind: 'new-bin', typeId }, resolveDrop(layout, { kind: 'new-bin', typeId }, { area: 'shelf', shelfId: tier, x, y: 0 }))).layout;
+  return { layout, tier };
+}
+/** Left edges, left to right, with what is there. */
+const lefts = (l: Layout) => [...l.units[0].shelves[1].columns].sort((a, b) => a.x - b.x).map((c) => [c.kind === 'stack' ? c.typeId : 'item', c.x]);
+
+describe('alignShelf (push left / center / push right / spread)', () => {
+  it('left: packed against the left end, in order, with the gap', () => {
+    const { layout, tier } = scattered(0.25);
+    expect(lefts(must(alignShelf(layout, tier, 'left')).layout)).toEqual([['bt-m', 0], ['bt-l', 5.75], ['bt-xl', 14]]);
+    // with no gap rule they touch
+    const tight = scattered();
+    expect(lefts(must(alignShelf(tight.layout, tight.tier, 'left')).layout)).toEqual([['bt-m', 0], ['bt-l', 5.5], ['bt-xl', 13.5]]);
+  });
+
+  it('right: the mirror image, packed against the right end', () => {
+    const { layout, tier } = scattered(0.25);
+    // 70 − 16.5 = 53.5; 53.5 − 0.25 − 8 = 45.25; 45.25 − 0.25 − 5.5 = 39.5
+    const after = must(alignShelf(layout, tier, 'right')).layout;
+    expect(lefts(after)).toEqual([['bt-m', 39.5], ['bt-l', 45.25], ['bt-xl', 53.5]]);
+    expect(validateLayout(after)).toEqual([]);
+  });
+
+  it('center: packed together with the gap, with the same room at both ends', () => {
+    const { layout, tier } = scattered(0.25);
+    // the row is 5.5 + 0.25 + 8 + 0.25 + 16.5 = 30.5 wide, so it starts at (70 − 30.5) / 2 = 19.75
+    const after = must(alignShelf(layout, tier, 'center')).layout;
+    expect(lefts(after)).toEqual([['bt-m', 19.75], ['bt-l', 25.5], ['bt-xl', 33.75]]);
+    expect(validateLayout(after)).toEqual([]);
+  });
+
+  it('spread: first at the left end, last at the right end, equal spaces between', () => {
+    const { layout, tier } = scattered(0.25);
+    // 70 − 30 = 40" of space, in two equal parts
+    const after = must(alignShelf(layout, tier, 'spread')).layout;
+    expect(lefts(after)).toEqual([['bt-m', 0], ['bt-l', 25.5], ['bt-xl', 53.5]]);
+    expect(validateLayout(after)).toEqual([]);
+  });
+
+  it('spread: spaces that do not come out even are kept to a thousandth, and the last still ends at the edge', () => {
+    let { layout, tier } = scattered();
+    layout = must(addBin(layout, T.S, tier)).layout; // a fourth thing: 34" of things, 36" of space in three parts
+    const after = must(alignShelf(layout, tier, 'spread')).layout;
+    const cols = [...after.units[0].shelves[1].columns].sort((a, b) => a.x - b.x);
+    expect(cols[0].x).toBe(0);
+    const last = cols[cols.length - 1];
+    expect(last.x + (last.kind === 'stack' ? after.binTypes.find((t) => t.id === last.typeId)!.w : 0)).toBeCloseTo(70, 3);
+    expect(validateLayout(after)).toEqual([]);
+  });
+
+  it('one thing alone: spread and center both put it in the middle', () => {
+    let layout = defaultLayout();
+    const tier = layout.units[0].shelves[1].id;
+    layout = must(addBin(layout, T.L, tier)).layout;
+    for (const how of ['spread', 'center'] as const) expect(lefts(must(alignShelf(layout, tier, how)).layout)).toEqual([['bt-l', 31]]);
+    expect(lefts(must(alignShelf(layout, tier, 'right')).layout)).toEqual([['bt-l', 62]]);
+  });
+
+  it('keeps the order, stacks and items included, and never touches other shelves or the input', () => {
+    let { layout, tier } = scattered();
+    layout = must(addItem(layout, newItem({ label: 'Laptop', w: 14, d: 10, h: 1 }), tier)).layout;
+    const other = layout.units[0].shelves[2].id;
+    layout = must(applyDrop(layout, { kind: 'new-bin', typeId: T.S }, resolveDrop(layout, { kind: 'new-bin', typeId: T.S }, { area: 'shelf', shelfId: other, x: 20, y: 0 }))).layout;
+    const snapshot = structuredClone(layout);
+    const order = lefts(layout).map(([kind]) => kind);
+    for (const how of ['left', 'center', 'right', 'spread'] as const) {
+      const after = must(alignShelf(layout, tier, how)).layout;
+      expect(lefts(after).map(([kind]) => kind)).toEqual(order);
+      expect(after.units[0].shelves[2]).toEqual(layout.units[0].shelves[2]);
+      expect(validateLayout(after)).toEqual([]);
+    }
+    expect(layout).toEqual(snapshot);
+  });
+
+  it('is refused, with the reason, when the things and their gaps are wider than the shelf', () => {
+    let layout = defaultLayout();
+    const tier = layout.units[0].shelves[1].id;
+    for (let i = 0; i < 4; i++)
+      layout = must(applyDrop(layout, { kind: 'new-bin', typeId: T.XL }, resolveDrop(layout, { kind: 'new-bin', typeId: T.XL }, { area: 'shelf', shelfId: tier, x: i * 16.5, y: 0 }))).layout;
+    const wider = { ...layout, settings: { ...layout.settings, gap: 2 } }; // 4 × 16.5 + 3 × 2 = 72"
+    for (const how of ['left', 'center', 'right', 'spread'] as const) {
+      const r = alignShelf(wider, tier, how);
+      expect(r.ok).toBe(false);
+      expect(r.reason).toMatch(/need 72" with the 2" gap, but the shelf is 70" wide/);
+      expect(r.layout).toBe(wider);
+    }
+  });
+
+  it('with nothing to move the same layout comes back: an empty shelf, or one already lined up', () => {
+    const empty = defaultLayout();
+    const tier = empty.units[0].shelves[1].id;
+    for (const how of ['left', 'center', 'right', 'spread'] as const) expect(must(alignShelf(empty, tier, how)).layout).toBe(empty);
+    const { layout } = scattered();
+    const id = layout.units[0].shelves[1].id;
+    for (const how of ['left', 'center', 'right', 'spread'] as const) {
+      const once = must(alignShelf(layout, id, how)).layout;
+      expect(once).not.toBe(layout);
+      expect(must(alignShelf(once, id, how)).layout).toBe(once);
+    }
+    expect(alignShelf(layout, 'no-such-shelf', 'left').ok).toBe(false);
   });
 });

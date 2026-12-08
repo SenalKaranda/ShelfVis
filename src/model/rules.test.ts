@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, defaultLayout } from './defaults';
 import { exportCSV, exportText, parseLayout, exportJSON, search } from './io';
-import { addBin, addItem, applyDrop, compactShelf, duplicate, moveToShelf, newItem, nudge, removeSelection, updateItem } from './ops';
+import { addBin, addItem, alignShelf, applyDrop, duplicate, moveToShelf, newItem, nudge, removeSelection, updateItem } from './ops';
 import {
   autoPlace, columnDims, errorColumnIds, findBin, freeIntervals, freeWidth, locationCode, resolveDrop, stackHeight, structuralProblems, usableHeight, validateLayout,
   type DragPayload, type DropTarget,
@@ -607,18 +607,18 @@ describe('editing & validation', () => {
     let { layout, tier } = setup();
     layout = must(drop(layout, { kind: 'new-bin', typeId: T.M }, { area: 'shelf', shelfId: tier.id, x: 30, y: 0 })).layout;
     layout = must(drop(layout, { kind: 'new-bin', typeId: T.L }, { area: 'shelf', shelfId: tier.id, x: 50, y: 0 })).layout;
-    layout = must(compactShelf(layout, tier.id)).layout;
+    layout = must(alignShelf(layout, tier.id, 'left')).layout;
     const xs = layout.units[0].shelves[1].columns.map((c) => c.x).sort((a, b) => a - b);
     expect(xs).toEqual([0, 5.75]);
     // already compact: nothing to do, so the same layout comes back
-    expect(must(compactShelf(layout, tier.id)).layout).toBe(layout);
+    expect(must(alignShelf(layout, tier.id, 'left')).layout).toBe(layout);
   });
 
   it('refuses to compact when the row would run past the shelf edge', () => {
     let { layout, tier } = setup();
     layout = sideBySide(layout, T.XL, tier.id, 4); // 66.75" of 70"
     const wider = { ...layout, settings: { ...layout.settings, gap: 2 } }; // now needs 4 × 16.5 + 3 × 2 = 72"
-    const r = compactShelf(wider, tier.id);
+    const r = alignShelf(wider, tier.id, 'left');
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/need 72" with the 2" gap, but the shelf is 70" wide/);
     expect(r.layout).toBe(wider);

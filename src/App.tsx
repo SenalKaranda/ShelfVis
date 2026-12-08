@@ -11,6 +11,7 @@ import { useShortcuts } from './app/useShortcuts';
 import { useToasts } from './app/useToasts';
 import { useUndoToast } from './app/useUndoToast';
 import { helpSeen, hintsSeen, markHelpSeen, markHintSeen, readView, saveView, type Hint } from './app/viewStore';
+import { AlignGroup } from './components/AlignGroup';
 import { Dock } from './components/Dock';
 import { DragGhost } from './components/DragGhost';
 import { Inspector, inspects, type Api } from './components/Inspector';
@@ -406,6 +407,7 @@ export default function App() {
                   </button>
                 )}
               </div>
+              <AlignGroup api={api} shelf={current.shelf} />
               <button className={'btn-toggle' + (depth ? ' on' : '')} aria-pressed={depth} onClick={() => setDepth((d) => !d)}
                 title="Show how deep each thing reaches, in a strip under the shelf (V)">
                 <Layers2 size={15} /> Depth
