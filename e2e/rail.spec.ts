@@ -324,7 +324,7 @@ test.describe('dragging out of a scrolled rail', () => {
     await expect(stageColumns(page)).toHaveCount(2);
     await page.keyboard.press('Escape');
     // a bin size of one's own onto the depth strip
-    await page.getByRole('button', { name: 'Depth', exact: true }).click();
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
     const strip = (await page.locator('.stage-host [data-depth-strip]').boundingBox())!;
     await dragTo(page, await centre(addCard(page, 'T1')), { x: strip.x + strip.width * 0.5, y: strip.y + strip.height / 2 });
     await page.mouse.up();

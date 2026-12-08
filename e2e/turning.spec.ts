@@ -143,7 +143,7 @@ test.describe('the two lines of lidded boxes under ADD', () => {
     await openBackupTab(page);
     const file = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download full backup' }).click());
     const backup = JSON.parse(file.text) as { version: number; preferences: { add: Record<string, boolean>; collapsed: string[] } };
-    expect(backup.version).toBe(4);
+    expect(backup.version).toBe(5);
     expect(backup.preferences.collapsed).toEqual(['akrobins', 'sterilite']);
     expect(backup.preferences.add).toEqual({ readyspace: true, akrobins: true, samla: true, sterilite: true });
     await page.keyboard.press('Escape');
@@ -180,7 +180,7 @@ test.describe('the two lines of lidded boxes under ADD', () => {
     await expect(depthStrip(page).locator('[data-depth-col] title').first()).toHaveText(/^S22L, turned: 39\.4 cm deep/);
     expect((await wording('.stage')).split('\n').filter((line) => inches.test(line))).toEqual([]);
     await openSetup(page, 'Bins');
-    await expect(binRow(page, 'IKEA SAMLA', 'S22L').locator('.fixed-size')).toHaveText(['39.4 cm', '28.6 cm', '29.2 cm', '0 cm', 'S11L']);
+    await expect(binRow(page, 'IKEA SAMLA', 'S22L').locator('.fixed-size')).toHaveText(['39.4 cm', '28.6 cm', '29.2 cm', '0 cm', 'yes', 'S11L']);
     expect((await wording('[role=dialog]')).split('\n').filter((line) => inches.test(line))).toEqual([]);
   });
 });
@@ -356,7 +356,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await page.getByRole('tab', { name: 'Backup & import' }).click();
     const file = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download this layout (.json)' }).click());
     const saved = JSON.parse(file.text) as Layout;
-    expect(saved.version).toBe(5);
+    expect(saved.version).toBe(6);
     expect(stacks(saved).map((c) => columnTurned(c))).toEqual([true, false]);
     // the printed list
     await page.getByRole('tab', { name: 'Picture / print' }).click();
@@ -569,7 +569,7 @@ test.describe('data from before a bin carried its own size (layout version 3)', 
     await expect(page.getByRole('status').filter({ hasText: /sizes|Got it/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Got it' })).toHaveCount(0);
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(5);
+      expect(l.version).toBe(6);
       expect(l.settings).toEqual({ ...DEMO_V3.settings, stacking: 'identical' });
       expect(shape(l)).toEqual(shape(DEMO_V3));
       expect(l.lastRef).toEqual(DEMO_V3.lastRef);
@@ -589,7 +589,7 @@ test.describe('data from before a bin carried its own size (layout version 3)', 
     await pane(page).getByRole('button', { name: 'Import as a new layout' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Demo storage room');
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(5);
+      expect(l.version).toBe(6);
       expect(shape(l)).toEqual(shape(DEMO_V3));
       expect(l.settings.stacking).toBe('identical');
     });
@@ -609,7 +609,7 @@ test.describe('data from before a bin carried its own size (layout version 3)', 
     await expect(page.locator('.layout-switch-name')).toHaveText('Demo storage room');
     await expect(async () => {
       const store = await savedStore(page);
-      expect(store.layouts.map((l) => l.version)).toEqual([5]);
+      expect(store.layouts.map((l) => l.version)).toEqual([6]);
       expect(shape(store.layouts[0])).toEqual(shape(DEMO_V3));
       expect(await savedBins(page)).toEqual(DEMO_BINS);
     }).toPass();
@@ -621,9 +621,9 @@ test.describe('data from before a bin carried its own size (layout version 3)', 
   test('a file written by a newer version is refused, saying what to do', async ({ page }) => {
     await openEmpty(page);
     await openBackupTab(page);
-    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(DEMO_FILE), version: 6 }));
-    await expect(pane(page).locator('.err-box')).toContainText('This layout was saved by a newer version of ShelfVis (layout version 6; this one reads up to version 5). Reload the page to update, then try again.');
-    await chooseFile(importInput(page), 'newer-backup.json', JSON.stringify({ schema: 'shelfvis-backup', version: 5, layouts: [DEMO], bins: DEMO_BINS }));
-    await expect(pane(page).locator('.err-box')).toContainText('This backup was made by a newer version of ShelfVis (backup version 5; this one reads up to version 4).');
+    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(DEMO_FILE), version: 7 }));
+    await expect(pane(page).locator('.err-box')).toContainText('This layout was saved by a newer version of ShelfVis (layout version 7; this one reads up to version 6). Reload the page to update, then try again.');
+    await chooseFile(importInput(page), 'newer-backup.json', JSON.stringify({ schema: 'shelfvis-backup', version: 6, layouts: [DEMO], bins: DEMO_BINS }));
+    await expect(pane(page).locator('.err-box')).toContainText('This backup was made by a newer version of ShelfVis (backup version 6; this one reads up to version 5).');
   });
 });

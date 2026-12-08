@@ -309,7 +309,7 @@ test.describe('what version 4 saved (one item to a column, no copies)', () => {
     await expect(page.locator('.layout-switch-name')).toHaveText('Demo storage room');
 
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(5);
+      expect(l.version).toBe(6);
       // every item where it was, with its ID
       expect(places(l)).toEqual(places(DEMO));
       expect(l.lastRef).toEqual(DEMO.lastRef);
@@ -321,7 +321,7 @@ test.describe('what version 4 saved (one item to a column, no copies)', () => {
     });
     // nothing moved, so nothing is wrong that was not
     await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
-    expect(await page.evaluate((key) => localStorage.getItem(key + '.before-v5'), STORE_KEY)).toBe(original);
+    expect(await page.evaluate((key) => localStorage.getItem(key + '.before-v6'), STORE_KEY)).toBe(original);
     await expect(tally(page, 'Backpack')).toHaveText('1');
     await expect(tally(page, 'Duffel bag')).toHaveText('1');
     // the copy says so, and the turned one carries the badge
@@ -352,7 +352,7 @@ test.describe('what version 4 saved (one item to a column, no copies)', () => {
     const library = await savedLibrary(page);
     expect(library[0].id).toBe('t-mine');
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(5);
+      expect(l.version).toBe(6);
       expect(places(l).map((p) => [p[1], p[3]])).toEqual(places(DEMO).map((p) => [p[1], p[3]]));
       expect(everyItem(l).filter((x) => x.link).map((x) => [x.label, x.link])).toEqual([['Backpack', 't-mine'], ['Duffel bag', library[1].id]]);
     });
@@ -370,7 +370,7 @@ test.describe('what version 4 saved (one item to a column, no copies)', () => {
     await downloadFrom(page, () => dialogs(page).getByRole('button', { name: 'Replace everything' }).click());
     await expect(toastText(page).last()).toContainText('Replaced everything with the backup (1 layout).');
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(5);
+      expect(l.version).toBe(6);
       expect(places(l)).toEqual(places(DEMO));
       expect(everyItem(l).filter((x) => x.link).map((x) => [x.label, x.link])).toEqual([['Backpack', 't-backpack']]);
     });
@@ -451,7 +451,8 @@ test.describe('changing a saved item that has copies', () => {
   });
 
   test('in the inspector, a change to a copy asks: "Change all" goes through the saved item, "Only this one" makes the copy an item of its own', async ({ page }) => {
-    await openStore(page, two(), [REAM, LAMP]);
+    // with "Smaller things on larger ones" off, a stack of items is copies of one saved item and nothing else
+    await openStore(page, two().map((l) => ({ ...l, settings: { ...l.settings, freeStack: false } })), [REAM, LAMP]);
     await gotoShelf(page, SHELF.U3_T2);
     const copies = stageColumns(page).locator('[data-item-id]');
     await copies.nth(2).click();

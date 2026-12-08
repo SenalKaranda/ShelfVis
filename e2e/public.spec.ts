@@ -67,7 +67,7 @@ for (const [name, size] of [['iPhone 13', { width: 390, height: 844 }], ['Pixel 
       expect(box.x + box.width).toBeLessThanOrEqual(view.width + 0.5);
       // non-blocking: the app under it works
       await page.locator('[data-mini-shelf]').first().waitFor({ state: 'attached' });
-      await page.getByRole('button', { name: 'Depth', exact: true }).click();
+      await page.getByRole('button', { name: 'Plan', exact: true }).click();
       await expect(page.locator('.stage-host [data-depth-strip]')).toBeVisible();
       await expect(notice(page)).toBeVisible();
       await page.reload();

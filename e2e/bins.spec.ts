@@ -14,6 +14,7 @@ import {
 } from './helpers';
 import demoV2 from './fixtures/demo-v2.shelfvis.json' with { type: 'json' };
 import { binsOf, isBin } from '../src/model/rules';
+import { inColumn, isStack } from '../src/model/testing';
 
 const checklist = (page: Page) => page.getByRole('group', { name: 'Bins shown under Add' });
 const banner = (page: Page) => page.getByLabel('What happened to your bin sizes');
@@ -22,7 +23,7 @@ const importInput = (page: Page) => dialogs(page).getByLabel('File to import');
 const planned = (page: Page, code: string) => addCard(page, code).locator('.bin-card-n');
 const columns = (l: Layout): Column[] => [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding];
 /** Every stack as [size, where along the shelf, the permanent IDs of its bins]. An older layout names the size on the stack, not on its bins. */
-const stacks = (l: Layout) => columns(l).flatMap((c) => (isBin(c.things[0]) ? [[binsOf(c)[0].typeId ?? (c as { typeId?: string }).typeId, c.x, binsOf(c).map((b) => `${b.id} ${b.ref}`).join(',')]] : []));
+const stacks = (l: Layout) => columns(l).flatMap((c) => (isStack(c) ? [[inColumn(c)[0].typeId ?? (c as { typeId?: string }).typeId, c.x, inColumn(c).map((b) => `${b.id} ${b.ref}`).join(',')]] : []));
 
 /** "New layout (same shelves)": an empty copy of the room, which is then the one that is open. */
 async function newLayout(page: Page, name = 'Layout 2') {
@@ -317,7 +318,7 @@ test.describe('Custom bins', () => {
 
     // built-in sizes have nothing to type a size into; a copy under Custom bins does
     await expect(binsSection(page, 'AkroBins').getByRole('textbox', { name: 'Code' })).toHaveCount(0);
-    await expect(binRow(page, 'AkroBins', '30239').locator('.fixed-size')).toHaveText(['8.25″', '10.875″', '7″', '0″']);
+    await expect(binRow(page, 'AkroBins', '30239').locator('.fixed-size')).toHaveText(['8.25″', '10.875″', '7″', '0″', '—']);
     await dialogs(page).getByRole('button', { name: 'Copy 30239 to Custom bins' }).click();
     await expect(toastText(page).last()).toHaveText('Copied 30239 to Custom bins. Correct its sizes there.');
     await expect(rows).toHaveCount(3);
@@ -414,7 +415,7 @@ test.describe('data from before bin sizes were built in', () => {
 
     // the layouts were saved again without sizes; every bin kept its place, its order and its ID
     const store = await savedStore(page);
-    expect(store.layouts.map((l) => [l.name, l.version, 'binTypes' in l])).toEqual([['Demo storage room', 5, false], ['Garage', 5, false]]);
+    expect(store.layouts.map((l) => [l.name, l.version, 'binTypes' in l])).toEqual([['Demo storage room', 6, false], ['Garage', 6, false]]);
     for (const [now, was] of [[store.layouts[0], room], [store.layouts[1], garage]] as const) {
       expect(stacks(now)).toEqual(stacks(was as unknown as Layout).map(([type, ...rest]) => [READYSPACE_IDS[type as string] ?? type, ...rest]));
       expect(now.lastRef).toEqual(was.lastRef);
@@ -520,7 +521,7 @@ test.describe('data from before bin sizes were built in', () => {
     // 6 XL were owned here and in the file; the tote's 3 come with it
     expect(bins.owned).toEqual({ 'rs-xl': 6, 'rs-s': 20, 'bt-tote': 3 });
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(5);
+      expect(l.version).toBe(6);
       expect('binTypes' in l).toBe(false);
       expect(stacks(l)).toEqual(stacks(oldRoom() as unknown as Layout).map(([type, ...rest]) => [READYSPACE_IDS[type as string] ?? type, ...rest]));
     });
@@ -554,7 +555,7 @@ test.describe('files', () => {
     await openBackupTab(page);
     const file = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download full backup' }).click());
     const backup = JSON.parse(file.text) as BackupFile;
-    expect([backup.schema, backup.version]).toEqual(['shelfvis-backup', 4]);
+    expect([backup.schema, backup.version]).toEqual(['shelfvis-backup', 5]);
     expect(backup.bins).toEqual(here);
     expect(backup.preferences.add).toEqual({ readyspace: true, akrobins: false, samla: true, sterilite: true });
     expect(backup.layouts.map((l) => 'binTypes' in l)).toEqual([false]);
@@ -595,7 +596,7 @@ test.describe('files', () => {
     await openBackupTab(page);
     const single = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download this layout (.json)' }).click());
     const saved = JSON.parse(single.text) as { version: number; binTypes: Array<{ id: string; code: string; w: number; owned: number | null }> };
-    expect(saved.version).toBe(5);
+    expect(saved.version).toBe(6);
     expect(saved.binTypes.map((t) => t.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS', 'TOTE']);
     expect(saved.binTypes.find((t) => t.code === 'TOTE')).toMatchObject({ id: TOTE.id, w: 15, owned: 2 });
     expect(saved.binTypes.find((t) => t.code === 'L')).toMatchObject({ id: 'rs-l', w: 8.25, owned: null });
@@ -884,7 +885,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     const here: BinRegistry = { mine: [TOTE], owned: { [TOTE.id]: 2 }, colors: {} };
     const made = buildBackup({ activeId: DEMO.id, layouts: [DEMO] }, here, [MONITOR], { theme: 'light', view: { shelfId: null, depth: false }, add: ALL_GROUPS }, new Date('2026-11-28T10:00:00Z'));
     const old = JSON.stringify({ ...made, preferences: { ...made.preferences, add: { readyspace: false, akrobins: true, mine: false } } });
-    expect(JSON.parse(old).version).toBe(4);
+    expect(JSON.parse(old).version).toBe(5);
 
     // a first visit: restored whole
     await page.goto('/');

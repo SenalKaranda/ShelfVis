@@ -436,7 +436,7 @@ test.describe('first visit, with a backup file', () => {
     await expect(page.locator('.layout-switch-name')).toHaveText('Garage');
     await expectShelf(page, 'Unit 3', 'T1');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(page.getByRole('button', { name: 'Depth', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Plan', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.custom-name')).toHaveText(['Dell 27in monitor']);
     await expect(async () => {
       const store = await savedStore(page);

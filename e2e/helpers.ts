@@ -139,7 +139,7 @@ export const topBar = (page: Page): Locator => page.locator('.topbar');
 export const inspector = (page: Page): Locator => page.locator('.inspector-pane');
 /** The strip above the front view that shows how deep each thing reaches. */
 export const depthStrip = (page: Page): Locator => page.locator('.stage-host [data-depth-strip]');
-export const depthToggle = (page: Page): Locator => page.getByRole('button', { name: 'Depth', exact: true });
+export const depthToggle = (page: Page): Locator => page.getByRole('button', { name: 'Plan', exact: true });
 export const shelfSettings = (page: Page): Locator => page.getByRole('dialog', { name: 'Shelf settings' });
 export async function openShelfSettings(page: Page) {
   await page.getByRole('button', { name: /^Shelf settings/ }).click();

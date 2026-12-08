@@ -212,8 +212,8 @@ test.describe('the depth strip', () => {
       expect(Math.abs(bar.x - column.x)).toBeLessThan(1.5);
       expect(bar.y + bar.height).toBeLessThanOrEqual(shelf.y);
     }
-    // the shelf is drawn the same width with the strip as without it
-    expect(Math.abs(shelf.width - without.width)).toBeLessThan(shelf.width * 0.12);
+    // the plan is to scale, so it takes room above the shelf; the shelf stays close to the width it had
+    expect(Math.abs(shelf.width - without.width)).toBeLessThan(shelf.width * 0.2);
 
     // a bar is a way to select its column, not something to drag
     await bars.nth(4).locator('rect').first().click();
@@ -226,7 +226,7 @@ test.describe('the depth strip', () => {
     await expect(inspector(page)).toBeHidden();
   });
 
-  test('has one bar per column with its depth, keeps its height when zoomed, and marks what is too deep', async ({ page }) => {
+  test('has one shape per column with its depth, is drawn to the scale of the shelf, and marks what is too deep', async ({ page }) => {
     // Unit 1 › Tier 2 made 9" deep: the two laptops (10") and the MW stack (11") stick out the back.
     await openWith(page, demoWith((l) => { l.units[0].shelves[2].d = 9; }));
     await gotoShelf(page, SHELF.U1_T2);
@@ -235,17 +235,15 @@ test.describe('the depth strip', () => {
     await expect(bars).toHaveCount(7);
     await expect(bars.first()).toContainText('7.375″');
     await expect(depthStrip(page).locator('[data-too-deep]')).toHaveCount(3);
-    await expect(depthStrip(page).locator('[data-too-deep]').first().locator('title')).toHaveText('Work laptop: 10″ deep — 1″ too deep for this shelf');
-    await expect(bars.first().locator('title')).toHaveText('S ×5: 7.375″ deep — 1.625″ left behind it');
+    await expect(depthStrip(page).locator('[data-too-deep]').first().locator('title')).toHaveText('"Work laptop": 14″ wide, 10″ deep · Fills the shelf front to back — 1″ past the back of this shelf');
+    await expect(bars.first().locator('title')).toHaveText('S bin ×5: 5.5″ wide, 7.375″ deep · At the front · 1.625″ behind it');
 
-    // the full depth of the shelf is always the same few px tall
+    // the plan is drawn to the scale of the shelf under it, at any zoom: a 10" laptop is 10" of the view from front to back
     const height = async () => (await depthStrip(page).locator('[data-too-deep] rect').first().boundingBox())!.height;
-    const atFit = await height();
-    expect(atFit).toBeGreaterThanOrEqual(40);
-    expect(atFit).toBeLessThanOrEqual(58);
+    expect(Math.abs((await height()) - 10 * (await pxPerInch(page)))).toBeLessThan(1.5);
     await page.getByRole('button', { name: 'Zoom in' }).click();
     await expect(page.locator('.zoom-val')).toHaveText('150%');
-    expect(Math.abs((await height()) - atFit)).toBeLessThan(1);
+    expect(Math.abs((await height()) - 10 * (await pxPerInch(page)))).toBeLessThan(1.5);
   });
 
   test('is a place to drop: the bin lands on the floor at that point', async ({ page }) => {

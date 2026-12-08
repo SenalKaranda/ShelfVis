@@ -313,7 +313,7 @@ test.describe('keyboard shortcuts', () => {
     await inspector(page).locator('.levels .level').first().click();
     await page.keyboard.press('r');
     await expect.poll(turned).toBe(0);
-    await page.getByRole('button', { name: 'Depth', exact: true }).click();
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
     await page.keyboard.press('r');
     await expect.poll(turned).toBe(1);
 

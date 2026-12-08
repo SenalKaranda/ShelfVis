@@ -44,7 +44,7 @@ test.describe('the full backup', () => {
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await page.getByRole('button', { name: 'Theme' }).click();
     await page.getByRole('menuitem', { name: 'Dark' }).click();
-    await page.getByRole('button', { name: 'Depth', exact: true }).click();
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
 
     await openBackupTab(page);
     await expect(pane(page).locator('.last-backup')).toHaveText('Last backed up: never');
@@ -57,7 +57,7 @@ test.describe('the full backup', () => {
     expect(file.name).toMatch(/^shelfvis-backup-\d{4}-\d{2}-\d{2}\.json$/);
     const backup = JSON.parse(file.text) as BackupFile;
     expect(backup.schema).toBe('shelfvis-backup');
-    expect(backup.version).toBe(4);
+    expect(backup.version).toBe(5);
     // the layouts have no bin sizes of their own: the file has the one registry they all use, and which groups Add shows
     expect(backup.bins).toEqual(DEMO_BINS);
     expect(backup.preferences).toMatchObject({ theme: 'dark', add: ALL_GROUPS });
@@ -206,7 +206,7 @@ test.describe('importing a full backup', () => {
     // layouts, saved items and preferences are the file's
     await expect(page.locator('.layout-switch-name')).toHaveText('Garage');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(page.getByRole('button', { name: 'Depth', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Plan', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.crumb-unit')).toHaveText('Unit 2');
     await expect(page.locator('.crumb-shelf .code-badge')).toHaveText('T2');
     await expect(libraryNames(page)).toHaveText(['Work laptop', 'Dell 27in monitor']);
@@ -263,8 +263,8 @@ test.describe('importing a full backup', () => {
     await expect(says).toHaveText('This file is not valid JSON.');
     await chooseFile(importInput(page), 'other.json', '{"schema":"something-else"}');
     await expect(says).toHaveText('This is not a ShelfVis file: it is neither a full backup nor a layout.');
-    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(OTHER), version: 5 }));
-    await expect(says).toContainText('This backup was made by a newer version of ShelfVis (backup version 5; this one reads up to version 4).');
+    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(OTHER), version: 6 }));
+    await expect(says).toContainText('This backup was made by a newer version of ShelfVis (backup version 6; this one reads up to version 5).');
     await chooseFile(importInput(page), 'hollow.json', JSON.stringify({ ...JSON.parse(OTHER), layouts: [{ schema: 'shelfvis', version: 2, name: 'Hollow' }] }));
     await expect(says).toHaveText('None of the layout in this backup can be read: "Hollow" (Missing shelving units).');
     await expect(pane(page).getByRole('button', { name: /Replace|Add to what/ })).toHaveCount(0);
@@ -319,7 +319,7 @@ test.describe('the backup reminder', () => {
     await expect(nudge(page)).toHaveCount(0);
     // looking around is not a change: another shelf, the depth strip, the theme
     await page.locator('[data-mini-shelf]').nth(5).click();
-    await page.getByRole('button', { name: 'Depth', exact: true }).click();
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
     await page.getByRole('button', { name: 'Theme' }).click();
     await page.getByRole('menuitem', { name: 'Dark' }).click();
     await page.waitForTimeout(600);
