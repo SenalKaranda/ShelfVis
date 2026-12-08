@@ -24,6 +24,7 @@ export function DragGhost({ drag, layout }: { drag: DragUI; layout: SizedLayout 
                   ? `Stack it here${drag.result.turnNote ? ', turned to fit' : ''}`
                   : `${len(drag.result.x ?? 0)} from the left${(drag.result.z ?? 0) > 1e-6 ? `, ${len(drag.result.z!)} back` : ''}${pushes(drag.result.moves?.length ?? 0)}`}
       </span>
+      {drag.result?.ok && drag.result.aside && drag.where !== 'hold' && drag.where !== 'mini' && <span className="aside">{drag.result.aside} It goes beside it.</span>}
     </div>
   );
 }

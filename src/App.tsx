@@ -63,6 +63,14 @@ const errorsOf = (l: Layout, types: ReturnType<typeof binTypes>) => validateLayo
 const copyWord = (n: number) => (n === 1 ? '1 copy' : `${n} copies`);
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+/** The advice under the problems a change would make: a size is re-measured, a rule is chosen. */
+const applyAnyway = (what: string) =>
+  /shelf|tier|open top/.test(what)
+    ? 'Apply it anyway? Do this if you re-measured and the new number is the real one. The problems stay outlined in red until you move things.'
+    : what === 'the stacking rule'
+      ? 'Apply it anyway? Nothing is moved: each of these stays outlined in red until you take it apart, or change the rule back.'
+      : 'Apply it anyway? Nothing is moved: the problems stay outlined in red until you move things, or change this back.';
+
 export default function App() {
   /** The setup was completed in this visit (this page load): the backup reminder waits for the next one. */
   const [setupThisVisit, setSetupThisVisit] = useState(false);
@@ -210,7 +218,7 @@ export default function App() {
         <>
           <p>With this change, some things no longer physically fit:</p>
           <ProblemList problems={added} />
-          <p>Apply it anyway? Do this if you re-measured and the new number is the real one. The problems stay outlined in red until you move things.</p>
+          <p>{applyAnyway(what)}</p>
         </>
       ),
       confirm: 'Apply anyway',

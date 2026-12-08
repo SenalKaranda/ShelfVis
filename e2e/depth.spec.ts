@@ -176,6 +176,21 @@ test.describe('smaller things on larger ones', () => {
     });
   }
 
+  test('aimed at the top of an open bin on a shelf with room, it goes beside it, and both the drag and the drop say why', async ({ page }) => {
+    await openWith(page, room([[0, 0, [bin('akro-30250')]]]));
+    const target = await centre(stageBins(page).first());
+    await dragTo(page, await centre(addCard(page, 'S1L')), { x: target.x, y: target.y - 30 });
+    const ghost = page.locator('.drag-ghost');
+    await expect(ghost).toHaveClass(/ok/);
+    await expect(ghost.locator('.aside')).toHaveText('An AkroBin has an open top: only AkroBins of the same size go on it. It goes beside it.');
+    await page.mouse.up();
+    await expect(toastText(page).last()).toHaveText('An AkroBin has an open top: only AkroBins of the same size go on it. Put beside it instead.');
+    await expectSaved(page, (l) => {
+      expect(tier3(l).columns).toHaveLength(2);
+      expect(tier3(l).columns.every((c) => c.things.length === 1 && c.z === 0)).toBe(true);
+    });
+  });
+
   test('the switch in Setup → Placement rules: off, each such stack is listed as a problem and nothing moves; on again, all is well', async ({ page }) => {
     const lamp: CustomItem = { kind: 'item', id: 'i-lamp', ref: 'I-001', label: 'Lamp', w: 6, d: 6, h: 4, contents: '', notes: '', color: '#475569' };
     const layout = room([[0, 0, [bin('samla-22l'), bin('samla-1l')]], [20, 0, [bin('sterilite-4243'), lamp]], [40, 0, [bin('samla-5l'), bin('samla-5l')]]]);
@@ -188,6 +203,9 @@ test.describe('smaller things on larger ones', () => {
     await toggle.click();
     const ask = dialogs(page).last();
     await expect(ask).toContainText('creates 2 problems');
+    // a rule is chosen, not measured: the advice says what happens, and nothing about re-measuring
+    await expect(ask).toContainText('Nothing is moved: each of these stays outlined in red until you take it apart, or change the rule back.');
+    await expect(ask).not.toContainText('re-measured');
     await ask.getByRole('button', { name: 'Apply anyway' }).click();
     await expect(toggle).not.toBeChecked();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();

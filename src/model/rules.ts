@@ -708,6 +708,11 @@ export interface DropResult {
   turn?: boolean;
   /** Stack mode, with `turn`: what to say about it, when it is worth saying (it was turned to fit a flat top). */
   turnNote?: string;
+  /**
+   * Floor mode, from the front view: it was aimed at the top of a column that cannot carry it, and goes on the floor
+   * beside it instead. Why it did not go on top, in the owner's words ("An AkroBin has an open top: …").
+   */
+  aside?: string;
   /** Preview footprint (whole resulting column for stack mode). */
   previewX?: number;
   previewZ?: number;
@@ -954,8 +959,11 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
   const fit = checkFit(layout, shelf, cand(desired, wantZ));
   if (!fit.ok) return { ok: false, mode: 'floor', shelfId: shelf.id, reason: fit.reason, ...preview(desired, wantZ) };
 
+  // Aimed at the top of what is under it (the upper half of its top thing, or above), from the front: say why it did not go on.
+  const top = under && !plan ? standing(layout, under.things).at(-1) : undefined;
+  const aside = under && top && target.y >= top.y + top.h / 2 - EPS ? whyNotOn(layout, under.things[under.things.length - 1], info.things[0]) : undefined;
   const floor = (x: number, z: number, moves?: ColumnMove[]): DropResult => ({
-    ok: true, mode: 'floor', shelfId: shelf.id, x, z, moves: moves?.length ? moves : undefined, ...preview(x, z),
+    ok: true, mode: 'floor', shelfId: shelf.id, x, z, moves: moves?.length ? moves : undefined, ...(aside ? { aside } : {}), ...preview(x, z),
   });
   if (plan) {
     // In the plan a thing goes where it is put, or not at all: nothing is pushed aside. It snaps to the ends of the shelf and its

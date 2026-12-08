@@ -1010,6 +1010,7 @@ textarea.soft { background: var(--surface-2); }
 .drag-ghost.ok span { color: var(--ok-text); }
 .drag-ghost.bad { border-color: var(--danger); }
 .drag-ghost.bad span { color: var(--danger-text); }
+.drag-ghost.ok span.aside { color: var(--warn); }
 
 .toasts {
   position: fixed;

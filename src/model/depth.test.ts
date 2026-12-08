@@ -165,6 +165,27 @@ describe('the plan: placing in depth as well as from side to side', () => {
   });
 });
 
+describe('the front view: aimed at a top that cannot carry it', () => {
+  it('it goes beside, as before, and the drop says why it did not go on top; aimed low, at the side of it, nothing is said', () => {
+    const l = room([[0, 0, [bin('akro-30235')]], [40, 0, [bin('samla-5l')]]]);
+    const s1l: DragPayload = { kind: 'new-bin', typeId: 'samla-1l' };
+    // the pointer over the top half of the 30235 (5" tall): beside it, pushing it aside, and why
+    const high = resolveDrop(l, s1l, at(l, 2, 4));
+    expect(high).toMatchObject({ ok: true, mode: 'floor', aside: 'An AkroBin has an open top: only AkroBins of the same size go on it.' });
+    expect(high.moves?.length).toBe(1);
+    // the pointer low on its side: a move along the floor, with nothing to explain
+    const low = resolveDrop(l, s1l, at(l, 2, 1));
+    expect(low).toMatchObject({ ok: true, mode: 'floor' });
+    expect(low.aside).toBeUndefined();
+    // a top that carries it: on it, with nothing to explain
+    const on = resolveDrop(l, s1l, at(l, 42, 5));
+    expect(on).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c2' });
+    expect(on.aside).toBeUndefined();
+    // the plan places in depth: there is no "aside"
+    expect(resolveDrop(l, s1l, at(l, 2, 1e3, 12)).aside).toBeUndefined();
+  });
+});
+
 describe('smaller things on larger ones', () => {
   const l = room([]);
   const rule = (lower: Thing, upper: Thing, layout = l) => pairRule(layout, lower, upper);

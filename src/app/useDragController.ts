@@ -182,6 +182,8 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         if (s.payload !== payload && s.result.mode === 'floor' && s.result.shelfId) toast(turnedToFit(layoutNow(), payload, s.result.shelfId));
         // Turned as it landed, to fit the top it was put on.
         else if (s.result.turnNote) toast(s.result.turnNote);
+        // Aimed at a top that cannot carry it: it stands beside instead, and the message says why.
+        else if (s.result.aside && s.where === 'stage') toast(`${s.result.aside} Put beside it instead.`);
         // A new bin is ready to be named. A copy of a saved item has that item's name already.
         if (isNew && !away && payload.kind !== 'new-item') nav.focusLabel();
       };
