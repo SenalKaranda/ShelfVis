@@ -3,7 +3,7 @@ import type { StageHandle } from '../components/ShelfStage';
 import { applyDrop } from '../model/ops';
 import type { OpResult } from '../model/ops';
 import { autoPlace, payloadInfo, resolveDrop, type DragPayload, type DropResult } from '../model/rules';
-import type { Layout } from '../model/types';
+import type { SizedLayout } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { blurActive, swallowNextClick } from './focus';
 import type { Navigation } from './useNavigation';
@@ -36,7 +36,7 @@ export type StartDrag = (e: React.PointerEvent, payload: DragPayload, grabDX: nu
 
 interface Deps {
   /** The newest layout, including one committed earlier in the same event. */
-  layoutRef: RefObject<Layout>;
+  layoutRef: RefObject<SizedLayout>;
   stageRef: RefObject<StageHandle | null>;
   /**
    * Commit a successful drop and settle the view. `target` is the shelf it landed on (null for the

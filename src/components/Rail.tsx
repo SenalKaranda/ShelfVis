@@ -1,9 +1,10 @@
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { forwardRef, useImperativeHandle, useRef } from 'react';
 import type { StartDrag } from '../app/useDragController';
+import type { AddGroups } from '../model/backup';
 import type { LibraryEntry } from '../model/library';
 import type { Problem } from '../model/rules';
-import type { Layout, Selection } from '../model/types';
+import type { BinGroup, Selection, SizedLayout } from '../model/types';
 import type { DrawTheme } from '../render/theme';
 import { AddPanel } from './AddPanel';
 import { CustomPanel } from './CustomPanel';
@@ -15,7 +16,7 @@ export interface RailHandle {
 }
 
 interface Props {
-  layout: Layout;
+  layout: SizedLayout;
   theme: DrawTheme;
   currentShelfId: string | null;
   problems: Problem[];
@@ -30,6 +31,11 @@ interface Props {
   onSelect: (s: Selection) => void;
   onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
+  /** Which groups of bin sizes ADD lists, and the checklist that changes it. */
+  addGroups: AddGroups;
+  onShowGroup: (group: BinGroup, on: boolean) => void;
+  /** Open Setup → Bins. */
+  onManageBins: () => void;
   /** The Custom library: saved custom items, and what can be done with them. */
   custom: LibraryEntry[];
   onPlaceCustom: (entry: LibraryEntry) => void;
@@ -39,8 +45,8 @@ interface Props {
 }
 
 /**
- * The left rail, top to bottom: the room map, what is wrong, ADD (a card per bin size, with how
- * many of each the plan uses), then CUSTOM (the saved custom items). The rail is never taller
+ * The left rail, top to bottom: the room map, what is wrong, ADD (a card per bin size, in the
+ * groups that are ticked, with how many of each the plan uses), then CUSTOM (the saved custom items). The rail is never taller
  * than the window: a section that does not fit scrolls inside itself.
  */
 export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
@@ -97,7 +103,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
         )}
       </section>
 
-      <AddPanel layout={layout} counts={p.counts} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} />
+      <AddPanel types={layout.binTypes} counts={p.counts} shown={p.addGroups} onShow={p.onShowGroup} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} onManage={p.onManageBins} />
       <CustomPanel entries={p.custom} onStartDrag={p.onStartDrag} onPlace={p.onPlaceCustom} onNew={p.onNewCustom} onEdit={p.onEditCustom} onDelete={p.onDeleteCustom} />
     </aside>
   );

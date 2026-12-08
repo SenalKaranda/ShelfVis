@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { columnDims, fmt, freeWidth, typeOf } from '../model/rules';
-import type { Layout } from '../model/types';
+import type { SizedLayout } from '../model/types';
 import { FONT } from '../render/RackDrawing';
 import { truncate } from '../render/text';
 import type { DrawTheme } from '../render/theme';
@@ -24,7 +24,7 @@ export interface MiniDrop {
 }
 
 interface Props {
-  layout: Layout;
+  layout: SizedLayout;
   theme: DrawTheme;
   currentShelfId: string | null;
   errorShelfIds: Set<string>;

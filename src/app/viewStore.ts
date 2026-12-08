@@ -1,4 +1,5 @@
 /** Small per-browser preferences kept beside the layouts: where you were, what is switched on, and which hints you no longer need. */
+import { parseAddGroups, type AddGroups } from '../model/backup';
 
 const VIEW_KEY = 'shelfvis.view';
 const HINTS_KEY = 'shelfvis.hints';
@@ -10,6 +11,8 @@ export interface SavedView {
    * `mode` that older versions saved for their full-size top-down view is ignored.
    */
   depth?: boolean;
+  /** Which groups of bin sizes ADD shows. All of them until one is unticked. */
+  add?: AddGroups;
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -30,9 +33,9 @@ function write(key: string, value: unknown): void {
 }
 
 /** The shelf and view options that were open last time. Empty when nothing was saved or storage is unavailable. */
-export function readView(): SavedView {
+export function readView(): Required<SavedView> {
   const v = read<SavedView>(VIEW_KEY, {});
-  return { shelfId: typeof v.shelfId === 'string' ? v.shelfId : null, depth: v.depth === true };
+  return { shelfId: typeof v.shelfId === 'string' ? v.shelfId : null, depth: v.depth === true, add: parseAddGroups(v.add) };
 }
 
 export function saveView(view: SavedView): void {

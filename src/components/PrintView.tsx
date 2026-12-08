@@ -3,16 +3,16 @@ import { RackDrawing } from '../render/RackDrawing';
 import type { VisualScope } from '../render/download';
 import { layoutName } from '../model/defaults';
 import { countBins, errorColumnIds, fmt, getType, locationCode, showsIds, sortedColumns, typeOf, validateLayout } from '../model/rules';
-import type { Column, Layout } from '../model/types';
+import type { Column, SizedLayout } from '../model/types';
 
 /** Column headings of the location tables; the ID column is there only when the layout shows IDs. */
-function Heads({ layout }: { layout: Layout }) {
+function Heads({ layout }: { layout: SizedLayout }) {
   return (
     <thead><tr>{showsIds(layout) && <th>ID</th>}<th>Location</th><th>Type</th><th>Label</th><th>Contents / notes</th></tr></thead>
   );
 }
 
-function Rows({ layout, cols }: { layout: Layout; cols: Column[] }) {
+function Rows({ layout, cols }: { layout: SizedLayout; cols: Column[] }) {
   const ids = showsIds(layout);
   return (
     <>
@@ -44,7 +44,7 @@ function Rows({ layout, cols }: { layout: Layout; cols: Column[] }) {
   );
 }
 
-export function PrintView({ layout, scope }: { layout: Layout; scope: VisualScope }) {
+export function PrintView({ layout, scope }: { layout: SizedLayout; scope: VisualScope }) {
   const units = scope.unitIds === 'all' ? layout.units : layout.units.filter((u) => (scope.unitIds as string[]).includes(u.id));
   const problems = validateLayout(layout);
   const errorIds = errorColumnIds(problems);

@@ -1,11 +1,11 @@
 import type { DragUI } from '../app/useDragController';
 import { findShelf, fmt } from '../model/rules';
-import type { Layout } from '../model/types';
+import type { SizedLayout } from '../model/types';
 
 const pushes = (n: number) => (n ? ` · pushes ${n === 1 ? 'its neighbour' : `${n} neighbours`} aside` : '');
 
 /** The label that follows the pointer during a drag and says what a drop here would do. */
-export function DragGhost({ drag, layout }: { drag: DragUI; layout: Layout }) {
+export function DragGhost({ drag, layout }: { drag: DragUI; layout: SizedLayout }) {
   const target = drag.miniShelfId ? findShelf(layout, drag.miniShelfId) : null;
   return (
     <div className={'drag-ghost ' + (drag.result ? (drag.result.ok ? 'ok' : 'bad') : '')} style={{ left: drag.x + 16, top: drag.y + 18 }}>

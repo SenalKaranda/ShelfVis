@@ -1,20 +1,19 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ParsedBackup } from '../model/backup';
+import { addBlank, binTypes, codeProblem, copyToMine, setColor, setOwned, updateMine, usedTypes, type FileBinType, type MyBin } from '../model/bins';
+import { CATALOG } from '../model/catalog';
 import { layoutName, uid } from '../model/defaults';
 import { exportCSV, exportText } from '../model/io';
 import type { LibraryEntry } from '../model/library';
-import {
-  addBinTypes, addItem, addShelf, addUnit, moveShelf, newItem, removeBinType, removeShelf, removeUnit, touch, updateBinType, updateShelf, updateUnit,
-} from '../model/ops';
+import { addItem, addShelf, addUnit, moveShelf, newItem, removeShelf, removeUnit, touch, updateShelf, updateUnit } from '../model/ops';
 import { countBins, showsIds, type Problem } from '../model/rules';
-import { emptyCopy, freeName } from '../model/setup';
-import type { BinType, CodeStyle, CustomItem, Layout, Settings } from '../model/types';
+import { catalogCodeNote, emptyCopy, freeName } from '../model/setup';
+import type { CodeStyle, CustomItem, Layout, Settings } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
 import type { BackupStatus } from '../state/useBackupState';
-import { AddBinMenu } from './AddBinMenu';
 import { BackupPane } from './BackupPane';
-import { BinTypeTable } from './BinTypeTable';
+import { BinTypeTable, type BinRow } from './BinTypeTable';
 import type { Api } from './Inspector';
 import { InchField, Modal, Swatches, TextField, useFormValidity } from './ui';
 
@@ -27,6 +26,8 @@ export interface ConfirmSpec {
   body: ReactNode;
   confirm: string;
   danger?: boolean;
+  /** Nothing is being asked: the dialog only says something, and has one button to close it. */
+  notice?: boolean;
   onConfirm: () => void;
 }
 
@@ -37,7 +38,7 @@ export function ConfirmModal({ spec, onClose }: { spec: ConfirmSpec; onClose: ()
       onClose={onClose}
       footer={
         <>
-          <button className="btn" onClick={onClose}>Cancel</button>
+          {!spec.notice && <button className="btn" onClick={onClose}>Cancel</button>}
           <button className={spec.danger ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => { spec.onConfirm(); onClose(); }}>{spec.confirm}</button>
         </>
       }
@@ -60,41 +61,85 @@ export function ProblemList({ problems }: { problems: Problem[] }) {
 }
 
 // ---------------------------------------------------------------------------
-// Bin types
+// Bins
 // ---------------------------------------------------------------------------
 
-export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: () => void; confirm: (c: ConfirmSpec) => void }) {
-  const { layout } = api;
+/**
+ * Setup → Bins: every bin size there is, and how many of each are owned. My bins can be added,
+ * changed and deleted; the catalog lines are shown as they are. Nothing here belongs to one
+ * layout: a change is a change in all of them.
+ */
+export function BinsModal({ api, onClose }: { api: Api; onClose: () => void }) {
+  const { layout, bins } = api;
+  const reg = bins.registry;
   const counts = countBins(layout);
-  // `field` marks free-typed text (code, name): its keystrokes merge into one undo step.
-  const set = (id: string, patch: Partial<Omit<BinType, 'id'>>, what: string, field?: string) =>
-    api.commitChecked(updateBinType(layout, id, patch), what, field && `${id}:${field}`);
+  const types = binTypes(reg);
+  const rows = (group: string): BinRow[] => types.filter((t) => t.group === group);
+  const notes = new Map(reg.mine.flatMap((m) => {
+    const note = catalogCodeNote(m.code);
+    return note ? [[m.id, note] as const] : [];
+  }));
 
-  function remove(t: BinType) {
-    const n = counts.get(t.id)?.total ?? 0;
-    const doIt = () => api.commitUndoable(removeBinType(layout, t.id), n ? `Deleted ${t.code} and its ${n} bin${n === 1 ? '' : 's'}` : `Deleted bin size ${t.code}`);
-    if (!n) return doIt();
-    confirm({
-      title: `Delete ${t.code} bins?`,
-      body: <p>{n} {t.code} bin{n === 1 ? ' is' : 's are'} in this layout. Deleting the type removes {n === 1 ? 'it' : 'them'} and {n === 1 ? 'its' : 'their'} labels. You can undo with Ctrl+Z.</p>,
-      confirm: `Delete type and ${n} bin${n === 1 ? '' : 's'}`,
-      danger: true,
-      onConfirm: doIt,
-    });
+  function change(t: BinRow, patch: Partial<Omit<MyBin, 'id'>>, what: string) {
+    const next = updateMine(reg, t.id, patch);
+    // A new width, depth, height or overlap can stop things from fitting; a code, a name or a colour cannot.
+    if ('w' in patch || 'd' in patch || 'h' in patch || 'overlap' in patch) bins.resize(next, what);
+    else bins.set(next);
+  }
+  function add() {
+    const { registry, bin } = addBlank(reg);
+    bins.set(registry);
+    focusRow(bin.id);
+  }
+  function copy(t: BinRow) {
+    const made = copyToMine(reg, t.id);
+    if (!made) return;
+    bins.set(made.registry);
+    api.toast(`Copied ${t.code} to My bins${made.bin.code === t.code ? '' : ` as ${made.bin.code}`}. Correct its sizes there.`);
+    focusRow(made.bin.id);
   }
 
   return (
-    <Modal title="Bin sizes" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
+    <Modal title="Bins" onClose={onClose} wide footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <p className="hint">
-        Use the <b>outside</b> size, including rims and lips. Width = across the front opening, depth = front to back. Fractions are fine (<code>14 3/4</code>).
-        <b> Stack overlap</b>: how far each bin sinks into the one below when stacked (0 if they sit fully on top).
-        <b> Owned</b>: optional. Fill it in and the app tells you how many more to buy.
+        Every size here is under <b>Add</b> in every layout. <b>Owned</b> is optional: how many you have in all. Fill it in and each layout tells you when its plan needs more.
       </p>
-      <BinTypeTable types={layout.binTypes} counts={counts} onChange={(t, patch, what, field) => set(t.id, patch, what, field)} onRemove={remove} />
-      <AddBinMenu types={layout.binTypes} onAdd={(rows) => api.commit(addBinTypes(layout, rows))} />
-      <p className="hint">Known sizes are the makers’ published outside dimensions, so measure your own bins where a fit is tight.</p>
+      <section className="bin-group" aria-label="My bins">
+        <h4>My bins <span className="muted">sizes of your own, shared by all your layouts</span></h4>
+        {reg.mine.length > 0 ? (
+          <BinTypeTable types={rows('mine')} counts={counts} notes={notes} checkCode={(t, code) => codeProblem(reg.mine, t.id, code)}
+            onChange={change} onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))}
+            onRemove={(t) => bins.remove(t.id)} />
+        ) : (
+          <p className="setup-empty">Add a bin here only if it is not in the lists below.</p>
+        )}
+        <button className="btn add-bin" onClick={add}><Plus size={15} /> Add a bin</button>
+        <p className="hint">
+          Use the <b>outside</b> size, including rims and lips. Width = across the front opening, depth = front to back. Fractions are fine (<code>14 3/4</code>).
+          <b> Stack overlap</b>: how far each bin sinks into the one below when stacked (0 if they sit fully on top).
+          Changing a size changes it in every layout that uses it.
+        </p>
+      </section>
+      {CATALOG.map((line) => (
+        <section className="bin-group" key={line.id} aria-label={line.label}>
+          <h4>{line.label} <span className="muted">built in: {line.bins.length} sizes, as the maker publishes them</span></h4>
+          <BinTypeTable types={rows(line.id)} counts={counts} fixed
+            onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))} onCopy={copy} />
+        </section>
+      ))}
+      <p className="hint">Built-in sizes cannot be changed. If your bin measures differently, <b>Copy to My bins</b> and correct the copy.</p>
     </Modal>
   );
+}
+
+/** Put the cursor in the code of a row that was just added (it is on the page once this event has been handled). */
+function focusRow(id: string) {
+  requestAnimationFrame(() => {
+    const code = document.querySelector<HTMLInputElement>(`[data-bin-row="${CSS.escape(id)}"] input`);
+    code?.scrollIntoView({ block: 'nearest' });
+    code?.focus();
+    code?.select();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -350,8 +395,11 @@ export function ExportModal({ api, onClose, onPrint, onImport, onImportBackup, o
   api: Api;
   onClose: () => void;
   onPrint: (scope: VisualScope) => void;
-  /** `library` is what the file carries of saved custom items (empty for most files): it is merged into Custom either way. */
-  onImport: (layout: Layout, mode: 'replace' | 'new', library: LibraryEntry[]) => void;
+  /**
+   * `types` are the bin sizes the file carries (they join My bins, or are recognised as catalog sizes);
+   * `library` is what it carries of saved custom items (empty for most files): it is merged into Custom either way.
+   */
+  onImport: (layout: Layout, types: FileBinType[], mode: 'replace' | 'new', library: LibraryEntry[]) => void;
   /** A full backup: replace everything with it, or add its layouts and saved items to what is here. */
   onImportBackup: (backup: ParsedBackup, mode: 'replace' | 'add') => void;
   /** Download everything as one file. */
@@ -459,11 +507,11 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
   const active = layouts.find((l) => l.id === activeId)!;
   return (
     <Modal title="Layouts" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
-      <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser. A new layout has the same shelves and bin sizes as this one, with nothing on them.</p>
+      <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser. A new layout has the same shelves as this one, with nothing on them. Bin sizes and how many you own are the same in every layout.</p>
       <TextField label="Name of current layout" value={active.name} onChange={onRename} placeholder="Untitled layout" />
       <ul className="layout-list">
         {layouts.map((l) => {
-          const bins = [...countBins(l).values()].reduce((a, n) => a + n.total, 0);
+          const bins = [...usedTypes(l).values()].reduce((a, n) => a + n, 0);
           return (
             <li key={l.id} className={l.id === activeId ? 'on' : ''}>
               <button className="linkish" onClick={() => onSwitch(l.id)} disabled={l.id === activeId}>
@@ -478,8 +526,8 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
       </ul>
       <div className="btn-row">
         <button className="btn" onClick={() => onAdd({ ...structuredClone(active), id: uid('l-'), name: `${layoutName(active)} (copy)`, updatedAt: new Date().toISOString() })}>Duplicate current</button>
-        <button className="btn" title="The same units, shelves, bin sizes and rules as this layout, with nothing placed"
-          onClick={() => onAdd(emptyCopy(active, freeName(`Layout ${layouts.length + 1}`, layouts)))}>New layout (same shelves &amp; bins)</button>
+        <button className="btn" title="The same units, shelves and rules as this layout, with nothing placed"
+          onClick={() => onAdd(emptyCopy(active, freeName(`Layout ${layouts.length + 1}`, layouts)))}>New layout (same shelves)</button>
       </div>
     </Modal>
   );
@@ -509,9 +557,10 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
-        <li><b>Measure first.</b> The setup asked for your shelving and your bins; change any of it in <i>Setup → Rack & shelves</i> and <i>Bin sizes</i>, with real outside dimensions. <i>Add a bin</i> there takes a size of your own or a known one (ReadySpace, AkroBins), in any mix. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
+        <li><b>Measure first.</b> The setup asked for your shelving; change it in <i>Setup → Rack & shelves</i>, with real outside dimensions. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
+        <li><b>Bin sizes are built in.</b> The ReadySpace and AkroBins sizes are always there, in every layout. A bin that is in neither list goes under <i>My bins</i>: add it in <i>Setup → Bins</i> (or in the setup) and it is there in every layout too. <i>Setup → Bins</i> is also where you say how many of each size you own: one count per size, which every layout’s plan is checked against.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
-        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
+        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which groups are shown (ReadySpace, AkroBins, My bins); unticking one hides its cards, never the bins on your shelves. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Things that aren't in bins</b> (a monitor, a bag): <i>Custom → New item</i>, with your own measurements. Saved ones stay under <i>Custom</i> in every layout: click or drag one to place another. Each one placed is its own item.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
@@ -519,7 +568,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
       <table className="keys">
         <tbody>{keys.map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}</tbody>
       </table>
-      <p className="hint">Sizes are in inches. Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
+      <p className="hint">Sizes are in inches. Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your bins, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
       <p className="hint">The drawing is to scale, so what you see matches the real proportions.</p>
     </Modal>
   );

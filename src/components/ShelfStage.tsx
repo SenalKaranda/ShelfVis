@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { blurActive } from '../app/focus';
 import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
 import { columnDims, fmt, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
-import type { Layout, Selection, Shelf } from '../model/types';
+import type { SizedLayout, Selection, Shelf } from '../model/types';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { emWidth } from '../render/text';
 import { binColors, mix, type DrawTheme } from '../render/theme';
@@ -29,7 +29,7 @@ export interface StagePreview {
 }
 
 interface Props {
-  layout: Layout;
+  layout: SizedLayout;
   shelf: Shelf;
   theme: DrawTheme;
   /** Show the depth strip above the front view. */
@@ -85,7 +85,7 @@ const EPS = 1e-6;
 const past = (n: number) => (n > 0 ? Math.max(0, n + 0.6 - POST) : 0);
 
 /** How far things stick out of the shelf (inches): they are still drawn, so the drawing grows to hold them. */
-function overflow(layout: Layout, shelf: Shelf) {
+function overflow(layout: SizedLayout, shelf: Shelf) {
   let over = 0;
   let left = 0;
   let right = 0;
@@ -99,7 +99,7 @@ function overflow(layout: Layout, shelf: Shelf) {
 }
 
 /** The drawing's size: inches that scale with the zoom, plus px that do not. */
-function stageSize(layout: Layout, shelf: Shelf, showDepth: boolean) {
+function stageSize(layout: SizedLayout, shelf: Shelf, showDepth: boolean) {
   const o = overflow(layout, shelf);
   return {
     o,

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { duplicate, nudge, type OpResult } from '../model/ops';
 import { findBin } from '../model/rules';
-import type { Layout, Selection } from '../model/types';
+import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { focusOnStage, isTyping } from './focus';
 import type { Navigation } from './useNavigation';
@@ -10,14 +10,14 @@ import type { ShowToast } from './useToasts';
 interface Shortcuts {
   /** While a dialog is open or something is being dragged, no shortcut applies. */
   suspended: boolean;
-  layout: Layout;
+  layout: SizedLayout;
   selection: Selection | null;
   nav: Pick<Navigation, 'clear' | 'step' | 'stepUnit'>;
   /** Apply the result of an operation, or explain why it was refused. */
   run: (r: OpResult, okMsg?: string) => void;
   /** Delete a bin, stack or item (and offer to undo it). */
   remove: (sel: Selection) => void;
-  commit: (layout: Layout, key?: string) => void;
+  commit: (layout: SizedLayout, key?: string) => void;
   toast: ShowToast;
   undo: () => void;
   redo: () => void;

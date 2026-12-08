@@ -179,7 +179,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* inside scrolling rows an outer outline would be clipped: draw it inside the control */
-.add-grid :focus-visible, .custom-list :focus-visible, .hold-row :focus-visible, .table-scroll :focus-visible, .search-pop :focus-visible, .tabs :focus-visible { outline-offset: -2px; }
+.add-groups :focus-visible, .custom-list :focus-visible, .hold-row :focus-visible, .table-scroll :focus-visible, .search-pop :focus-visible, .tabs :focus-visible { outline-offset: -2px; }
 
 .btn {
   display: inline-flex;
@@ -298,41 +298,8 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .menu-label { flex: 1; }
 .menu-check { color: var(--accent-text); font-weight: 700; }
 
-/* "Add a bin": a menu of sizes, in groups. It is placed on the page by the component (fixed),
-   so neither a dialog's scrolling body nor the setup's bar of buttons cuts it off. */
-.add-bin { justify-self: start; }
-.add-bin > .btn { gap: 6px; }
-.add-bin > .btn > svg:last-child { margin-left: 2px; color: var(--ink-3); }
-.add-bin-menu { position: fixed; top: auto; display: block; padding: 0 5px 5px; overflow: hidden auto; overscroll-behavior: contain; }
-.add-bin-menu .menu-item { width: 100%; }
-.add-bin-custom { margin-top: 5px; font-weight: 600; }
-.add-bin-note { font-size: 12px; font-weight: 400; color: var(--ink-3); letter-spacing: 0; text-transform: none; }
-.menu-group-head {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 5px;
-  padding: 9px 4px 5px 10px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-}
-.menu-group-name { font-size: 11.5px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em; }
-.menu-group-all { margin-left: auto; padding: 2px 6px; border: none; border-radius: 6px; background: none; color: var(--accent-text); font-size: 12.5px; font-weight: 600; }
-.menu-group-all:hover { background: var(--accent-soft); }
-.add-bin-item svg { flex: none; }
-.add-bin-code { flex: none; min-width: 34px; font-family: var(--mono); font-size: 12.5px; font-weight: 700; }
-.add-bin-item .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.add-bin-size { flex: none; color: var(--ink-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.add-bin-added { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ok-text); font-size: 12.5px; font-weight: 600; }
-.add-bin-menu [aria-disabled='true'] { cursor: default; }
-.add-bin-menu .menu-item[aria-disabled='true'] { color: var(--ink-3); }
-.add-bin-menu .menu-item[aria-disabled='true']:hover { background: transparent; }
-.add-bin-menu .menu-item[aria-disabled='true'] > svg { opacity: 0.55; }
-.menu-group-all[aria-disabled='true'], .menu-group-all[aria-disabled='true']:hover { background: none; color: var(--ink-3); font-weight: 500; }
-.add-bin-menu :focus-visible { outline-offset: -2px; }
+/* "Add a bin": one more row in a list of bin sizes */
+.add-bin { justify-self: start; gap: 6px; }
 
 /* chips (contents) */
 .chips {
@@ -518,6 +485,8 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .banner { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--warn-soft); color: var(--warn); border-bottom: 1px solid var(--warn-line); font-size: 13px; }
 .banner span { flex: 1; min-width: 0; }
 .banner .btn { flex: none; }
+/* something to know, not something wrong */
+.banner-info { background: var(--accent-soft); color: var(--ink); border-bottom-color: var(--line); line-height: 1.45; }
 
 /* ---------------------------------------------------------------- room rail */
 /* Top to bottom: the room map, problems, ADD, CUSTOM. It is never taller than the window: each
@@ -538,7 +507,7 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .rail > .rail-map { flex: 0 1 auto; min-height: 128px; overflow: hidden auto; scrollbar-width: thin; }
 .rail > .rail-problems { flex: 0 1 auto; min-height: 34px; max-height: 34%; overflow: hidden auto; scrollbar-width: thin; }
 /* CUSTOM gives way first (down to two of its rows), then the ADD cards (down to two rows of them), the map last */
-.rail > .rail-add { flex: 0 1000 auto; min-height: 118px; }
+.rail > .rail-add { flex: 0 1000 auto; min-height: 170px; }
 /* (the second of them not quite whole, which also says there is more to scroll to) */
 .rail > .rail-custom.has-list { flex: 0 10000000 auto; min-height: 108px; }
 .rail-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; padding: 0 2px; }
@@ -568,10 +537,38 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .problems li.error { background: var(--danger-soft); color: var(--danger-text); }
 .problems li.error .linkish { color: inherit; }
 .problems li.warning { background: var(--warn-soft); color: var(--warn); }
-/* ADD: a card per bin size, two to a row (the widest size's "16.5×14.75×6.5" has to fit).
-   The title stays put; the cards scroll. */
-.rail-add { grid-template-rows: auto minmax(0, 1fr); }
-.add-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; align-content: start; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }
+/* ADD: the checklist of groups, then a card per bin size under a small heading per group, two
+   cards to a row (the widest size's "16.5×14.75×6.5" has to fit). The title and the checklist
+   stay put; the groups scroll. */
+.rail-add { grid-template-rows: auto auto minmax(0, 1fr); }
+.add-filter { min-width: 0; }
+.add-filter-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 7px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: left;
+}
+.add-filter-btn:hover, .add-filter-btn.active { border-color: var(--line-strong); color: var(--ink); }
+.add-filter-btn svg { flex: none; color: var(--ink-3); }
+.add-filter-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* placed on the page by the component (fixed): the rail clips what hangs out of it */
+.add-filter-menu { position: fixed; top: auto; min-width: 0; }
+.add-filter-item { cursor: pointer; }
+.add-filter-item input { flex: none; margin: 0; }
+.add-filter-item:focus-within { background: var(--surface-3); }
+.add-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; min-height: 0; overflow: hidden auto; scrollbar-width: thin; }
+.add-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.add-group-title { margin: 0 2px; font-size: 11px; font-weight: 650; line-height: 14px; color: var(--ink-3); letter-spacing: 0.01em; }
+.add-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; align-content: start; }
 .bin-card {
   position: relative;
   display: grid;
@@ -1006,6 +1003,20 @@ textarea.soft { background: var(--surface-2); }
 .edit-table.compact td { padding: 2px; }
 .edit-table.compact input.w-code { width: 54px; }
 .edit-table td:first-child { vertical-align: middle; }
+.edit-table .field-note { display: block; max-width: 150px; font-size: 11.5px; line-height: 1.35; color: var(--ink-3); }
+/* a catalog line: its code, name and sizes are text, on the lines the fields of an editable row are on */
+.edit-table.fixed-rows td { vertical-align: middle; }
+.edit-table.fixed-rows td.num { padding-top: 3px; }
+.fixed-code { display: inline-block; min-width: 64px; padding-left: 2px; font-family: var(--mono); font-weight: 700; }
+.fixed-name { color: var(--ink-2); }
+.fixed-size { display: inline-block; min-width: 76px; padding-left: 2px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Setup → Bins: My bins, then each built-in line */
+.bin-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.bin-group > h4 { margin: 4px 0 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.bin-group > h4 .muted { font-size: 12.5px; font-weight: 450; letter-spacing: 0; }
+.bin-group > .hint, .bin-group > p { margin: 0; }
+.usage { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+.problems-where { margin: 0 0 4px; font-weight: 600; font-size: 13px; }
 
 .bulk { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px 14px; margin: 0; background: var(--surface-2); }
 .bulk legend { font-size: 12px; font-weight: 650; color: var(--ink-2); padding: 0 4px; }

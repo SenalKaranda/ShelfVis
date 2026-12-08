@@ -4,7 +4,7 @@
  * stage (ShelfStage) and the room map (RoomMap) lay themselves out separately.
  */
 import { columnDims } from '../model/rules';
-import type { Column, Layout, Shelf, Unit } from '../model/types';
+import type { Column, SizedLayout, Shelf, Unit } from '../model/types';
 import { truncate } from './text';
 
 export const G = {
@@ -70,7 +70,7 @@ export interface Geo {
   holding: HoldGeo | null;
 }
 
-export function computeGeometry(layout: Layout, unitIds: string[] | 'all', showHolding: boolean): Geo {
+export function computeGeometry(layout: SizedLayout, unitIds: string[] | 'all', showHolding: boolean): Geo {
   const units = layout.units
     .map((unit, unitIndex) => ({ unit, unitIndex }))
     .filter(({ unit }) => unitIds === 'all' || unitIds.includes(unit.id));

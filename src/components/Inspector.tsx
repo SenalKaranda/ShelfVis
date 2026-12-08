@@ -1,18 +1,20 @@
 import { ArrowRightLeft, BookmarkCheck, BookmarkPlus, Copy, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import type { BinRegistry } from '../model/bins';
+import { groupLabel } from '../model/catalog';
 import { duplicate, moveToHolding, updateBin, updateItem, type OpResult } from '../model/ops';
 import { columnDims, findBin, findColumn, fmt, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
-import type { Layout, Selection, StackColumn } from '../model/types';
+import type { SizedLayout, Selection, StackColumn } from '../model/types';
 import type { Library } from '../state/useLibrary';
 import { BinGlyph, ChipsInput, InchField, Swatches } from './ui';
 
 export interface Api {
-  layout: Layout;
-  commit: (l: Layout, key?: string) => void;
+  layout: SizedLayout;
+  commit: (l: SizedLayout, key?: string) => void;
   /** Commit after checking the change still fits; `key` merges typing in one field into one undo step. */
-  commitChecked: (l: Layout, what: string, key?: string) => void;
+  commitChecked: (l: SizedLayout, what: string, key?: string) => void;
   /** Commit a change that takes things away, and say so with an Undo button. */
-  commitUndoable: (l: Layout, msg: string) => void;
+  commitUndoable: (l: SizedLayout, msg: string) => void;
   run: (r: OpResult, okMsg?: string) => void;
   /** Send something to another shelf. The view stays; a message says where it went and offers to go there. */
   moveTo: (payload: DragPayload, shelfId: string) => void;
@@ -22,6 +24,19 @@ export interface Api {
   toast: (msg: string, kind?: 'info' | 'error') => void;
   /** The Custom library: custom items saved to place again, shared by every layout. */
   custom: Library;
+  /** The bin sizes: the same for every layout. */
+  bins: BinsApi;
+}
+
+/** Changing the bin registry from a dialog. None of it is part of a layout's undo history. */
+export interface BinsApi {
+  registry: BinRegistry;
+  /** Apply a change that cannot stop anything from fitting: a name, a code, a colour, a count, a new size. */
+  set: (next: BinRegistry) => void;
+  /** Apply a change to a size. Every layout that uses it is checked first, and the change is asked about if things stop fitting. */
+  resize: (next: BinRegistry, what: string) => void;
+  /** Delete one of My bins. Refused, with the reason, while bins of that size are in any layout. */
+  remove: (id: string) => void;
 }
 
 function MoveTo({ api, payload, here }: { api: Api; payload: DragPayload; here: string | null }) {
@@ -79,7 +94,7 @@ function Head({ glyph, eyebrow, id, code, onClose }: { glyph: React.ReactNode; e
 }
 
 /** Whether the inspector has anything to show: it only ever shows a bin, a stack or an item. */
-export function inspects(layout: Layout, selection: Selection): boolean {
+export function inspects(layout: SizedLayout, selection: Selection): boolean {
   return selection?.kind === 'bin' ? !!findBin(layout, selection.binId) : selection?.kind === 'column' ? !!findColumn(layout, selection.columnId) : false;
 }
 
@@ -110,7 +125,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       // Keyed by what is selected: a half-typed field never carries over to the next bin.
       return (
         <div className="panel" key={`bin:${b.id}`}>
-          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
+          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupLabel(t.group)} · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
           <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
             onChange={(e) => set({ label: e.target.value }, 'label')}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.closest('.panel')?.querySelector<HTMLInputElement>('.chips input')?.focus())} />

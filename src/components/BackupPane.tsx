@@ -1,7 +1,8 @@
 import { Download, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { isPersisted, requestPersistence } from '../app/persistence';
-import { readImportFile, type ImportFile, type ParsedBackup } from '../model/backup';
+import { addFromBackup, readImportFile, takeLayout, type ImportFile, type ParsedBackup } from '../model/backup';
+import type { FileBinType } from '../model/bins';
 import { layoutName } from '../model/defaults';
 import { exportJSON } from '../model/io';
 import { mergeLibrary, type LibraryEntry } from '../model/library';
@@ -11,14 +12,14 @@ import { clearSkipped, readSkipped } from '../model/storage';
 import type { Layout } from '../model/types';
 import { download, slug, stamp } from '../render/download';
 import type { BackupStatus } from '../state/useBackupState';
-import { BackupContents } from './BackupContents';
+import { BackupContents, ResizedNote } from './BackupContents';
 import type { Api } from './Inspector';
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**
  * Export → Backup & import. Three things, most important first:
- *  - the full backup: one file with every layout, the Custom library and the preferences;
+ *  - the full backup: one file with every layout, the bins, the Custom library and the preferences;
  *  - this layout alone, as a file to share or keep (it does not count as a backup);
  *  - importing either kind of file. What a file holds is shown before anything changes.
  */
@@ -28,8 +29,8 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
   status: BackupStatus;
   /** Download everything as one file. */
   onFullBackup: () => void;
-  /** `library` is what a single-layout file carries of saved custom items: it is merged into Custom either way. */
-  onImportLayout: (layout: Layout, mode: 'replace' | 'new', library: LibraryEntry[]) => void;
+  /** `types` are the bin sizes a single-layout file carries, and `library` its saved custom items: both join what is here either way. */
+  onImportLayout: (layout: Layout, types: FileBinType[], mode: 'replace' | 'new', library: LibraryEntry[]) => void;
   onImportBackup: (backup: ParsedBackup, mode: 'replace' | 'add') => void;
   onClose: () => void;
 }) {
@@ -65,6 +66,8 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
 
   /** How many of the file's saved items are not in Custom yet. */
   const fresh = pending ? mergeLibrary(library, pending.kind === 'backup' ? pending.backup.library : pending.library).added : 0;
+  /** The file's bin sizes that are not here yet: they would join My bins. */
+  const newBins = !pending ? [] : pending.kind === 'backup' ? addFromBackup({ activeId: '', layouts: [] }, api.bins.registry, pending.backup).newBins : takeLayout(api.bins.registry, pending.layout, pending.types).newBins;
   const blocked = pending?.kind === 'backup' && pending.backup.invalid.length > 0 && !anyway;
 
   return (
@@ -72,7 +75,7 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
       <h4>Back up everything</h4>
       <p className="hint">
         Everything is saved in <b>this browser only</b>. A full backup is one file with all of it: {layoutCount === 1 ? 'your layout' : `your ${layoutCount} layouts`},{' '}
-        {library.length > 0 ? `your ${plural(library.length, 'saved custom item')}` : 'your saved custom items'} and your preferences. It puts the lot back in any browser.
+        your bins (your own sizes and how many of each size you own), {library.length > 0 ? `your ${plural(library.length, 'saved custom item')}` : 'your saved custom items'} and your preferences. It puts the lot back in any browser.
       </p>
       <div className="backup-row">
         <button className="btn btn-primary" onClick={onFullBackup}><Download size={16} /> Download full backup</button>
@@ -102,7 +105,7 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
 
       <h4>This layout only</h4>
       <p className="hint">
-        A file with just “{layoutName(layout)}”{library.length > 0 && <> and your {plural(library.length, 'saved custom item')}</>}, to share or to keep one version of it. It does not count as a backup.
+        A file with just “{layoutName(layout)}”, the bin sizes it uses{library.length > 0 && <> and your {plural(library.length, 'saved custom item')}</>}, to share or to keep one version of it. It does not count as a backup.
       </p>
       <button className="btn" onClick={() => download(`${slug(layout.name)}-${stamp()}.shelfvis.json`, exportJSON(layout, library), 'application/json')}>Download this layout (.json)</button>
 
@@ -112,21 +115,27 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
       {importErr && <p className="err-box">{importErr}</p>}
       {pending?.kind === 'layout' && (
         <div className="import-ok">
-          <p>Ready to import <b>{pending.layout.name}</b>: {plural(pending.layout.units.length, 'unit')}, {plural(pending.layout.binTypes.length, 'bin type')}, last changed {new Date(pending.layout.updatedAt).toLocaleString()}.</p>
+          <p>Ready to import <b>{pending.layout.name}</b>: {plural(pending.layout.units.length, 'unit')}, last changed {new Date(pending.layout.updatedAt).toLocaleString()}.</p>
+          {newBins.length > 0 && (
+            <p className="import-library">
+              {newBins.length === 1 ? 'One of its bin sizes is' : `${newBins.length} of its bin sizes are`} not here yet ({newBins.map((b) => b.code).join(', ')}): {newBins.length === 1 ? 'it' : 'they'} will be added to My bins.
+            </p>
+          )}
+          <ResizedNote codes={pending.resized} />
           {pending.library.length > 0 && (
             <p className="import-library">
               The file also has {plural(pending.library.length, 'saved custom item')}: {fresh === 0 ? 'all of them are in Custom already.' : `${fresh === pending.library.length ? '' : `${fresh} of them `}will be added to Custom.`}
             </p>
           )}
           <div className="btn-row">
-            <button className="btn btn-primary" onClick={() => { onImportLayout(pending.layout, 'new', pending.library); onClose(); }}>Import as a new layout</button>
-            <button className="btn btn-danger" onClick={() => { onImportLayout(pending.layout, 'replace', pending.library); onClose(); }}>Replace "{layoutName(layout)}"</button>
+            <button className="btn btn-primary" onClick={() => { onImportLayout(pending.layout, pending.types, 'new', pending.library); onClose(); }}>Import as a new layout</button>
+            <button className="btn btn-danger" onClick={() => { onImportLayout(pending.layout, pending.types, 'replace', pending.library); onClose(); }}>Replace "{layoutName(layout)}"</button>
           </div>
         </div>
       )}
       {pending?.kind === 'backup' && (
         <div className="import-ok import-backup">
-          <BackupContents backup={pending.backup} newItems={fresh} />
+          <BackupContents backup={pending.backup} newItems={fresh} newBins={newBins.length} />
           {pending.backup.invalid.length > 0 && (
             <label className="switch">
               <input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} />
@@ -138,8 +147,9 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
             <button className="btn btn-danger" disabled={blocked} onClick={() => { onImportBackup(pending.backup, 'replace'); onClose(); }}>Replace everything</button>
           </div>
           <p className="hint">
-            <b>Add</b> keeps what you have: the file’s layouts become new layouts, its saved custom items join yours, and your preferences stay.{' '}
-            <b>Replace everything</b> first downloads a full backup of what is here now, then swaps in the file’s layouts, saved custom items{pending.backup.preferences ? ' and preferences' : ''}.
+            <b>Add</b> keeps what you have: the file’s layouts become new layouts, its bin sizes and saved custom items join yours, and your preferences stay.
+            Where the file and this browser both say how many of a size you own, the larger number is kept.{' '}
+            <b>Replace everything</b> first downloads a full backup of what is here now, then swaps in the file’s layouts, bins, saved custom items{pending.backup.preferences ? ' and preferences' : ''}.
           </p>
         </div>
       )}

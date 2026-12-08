@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Layout, Selection } from '../model/types';
+import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { blurActive } from './focus';
 import * as policy from './navigation';
@@ -14,7 +14,7 @@ import { readView } from './viewStore';
  * when it is called, so it is safe to call from long-lived callbacks: a drag in
  * progress, a timer, the window key listener.
  */
-export function useNavigation(layout: Layout) {
+export function useNavigation(layout: SizedLayout) {
   const [shelfId, setShelfId] = useState<string | null>(() => policy.initialView(layout, readView().shelfId).shelfId);
   const [selection, setSelection] = useState<Selection>(null);
   /** Bumped to ask the inspector to put the cursor in the label field. */
@@ -91,7 +91,7 @@ export function useNavigation(layout: Layout) {
    * thing was created by a change that has not rendered yet.
    */
   const reveal = useCallback(
-    (sel: Selection, inLayout?: Layout) => {
+    (sel: Selection, inLayout?: SizedLayout) => {
       blurActive(true);
       go(policy.reveal(inLayout ?? latest.current.layout, latest.current.view, sel));
     },
@@ -122,7 +122,7 @@ export function useNavigation(layout: Layout) {
    * (which has not rendered yet). Returns what to tell the user, if anything.
    */
   const afterHistory = useCallback(
-    (before: Layout, after: Layout, verb: 'Undone' | 'Redone'): string | null => {
+    (before: SizedLayout, after: SizedLayout, verb: 'Undone' | 'Redone'): string | null => {
       const next = policy.afterHistory(before, after, latest.current.view, verb);
       go(next.view);
       return next.message;

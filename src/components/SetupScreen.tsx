@@ -1,17 +1,18 @@
 import { ArrowLeft, ArrowRight, Check, Minus, Plus, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { readImportFile, summarize, type ImportFile } from '../model/backup';
+import { emptyBin, type MyBin } from '../model/bins';
 import { DEFAULT_LAYOUT_NAME, layoutName } from '../model/defaults';
 import { ImportError } from '../model/migrate';
 import { SHELVING_PRESETS, type ShelvingPreset } from '../model/presets';
 import { fmt } from '../model/rules';
 import {
-  binProblems, blankDraft, buildRoom, freeName, SETUP_LIMITS, shelvingProblems, tierHeights, withPerTier, withTiers, type RoomDraft, type ShelvingField,
+  binProblems, binRowNote, blankDraft, buildRoom, freeName, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
+  type RoomDraft, type ShelvingField,
 } from '../model/setup';
-import type { BinType, Layout } from '../model/types';
+import type { Layout } from '../model/types';
 import { useLatest } from '../state/useLatest';
-import { AddBinMenu } from './AddBinMenu';
-import { BackupContents } from './BackupContents';
+import { BackupContents, ResizedNote } from './BackupContents';
 import { BinTypeTable } from './BinTypeTable';
 import { InchField, TextField, useFormValidity } from './ui';
 
@@ -19,8 +20,8 @@ const STEPS = ['Shelving', 'Bins', 'Your data'] as const;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**
- * The setup: three short steps that describe the room (the shelving, the owner's own series of
- * bins) and say where the data lives, and end in a layout.
+ * The setup: three short steps that describe the room (the shelving, and any bin sizes of the
+ * owner's own, which the built-in lists do not have) and say where the data lives, and end in a layout.
  *
  *  - `first`: a first visit. It is the whole page and cannot be put aside: the ways out are to
  *    finish it, to restore a backup instead, or the developer's shortcut.
@@ -33,7 +34,10 @@ export function SetupScreen(p: {
   layouts: Layout[];
   /** The layout that is open now (`again` only). */
   current?: Layout;
-  onFinish: (layout: Layout) => void;
+  /** My bins as they are: a row that is one of them is not added again, and a row cannot take the code of another one. */
+  mine: ReadonlyArray<MyBin>;
+  /** The layout that was described, and the sizes typed on the bins step: those are for My bins, not for the layout. */
+  onFinish: (layout: Layout, bins: MyBin[]) => void;
   /** The developer's shortcut: skip the questions and load the room this app was first made for. */
   onDevSkip: () => void;
   /** A backup file (or a single layout) to start from instead (`first` only). */
@@ -51,8 +55,8 @@ export function SetupScreen(p: {
   };
   /** The shelving size picked: a preset's id, 'custom', or nothing yet. */
   const [size, setSize] = useState<string | null>(null);
-  /** The owner's bins: any mix of known sizes and their own. It starts empty and may stay so. */
-  const [bins, setBins] = useState<BinType[]>([]);
+  /** Bin sizes of the owner's own, for bins that are in no built-in list. It starts empty and may stay so. */
+  const [bins, setBins] = useState<MyBin[]>([]);
   const binsRef = useRef(bins);
   const [name, setName] = useState(() => freeName(DEFAULT_LAYOUT_NAME, p.layouts));
   /** Steps on which Next was pressed with something missing: from then on, what is missing is marked. */
@@ -69,7 +73,11 @@ export function SetupScreen(p: {
   const errors = shelvingProblems(draft);
   /** A complaint is shown at once for a value that is there, and for a missing one only after Next. */
   const err = (field: ShelvingField, value: number | null): string | undefined => (tried[0] || value !== null ? errors[field] : undefined);
-  const rowProblems = binProblems(bins);
+  const rowProblems = binProblems(bins, p.mine);
+  const rowNotes = new Map(bins.flatMap((b) => {
+    const note = binRowNote(b, p.mine);
+    return note ? [[b.id, note] as const] : [];
+  }));
   /** A code used twice is said at once. A row that is only unfinished is marked when Next is pressed, not while it is being typed. */
   const rowsShown = new Map([...rowProblems].filter(([, pr]) => tried[1] || !pr.unfinished));
 
@@ -108,11 +116,11 @@ export function SetupScreen(p: {
       if (form.check() || Object.keys(shelvingProblems(draftRef.current)).length) return stay(0);
       return go(1);
     }
-    if (form.check() || binProblems(binsRef.current).size) return stay(1);
+    if (form.check() || binProblems(binsRef.current, p.mine).size) return stay(1);
     go(2);
   }
   function finish() {
-    p.onFinish(buildRoom(name, draftRef.current, binsRef.current));
+    p.onFinish(buildRoom(name, draftRef.current), tidyRows(binsRef.current));
   }
 
   function pickSize(preset: ShelvingPreset) {
@@ -127,9 +135,15 @@ export function SetupScreen(p: {
     set(nextDraft);
   }
 
-  function putBins(list: BinType[]) {
+  function putBins(list: MyBin[]) {
     binsRef.current = list;
     setBins(list);
+  }
+  function addBin() {
+    const row = emptyBin(binsRef.current);
+    putBins([...binsRef.current, row]);
+    // The new row is on the page after this click has been handled: start typing in its code.
+    requestAnimationFrame(() => root.current?.querySelector<HTMLInputElement>(`[data-bin-row="${CSS.escape(row.id)}"] input`)?.focus());
   }
 
   async function readFile(f: File) {
@@ -177,7 +191,7 @@ export function SetupScreen(p: {
                   )}
                 </>
               ) : (
-                <SingleLayout layout={restore.layout} library={restore.library.length} />
+                <SingleLayout layout={restore.layout} library={restore.library.length} resized={restore.resized} />
               )}
             </section>
             <footer className="setup-foot">
@@ -193,7 +207,7 @@ export function SetupScreen(p: {
             <div className="setup-intro">
               <h1>{title}</h1>
               <p className="muted">
-                {first ? 'Three short steps: your shelving, your bins, and where your data lives.' : 'The same three steps as the first time. What you set up here becomes a new layout.'}
+                {first ? 'Three short steps: your shelving, any bins of your own, and where your data lives.' : 'The same three steps as the first time. What you set up here becomes a new layout.'}
               </p>
               <ol className="setup-steps" aria-label="Steps">
                 {STEPS.map((s, i) => (
@@ -308,24 +322,26 @@ export function SetupScreen(p: {
             {step === 1 && (
               <section className="setup-card setup-bins" aria-label="Your bins">
                 <div className="setup-q">
-                  <h2>Your bins</h2>
-                  {bins.length > 0 ? (
+                  <h2>Bins of your own</h2>
+                  <p className="setup-lead">
+                    <b>ReadySpace</b> and <b>AkroBins</b> sizes are built in; you’ll find them under <b>Add</b>. Add here only bins that aren’t in those lists.
+                  </p>
+                  {bins.length > 0 && (
                     <BinTypeTable
                       types={bins}
                       blanks
                       problems={rowsShown}
+                      notes={rowNotes}
                       onValidity={form.field}
                       onChange={(t, patch) => putBins(binsRef.current.map((x) => (x.id === t.id ? { ...x, ...patch } : x)))}
                       onRemove={(t) => putBins(binsRef.current.filter((x) => x.id !== t.id))}
                     />
-                  ) : (
-                    <p className="setup-empty">Add the bins you own. Pick a known size or type your own.</p>
                   )}
-                  <AddBinMenu types={bins} blank onAdd={(rows) => putBins([...binsRef.current, ...rows])} />
+                  <button className="btn add-bin" onClick={addBin}><Plus size={15} /> Add a bin</button>
                   <p className="hint">
                     Outside sizes in inches: width across the front opening, depth front to back.
-                    Known sizes are the makers’ published outside dimensions, so measure your own bins where a fit is tight.
-                    {' '}Stack overlap, how many you own and colours are in Setup → Bin sizes.
+                    {p.mine.length > 0 && <> You have {plural(p.mine.length, 'size')} of your own already ({p.mine.map((m) => m.code).join(', ')}); {p.mine.length === 1 ? 'it is' : 'they are'} in every layout.</>}
+                    {' '}Sizes you add here are in every layout too. Stack overlap, how many you own and colours are in Setup → Bins.
                   </p>
                 </div>
               </section>
@@ -352,12 +368,10 @@ export function SetupScreen(p: {
                       ({new Set(heights).size === 1 ? `${fmt(heights[0] ?? 0)}″ clear` : `${heights.map((h) => fmt(h ?? 0)).reverse().join(', ')}″ clear, highest first`})
                       {draft.openTop ? `, under an open top (up to ${fmt(draft.topH ?? 0)}″)` : ', nothing on top'}
                     </li>
-                    <li>{bins.length === 0 ? 'No bins yet' : `${plural(bins.length, 'bin size')}: ${bins.map((t) => t.code).join(', ')}`}</li>
+                    <li>Bins: the built-in ReadySpace and AkroBins sizes{bins.length === 0 ? '' : `, and ${plural(bins.length, 'size')} of your own (${bins.map((t) => t.code.trim().toUpperCase()).join(', ')})`}</li>
                   </ul>
                   {p.current && <p className="hint">This adds a new layout and opens it. “{layoutName(p.current)}” stays as it is.</p>}
-                  {bins.length > 0
-                    ? <p className="hint">Next, click a size under <b>Add</b> to put a bin on the shelf. The <b>?</b> button in the top bar explains the rest.</p>
-                    : <p className="hint">Next, add your bins in <b>Setup → Bin sizes</b>; they then appear under <b>Add</b>. The <b>?</b> button in the top bar explains the rest.</p>}
+                  <p className="hint">Next, click a size under <b>Add</b> to put a bin on the shelf. The <b>?</b> button in the top bar explains the rest.</p>
                 </div>
               </section>
             )}
@@ -378,7 +392,7 @@ export function SetupScreen(p: {
               )}
               <span className="setup-foot-gap" />
               {tried[step] && (step === 0 ? Object.keys(errors).length > 0 : rowProblems.size > 0) && <span className="field-err">Fill in what is marked in red.</span>}
-              {step === 1 && bins.length === 0 && <span className="hint setup-foot-hint">You can add bins later in Setup → Bin sizes.</span>}
+              {step === 1 && bins.length === 0 && <span className="hint setup-foot-hint">You can add your own sizes later in Setup → Bins.</span>}
               {step < 2 ? (
                 <button className="btn btn-primary" onClick={next}>{step === 1 && bins.length === 0 ? 'Skip for now' : 'Next'} <ArrowRight size={15} /></button>
               ) : (
@@ -388,7 +402,7 @@ export function SetupScreen(p: {
           </>
         )}
       </div>
-      <button className="dev-skip" onClick={p.onDevSkip} title="Skip the setup: 4 units of 70 × 22 (open top 24, three tiers of 17) and the ReadySpace bin sizes">dev: load defaults</button>
+      <button className="dev-skip" onClick={p.onDevSkip} title="Skip the setup: 4 units of 70 × 22 (open top 24, three tiers of 17), with ReadySpace and My bins shown under Add">dev: load defaults</button>
     </div>
   );
 }
@@ -424,7 +438,7 @@ function Stepper(p: { label: string; value: number; min: number; max: number; on
 }
 
 /** What a single-layout file holds, for someone restoring from one on a first visit. */
-function SingleLayout({ layout, library }: { layout: Layout; library: number }) {
+function SingleLayout({ layout, library, resized }: { layout: Layout; library: number; resized: string[] }) {
   const s = summarize(layout);
   return (
     <div className="backup-contents">
@@ -436,6 +450,7 @@ function SingleLayout({ layout, library }: { layout: Layout; library: number }) 
         </li>
       </ul>
       <p className="backup-extras">Saved custom items: <b>{library}</b></p>
+      <ResizedNote codes={resized} />
     </div>
   );
 }

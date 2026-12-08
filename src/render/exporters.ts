@@ -2,14 +2,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { layoutName } from '../model/defaults';
 import { errorColumnIds, validateLayout } from '../model/rules';
-import type { Layout } from '../model/types';
+import type { SizedLayout } from '../model/types';
 import { computeGeometry } from './geometry';
 import { RackDrawing } from './RackDrawing';
 
 import type { VisualScope } from './download';
 
 /** Standalone SVG markup of the chosen units at `scale` px per inch. Problems are outlined in red, as on screen. */
-export function buildSVG(layout: Layout, scope: VisualScope, scale: number): { svg: string; width: number; height: number } {
+export function buildSVG(layout: SizedLayout, scope: VisualScope, scale: number): { svg: string; width: number; height: number } {
   const geo = computeGeometry(layout, scope.unitIds, scope.holding);
   const title = `${layoutName(layout)} — ${new Date().toLocaleDateString()}`;
   const errorIds = errorColumnIds(validateLayout(layout));
@@ -23,7 +23,7 @@ export function buildSVG(layout: Layout, scope: VisualScope, scale: number): { s
 }
 
 /** Rasterise an SVG to PNG. Caps the size to stay within browser canvas limits. */
-export async function svgToPng(layout: Layout, scope: VisualScope, pxPerInch = 24): Promise<Blob> {
+export async function svgToPng(layout: SizedLayout, scope: VisualScope, pxPerInch = 24): Promise<Blob> {
   const probe = computeGeometry(layout, scope.unitIds, scope.holding);
   const maxSide = 14000;
   const scale = Math.min(pxPerInch, maxSide / probe.width, maxSide / (probe.height + 4));

@@ -4,7 +4,7 @@
  * data-* attributes; the canvas handles events.
  */
 import { columnDims, fmt, freeWidth, showsIds, typeOf, usableHeight } from '../model/rules';
-import type { Column, Layout, Selection } from '../model/types';
+import type { Column, SizedLayout, Selection } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
 import { fitLabel, truncate, type LabelLine } from './text';
 import { binColors, LIGHT, mix, type DrawTheme } from './theme';
@@ -75,7 +75,7 @@ function Label({ lines, cx, cy, ink, dim, plain }: { lines: LabelLine[]; cx: num
 }
 
 /** One column (bin stack or custom item) drawn in front view, bottom at floorY. */
-export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: Column; x: number; floorY: number; st: ColumnStyle }) {
+export function ColumnFront({ layout, c, x, floorY, st }: { layout: SizedLayout; c: Column; x: number; floorY: number; st: ColumnStyle }) {
   const th = st.theme;
   const sel = st.selection;
   const min = st.minFont;
@@ -162,7 +162,7 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: C
 // ---------------------------------------------------------------------------
 
 export interface DrawingProps {
-  layout: Layout;
+  layout: SizedLayout;
   geo: Geo;
   /** px per inch; when set, width/height attributes are fixed (exports). */
   scale?: number;

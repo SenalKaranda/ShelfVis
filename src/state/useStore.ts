@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { defaultLayout, uid } from '../model/defaults';
-import { loadStore, saveStore, STORE_KEY, type Store } from '../model/storage';
-import type { Layout } from '../model/types';
+import { bare, sized } from '../model/sized';
+import { saveStore, STORE_KEY, type Boot, type Store } from '../model/storage';
+import type { BinType, Layout, SizedLayout } from '../model/types';
 import { useLatest } from './useLatest';
 
+/**
+ * The layouts are kept here as they are saved: without bin sizes. The undo history too, so an
+ * undo never brings an old size back; it brings back what was on the shelves.
+ */
 export interface State {
   store: Store;
   past: Layout[];
@@ -41,7 +46,7 @@ function active(s: Store): Layout {
 }
 
 function replaceActive(s: Store, layout: Layout): Store {
-  return { ...s, layouts: s.layouts.map((l) => (l.id === s.activeId ? { ...layout, id: s.activeId } : l)) };
+  return { ...s, layouts: s.layouts.map((l) => (l.id !== s.activeId ? l : layout.id === s.activeId ? layout : { ...layout, id: s.activeId })) };
 }
 
 export function reducer(st: State, a: Action): State {
@@ -91,11 +96,15 @@ export function reducer(st: State, a: Action): State {
 }
 
 /**
+ * `boot` is what was read from storage when the app started. `binTypes` is the list of bin sizes
+ * in force: the layout that is open is handed out with it beside it (a SizedLayout), and so are
+ * the layouts undo and redo would bring back. What comes back in through `commit` is stored
+ * without it.
+ *
  * `onContentSaved` is called each time layouts have been written to storage with different
  * content (not for a change of which layout is open): the backup reminder listens to it.
  */
-export function useStore(onContentSaved?: () => void) {
-  const [boot] = useState(loadStore);
+export function useStore(boot: Boot, binTypes: ReadonlyArray<BinType>, onContentSaved?: () => void) {
   const [st, dispatch] = useReducer(reducer, boot.store, initialState);
   const [saveError, setSaveError] = useState<string | null>(null);
   /** Another tab saved after this one loaded: this tab has stopped saving. */
@@ -154,9 +163,16 @@ export function useStore(onContentSaved?: () => void) {
     };
   }, [persist, markStale]);
 
-  const layout = active(st.store);
+  const open = active(st.store);
+  const layout = useMemo(() => sized(open, binTypes), [open, binTypes]);
+  const undoStep = st.past.at(-1) ?? null;
+  const redoStep = st.future[0] ?? null;
+  const undoTarget = useMemo(() => undoStep && sized(undoStep, binTypes), [undoStep, binTypes]);
+  const redoTarget = useMemo(() => redoStep && sized(redoStep, binTypes), [redoStep, binTypes]);
   return {
+    /** The layout that is open, with the bin sizes beside it. */
     layout,
+    /** Every layout, as saved (without sizes). */
     layouts: st.store.layouts,
     /** Everything this tab holds, as it would be saved. */
     store: st.store,
@@ -165,19 +181,19 @@ export function useStore(onContentSaved?: () => void) {
     canUndo: st.past.length > 0,
     canRedo: st.future.length > 0,
     /** The layout undo would bring back, and the one redo would; null when there is nothing to undo / redo. */
-    undoTarget: st.past.at(-1) ?? null,
-    redoTarget: st.future[0] ?? null,
+    undoTarget,
+    redoTarget,
     bootWarning: boot.warning ?? null,
     skipped: boot.skipped,
     /** False when nothing this tab does is reaching storage. */
     saving: boot.canSave && !stale && !saveError,
     saveError,
     stale,
-    commit: useCallback((l: Layout, key?: string) => dispatch({ type: 'commit', layout: l, key, at: Date.now() }), []),
+    commit: useCallback((l: SizedLayout, key?: string) => dispatch({ type: 'commit', layout: bare(l), key, at: Date.now() }), []),
     undo: useCallback(() => dispatch({ type: 'undo' }), []),
     redo: useCallback(() => dispatch({ type: 'redo' }), []),
     switchTo: useCallback((id: string) => dispatch({ type: 'switch', id }), []),
-    addLayout: useCallback((l: Layout) => dispatch({ type: 'add', layout: l }), []),
+    addLayout: useCallback((l: Layout) => dispatch({ type: 'add', layout: bare(l) }), []),
     deleteLayout: useCallback((id: string) => dispatch({ type: 'delete', id }), []),
     /**
      * Replace every layout at once. Undo history starts over. `fromBackup` says the store is

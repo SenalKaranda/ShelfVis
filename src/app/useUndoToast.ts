@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Layout } from '../model/types';
+import type { SizedLayout } from '../model/types';
 import type { ShowToast } from './useToasts';
 
 /**
@@ -14,9 +14,9 @@ import type { ShowToast } from './useToasts';
  * @param undo   undoes the newest change
  * @returns offerUndo(message): call it in the same event that commits the change
  */
-export function useUndoToast(layout: Layout, toast: ShowToast, dismiss: (id: number) => void, undo: () => void) {
+export function useUndoToast(layout: SizedLayout, toast: ShowToast, dismiss: (id: number) => void, undo: () => void) {
   /** The message on offer, and the layout its change produced (null until that layout has rendered). */
-  const offer = useRef<{ id: number; layout: Layout | null } | null>(null);
+  const offer = useRef<{ id: number; layout: SizedLayout | null } | null>(null);
 
   useEffect(() => {
     const o = offer.current;
@@ -31,7 +31,7 @@ export function useUndoToast(layout: Layout, toast: ShowToast, dismiss: (id: num
   return useCallback(
     (msg: string) => {
       if (offer.current) dismiss(offer.current.id);
-      const mine: { id: number; layout: Layout | null } = { id: 0, layout: null };
+      const mine: { id: number; layout: SizedLayout | null } = { id: 0, layout: null };
       mine.id = toast(msg, 'info', {
         label: 'Undo',
         run: () => {

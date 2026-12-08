@@ -2,10 +2,10 @@ import { ChevronsUp, Inbox } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import { columnDims, showsIds, typeOf } from '../model/rules';
-import type { Layout, Selection } from '../model/types';
+import type { SizedLayout, Selection } from '../model/types';
 
 interface Props {
-  layout: Layout;
+  layout: SizedLayout;
   selection: Selection;
   holdHot: boolean | null;
   onStartDrag: StartDrag;

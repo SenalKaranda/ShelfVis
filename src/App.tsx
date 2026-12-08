@@ -2,7 +2,7 @@ import {
   ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Layers2, Monitor, Moon, PanelLeft, Redo2, RotateCcw, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2,
   Warehouse, ZoomIn, ZoomOut,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { blurActive } from './app/focus';
 import { requestPersistence } from './app/persistence';
 import { useDragController } from './app/useDragController';
@@ -16,9 +16,9 @@ import { AlignGroup } from './components/AlignGroup';
 import { BackupNudge } from './components/BackupNudge';
 import { DragGhost } from './components/DragGhost';
 import { HoldingBar } from './components/HoldingBar';
-import { Inspector, inspects, type Api } from './components/Inspector';
+import { Inspector, inspects, type Api, type BinsApi } from './components/Inspector';
 import {
-  BinTypesModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
+  BinsModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
 } from './components/Modals';
 import { PrintView } from './components/PrintView';
 import { Rail, type RailHandle } from './components/Rail';
@@ -28,7 +28,8 @@ import { ShelfSettings } from './components/ShelfSettings';
 import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Toasts } from './components/Toasts';
 import { Menu } from './components/ui';
-import { addFromBackup, exportBackup, replaceWithBackup, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
+import { addFromBackup, exportBackup, replaceWithBackup, takeLayout, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
+import { adoptTypes, binTypes, binUsage, usedTypes, type BinRegistry, type MyBin } from './model/bins';
 import { DEFAULT_LAYOUT_NAME, layoutName } from './model/defaults';
 import { search } from './model/io';
 import type { LibraryEntry } from './model/library';
@@ -38,10 +39,12 @@ import {
   type DragPayload,
 } from './model/rules';
 import { freeName, ownerRoom } from './model/setup';
-import { readSkipped } from './model/storage';
-import type { Layout, Selection } from './model/types';
+import { sized } from './model/sized';
+import { clearNotice, loadEverything, readNotice, readSkipped, type BinsNotice } from './model/storage';
+import type { BinGroup, Layout, Selection, SizedLayout } from './model/types';
 import { download, stamp } from './render/download';
 import { useBackupState } from './state/useBackupState';
+import { useBins } from './state/useBins';
 import { useLatest } from './state/useLatest';
 import { useLibrary } from './state/useLibrary';
 import { useStore } from './state/useStore';
@@ -55,7 +58,12 @@ export default function App() {
   /** The setup was completed in this visit (this page load): the backup reminder waits for the next one. */
   const [setupThisVisit, setSetupThisVisit] = useState(false);
   const backup = useBackupState(setupThisVisit);
-  const st = useStore(backup.changed);
+  const { toasts, toast, dismiss: dismissToast } = useToasts();
+  /** What this browser had saved when the page loaded: read once, and brought up to date if it was from an older version. */
+  const [boot] = useState(loadEverything);
+  /** The bin sizes: the built-in catalog and My bins, the same for every layout. */
+  const bins = useBins(boot, backup.changed, () => toast('Your bins were changed in another tab at the same moment. This tab now shows that change; yours was not applied.', 'error'));
+  const st = useStore(boot, bins.types, backup.changed);
   /**
    * The setup, when it is showing. 'first': nothing has ever been saved here, so it is the whole
    * page until it is finished. 'again': asked for from the Setup menu, over the app, and closable.
@@ -66,7 +74,11 @@ export default function App() {
   const nav = useNavigation(layout);
   const { shelfId, selection } = nav;
   /** The depth strip above the front view. Off until asked for. */
-  const [depth, setDepth] = useState(() => readView().depth === true);
+  const [depth, setDepth] = useState(() => readView().depth);
+  /** Which groups of bin sizes ADD shows: a preference of this browser, whichever layout is open. */
+  const [addGroups, setAddGroups] = useState(() => readView().add);
+  /** What happened to the sizes of layouts saved by an older version: shown until it is dismissed. */
+  const [binsNotice, setBinsNotice] = useState(readNotice);
   /** Below 1280 px the rail (room map, problems, bins to add) is a drawer over the stage: this says whether it is out. */
   const [railOpen, setRailOpen] = useState(false);
   const [hints, setHints] = useState(hintsSeen);
@@ -91,7 +103,6 @@ export default function App() {
   const [editing, setEditing] = useState<LibraryEntry | null>(null);
   const [modal, setModal] = useState<ModalKind>(null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
-  const { toasts, toast, dismiss: dismissToast } = useToasts();
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const { printScope, print } = usePrint();
@@ -102,7 +113,7 @@ export default function App() {
   const layoutRef = useLatest(layout);
   const storeCommit = st.commit;
   const commit = useCallback(
-    (l: Layout, key?: string) => {
+    (l: SizedLayout, key?: string) => {
       layoutRef.current = l;
       storeCommit(l, key);
     },
@@ -133,7 +144,7 @@ export default function App() {
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
-  useEffect(() => saveView({ shelfId, depth }), [shelfId, depth]);
+  useEffect(() => saveView({ shelfId, depth, add: addGroups }), [shelfId, depth, addGroups]);
 
   const problems = useMemo(() => validateLayout(layout), [layout]);
   const errorIds = useMemo(() => errorColumnIds(problems), [problems]);
@@ -154,7 +165,7 @@ export default function App() {
     else if (okMsg) toast(okMsg);
   }
 
-  function commitChecked(next: Layout, what: string, key?: string) {
+  function commitChecked(next: SizedLayout, what: string, key?: string) {
     // Sizes that make no physical sense are refused outright (unless they were already like that).
     const nonsense = new Set(structuralProblems(layout));
     const refused = structuralProblems(next).find((m) => !nonsense.has(m));
@@ -207,13 +218,99 @@ export default function App() {
     offerUndo(`Deleted ${removalSummary(from, sel)}`);
   }
 
-  function commitUndoable(next: Layout, msg: string) {
+  function commitUndoable(next: SizedLayout, msg: string) {
     if (next === layoutRef.current) return;
     commit(next);
     offerUndo(msg);
   }
 
-  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast, custom };
+  // ------------------------------------------------------------------ bins
+  /**
+   * Change the registry from what it is right now. If another tab changed it at the same moment,
+   * the change is made again on top of what that tab saved. Returns false if it still did not go in.
+   */
+  function changeBins(change: (reg: BinRegistry) => BinRegistry): boolean {
+    return bins.put(change(bins.current())) || bins.put(change(bins.current()));
+  }
+
+  /** A size was changed: every layout that has bins of it is looked at first, and the change is asked about if things stop fitting. */
+  function resizeBins(next: BinRegistry, what: string) {
+    const was = binTypes(bins.current());
+    const now = binTypes(next);
+    // Sizes that make no physical sense are refused outright (unless they were already like that).
+    const nonsense = new Set(structuralProblems(sized(layout, was)));
+    const refused = structuralProblems(sized(layout, now)).find((m) => !nonsense.has(m));
+    if (refused) return toast(refused, 'error');
+    const errors = (l: Layout, types: typeof was) => validateLayout(sized(l, types)).filter((p) => p.level === 'error');
+    const added = st.layouts.flatMap((l) => {
+      const before = new Set(errors(l, was).map(problemKey));
+      const fresh = errors(l, now).filter((p) => !before.has(problemKey(p)));
+      return fresh.length ? [{ name: layoutName(l), problems: fresh }] : [];
+    });
+    if (!added.length) return void bins.put(next);
+    const count = added.reduce((n, a) => n + a.problems.length, 0);
+    setConfirmSpec({
+      title: `Changing ${what} creates ${plural(count, 'problem')}`,
+      body: (
+        <>
+          <p>This size is the same in every layout. With the change, some things no longer physically fit:</p>
+          {added.map((a) => (
+            <div key={a.name}>
+              {st.layouts.length > 1 && <p className="problems-where">In “{a.name}”:</p>}
+              <ProblemList problems={a.problems} />
+            </div>
+          ))}
+          <p>Apply it anyway? Do this if you re-measured and the new number is the real one. The problems stay outlined in red until you move things.</p>
+        </>
+      ),
+      confirm: 'Apply anyway',
+      onConfirm: () => void bins.put(next),
+    });
+  }
+
+  /** Just say something, in a dialog with one button. */
+  function tell(title: string, body: ReactNode) {
+    setConfirmSpec({ title, body, confirm: 'OK', notice: true, onConfirm: () => {} });
+  }
+
+  /** Delete one of My bins. Never while bins of that size are in any layout: those could not be drawn or counted any more. */
+  function deleteBin(id: string) {
+    const bin = bins.current().mine.find((m) => m.id === id);
+    if (!bin) return;
+    if (st.stale) {
+      return tell(`${bin.code} was not deleted`, <p>Your layouts were changed in another tab, so this tab cannot tell whether {bin.code} is in use. Reload, then delete it.</p>);
+    }
+    const usage = binUsage(st.layouts, id);
+    if (usage.length) {
+      const total = usage.reduce((n, u) => n + u.bins, 0);
+      return tell(`${bin.code} is in use`, (
+        <>
+          <p>{plural(total, 'bin')} of this size {total === 1 ? 'is' : 'are'} in your layouts:</p>
+          <ul className="usage">
+            {usage.map((u) => <li key={u.name}>“{u.name}”: {plural(u.bins, 'bin')}</li>)}
+          </ul>
+          <p>Nothing was deleted. Delete or replace those bins first (search for <b>{bin.code}</b> to find them), then delete the size.</p>
+        </>
+      ));
+    }
+    if (bins.remove(id)) toast(`Deleted ${bin.code} from My bins.`, 'info', { label: 'Undo', run: () => void bins.restore(id) });
+  }
+
+  // A size that went away while bins of it are (again) in a layout: undo brought them back, or another
+  // tab deleted the size while this one was using it. The size is put back, so they can be drawn.
+  const { restore: restoreBin, types: allTypes } = bins;
+  useEffect(() => {
+    const known = new Set(allTypes.map((t) => t.id));
+    const missing = new Set(st.layouts.flatMap((l) => [...usedTypes(l).keys()]).filter((id) => !known.has(id)));
+    for (const id of missing) {
+      const back = restoreBin(id);
+      if (back) toast(`${back.code} is back in My bins: bins of that size are on your shelves again.`);
+    }
+  }, [st.layouts, allTypes, restoreBin, toast]);
+
+  const binsApi: BinsApi = { registry: bins.registry, set: (next) => void bins.put(next), resize: resizeBins, remove: deleteBin };
+
+  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast, custom, bins: binsApi };
 
   // A drag out of the rail has to reach the stage: where the rail is a drawer over it, the drawer gets out of the way.
   const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav, onLeaveRail: () => setRailOpen(false) });
@@ -261,6 +358,8 @@ export default function App() {
     railRef.current?.showProblems();
   }
 
+  const showGroup = useCallback((group: BinGroup, on: boolean) => setAddGroups((g) => (g[group] === on ? g : { ...g, [group]: on })), []);
+
   useShortcuts({
     suspended: !!(modal || confirmSpec || dragUI || setup),
     layout,
@@ -284,14 +383,14 @@ export default function App() {
   }
 
   // ------------------------------------------------------------------ backups
-  const preferences = (): Preferences => ({ theme: theme.mode, view: { shelfId, depth } });
+  const preferences = (): Preferences => ({ theme: theme.mode, view: { shelfId, depth }, add: addGroups });
 
   /** Download everything as one file, and note that it was done. Returns the name of the file. */
   function fullBackup(beforeImport = false): string {
     const now = new Date();
     const time = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
     const name = beforeImport ? `shelfvis-before-import-${stamp()}-${time}.json` : `shelfvis-backup-${stamp()}.json`;
-    download(name, exportBackup(st.store, custom.entries, preferences(), now), 'application/json');
+    download(name, exportBackup(st.store, bins.registry, custom.entries, preferences(), now), 'application/json');
     backup.backedUp();
     return name;
   }
@@ -305,6 +404,7 @@ export default function App() {
     if (!prefs) return;
     theme.set(prefs.theme);
     setDepth(prefs.view.depth);
+    if (prefs.add) setAddGroups(prefs.add);
     if (prefs.view.shelfId) nav.openShelf(prefs.view.shelfId);
   }
 
@@ -313,17 +413,21 @@ export default function App() {
     if (how === 'replace') {
       // What is here now is downloaded first, so "replace" can always be taken back.
       const copy = fullBackup(true);
+      // The sizes first: the layouts that follow refer to them.
+      if (!bins.put(file.bins)) return;
       st.replaceStore(replaceWithBackup(file));
       custom.replace(file.library);
       applyPreferences(file.preferences);
       toast(`Replaced everything with the backup (${n}). What was here before is in ${copy}.`);
       return;
     }
-    const { store, added } = addFromBackup(st.store, file);
+    const { store, bins: joined, added, newBins } = addFromBackup(st.store, bins.current(), file);
+    if (!bins.put(joined)) return;
     st.replaceStore(store);
     const items = custom.merge(file.library);
     const shown = added.find((l) => l.id === store.activeId) ?? added[0];
-    toast(`Added ${n}${items ? ` and ${plural(items, 'saved item')}` : ''}. Now showing "${layoutName(shown)}".`);
+    const extras = [newBins.length ? plural(newBins.length, 'bin size') : '', items ? plural(items, 'saved item') : ''].filter(Boolean);
+    toast(`Added ${[n, ...extras].join(extras.length > 1 ? ', ' : ' and ')}. Now showing "${layoutName(shown)}".`);
   }
 
   // ------------------------------------------------------------------ setup
@@ -336,13 +440,14 @@ export default function App() {
   }
 
   /** A room was made: by the setup, or by the developer's shortcut. On a first visit it is the room; later it is one more layout. */
-  function roomMade(room: Layout) {
+  function roomMade(room: Layout, rows: MyBin[] = []) {
+    // The sizes typed in the setup join My bins: they are for every layout. One that is there already (or is a built-in size) is not added again.
+    if (rows.length) changeBins((reg) => adoptTypes(reg, rows.map((r) => ({ ...r, owned: null }))).registry);
     if (setup === 'first') {
       st.replaceStore({ activeId: room.id, layouts: [room] });
       leaveFirstRun();
       // One message instead of a second wall of text: the help is a click away, here and under the ? button.
-      const then = room.binTypes.length ? 'Click a size under Add to place a bin.' : 'Add your bins in Setup → Bin sizes.';
-      toast(`Your room is ready. ${then} The ? button explains the rest.`, 'info', { label: 'How it works', run: () => setModal('help') });
+      toast('Your room is ready. Click a size under Add to place a bin. The ? button explains the rest.', 'info', { label: 'How it works', run: () => setModal('help') });
       return;
     }
     st.addLayout(room);
@@ -351,9 +456,16 @@ export default function App() {
     toast(`Now editing "${layoutName(room)}". "${layoutName(layout)}" is still there, under its name in the top bar.`);
   }
 
+  /** The developer's shortcut: the owner's room, with ReadySpace and My bins under Add. */
+  function devRoom(name?: string) {
+    setAddGroups({ readyspace: true, akrobins: false, mine: true });
+    roomMade(ownerRoom(name));
+  }
+
   /** A first visit that starts from a file instead of the setup: a full backup puts everything back, a single layout becomes the room. */
   function restoreFirst(file: ImportFile) {
     if (file.kind === 'backup') {
+      if (!bins.put(file.backup.bins)) return;
       st.replaceStore(replaceWithBackup(file.backup), { fromBackup: true });
       custom.replace(file.backup.library);
       applyPreferences(file.backup.preferences);
@@ -361,7 +473,9 @@ export default function App() {
       backup.restored(file.backup.exportedAt);
       toast(`Restored ${plural(file.backup.layouts.length, 'layout')} from your backup.`);
     } else {
-      st.replaceStore({ activeId: file.layout.id, layouts: [file.layout] });
+      const taken = takeLayout(bins.current(), file.layout, file.types);
+      if (!bins.put(taken.bins)) return;
+      st.replaceStore({ activeId: taken.layout.id, layouts: [taken.layout] });
       custom.merge(file.library);
       toast(`Restored "${layoutName(file.layout)}".`);
     }
@@ -389,13 +503,13 @@ export default function App() {
     };
   }, [panelOpen]);
   const ThemeIcon = theme.mode === 'system' ? Monitor : theme.dark ? Moon : Sun;
-  const notSaved = st.saveError ?? custom.saveError;
+  const notSaved = st.saveError ?? bins.saveError ?? custom.saveError;
 
   // A first visit: the setup is the whole page. There is no room to show behind it yet.
   if (setup === 'first') {
     return (
       <>
-        <SetupScreen mode="first" layouts={[]} onFinish={roomMade} onDevSkip={() => roomMade(ownerRoom())} onRestore={restoreFirst} />
+        <SetupScreen mode="first" layouts={[]} mine={bins.registry.mine} onFinish={roomMade} onDevSkip={() => devRoom()} onRestore={restoreFirst} />
         <Toasts toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -480,7 +594,7 @@ export default function App() {
               label="Setup"
               trigger={<><Settings2 size={16} /> Setup</>}
               items={[
-                { label: 'Bin sizes', icon: <Ruler size={15} />, onClick: () => setModal('bins') },
+                { label: 'Bins', icon: <Ruler size={15} />, onClick: () => setModal('bins') },
                 { label: 'Rack & shelves', icon: <Warehouse size={15} />, onClick: () => setModal('rack') },
                 { label: 'Placement rules', icon: <SlidersHorizontal size={15} />, onClick: () => setModal('rules') },
                 { label: 'Run setup again…', icon: <RotateCcw size={15} />, onClick: () => setSetup('again') },
@@ -501,8 +615,18 @@ export default function App() {
           </div>
         </header>
 
-        {(st.stale || notSaved || st.bootWarning) && (
+        {(st.stale || notSaved || st.bootWarning || binsNotice) && (
           <div className="banners" role="status">
+            {binsNotice && (
+              <BinsNoticeBanner
+                notice={binsNotice}
+                onProblems={binsNotice.problems.some((x) => x.layout === layoutName(layout)) ? showProblems : undefined}
+                onDismiss={() => {
+                  clearNotice();
+                  setBinsNotice(null);
+                }}
+              />
+            )}
             {st.stale && (
               <div className="banner">
                 <span>This layout was changed in another tab. Reload to see the latest.</span>
@@ -510,6 +634,7 @@ export default function App() {
               </div>
             )}
             {st.saveError && <div className="banner"><span>{st.saveError}</span></div>}
+            {bins.saveError && <div className="banner"><span>{bins.saveError}</span></div>}
             {custom.saveError && <div className="banner"><span>{custom.saveError}</span></div>}
             {st.bootWarning && (
               <div className="banner">
@@ -524,6 +649,7 @@ export default function App() {
         <Rail ref={railRef} layout={layout} theme={theme.draw} currentShelfId={shelfId} problems={problems} errorShelfIds={errorShelfIds} counts={counts}
           drop={miniDrop} tip={!hints.map} addHint={!hints.tray} onOpen={openFromMap} onSelect={nav.reveal}
           onStartDrag={startDrag} onAdd={addHere}
+          addGroups={addGroups} onShowGroup={showGroup} onManageBins={() => setModal('bins')}
           custom={custom.entries} onPlaceCustom={placeCustom} onNewCustom={() => setModal('item')} onEditCustom={setEditing} onDeleteCustom={deleteCustom} />
 
         {/* ------------------------------------------------------ stage */}
@@ -608,7 +734,7 @@ export default function App() {
 
       <Toasts toasts={toasts} onDismiss={dismissToast} />
 
-      {modal === 'bins' && <BinTypesModal api={api} onClose={() => setModal(null)} confirm={setConfirmSpec} />}
+      {modal === 'bins' && <BinsModal api={api} onClose={() => setModal(null)} />}
       {modal === 'rack' && <RackModal api={api} onClose={() => setModal(null)} confirm={setConfirmSpec} />}
       {modal === 'rules' && <SettingsModal api={api} onClose={() => setModal(null)} />}
       {modal === 'item' && (
@@ -628,15 +754,21 @@ export default function App() {
             setModal(null);
             print(scope);
           }}
-          onImport={(l, how, library) => {
-            // Saved custom items in the file join the ones here (those already here are not doubled).
-            const added = custom.merge(library);
-            const also = added ? ` ${plural(added, 'saved item')} added to Custom.` : '';
+          onImport={(file, types, how, library) => {
+            // The sizes the file came with join My bins (a size that is here already is not doubled), and so do its saved custom items.
+            const taken = takeLayout(bins.current(), file, types);
+            if (!bins.put(taken.bins)) return;
+            const l = taken.layout;
+            const items = custom.merge(library);
+            const also = [
+              taken.newBins.length ? ` ${plural(taken.newBins.length, 'bin size')} added to My bins.` : '',
+              items ? ` ${plural(items, 'saved item')} added to Custom.` : '',
+            ].join('');
             if (how === 'new') {
               st.addLayout(l);
               toast(`Imported "${layoutName(l)}" as a new layout.${also}`);
             } else {
-              commitUndoable({ ...l, id: layout.id }, `Replaced with "${layoutName(l)}"`);
+              commitUndoable(sized({ ...l, id: layout.id }, binTypes(taken.bins)), `Replaced with "${layoutName(l)}"`);
               if (also) toast(also.trim());
             }
           }}
@@ -661,8 +793,8 @@ export default function App() {
       {confirmSpec && <ConfirmModal spec={confirmSpec} onClose={() => setConfirmSpec(null)} />}
 
       {setup === 'again' && (
-        <SetupScreen mode="again" layouts={st.layouts} current={layout} onFinish={roomMade} onClose={() => setSetup(null)}
-          onDevSkip={() => roomMade(ownerRoom(freeName(DEFAULT_LAYOUT_NAME, st.layouts)))} />
+        <SetupScreen mode="again" layouts={st.layouts} current={layout} mine={bins.registry.mine} onFinish={roomMade} onClose={() => setSetup(null)}
+          onDevSkip={() => devRoom(freeName(DEFAULT_LAYOUT_NAME, st.layouts))} />
       )}
 
       {printScope && <PrintView layout={layout} scope={printScope} />}
@@ -674,8 +806,32 @@ const EMPTY = new Set<string>();
 const ZOOMS = [1, 1.5, 2, 3];
 
 /** The stack or item column a selection is (in). */
-function columnOf(layout: Layout, sel: Selection): string | null {
+function columnOf(layout: SizedLayout, sel: Selection): string | null {
   if (sel?.kind === 'column') return sel.columnId;
   if (sel?.kind === 'bin') return findBin(layout, sel.binId)?.ref.column.id ?? null;
   return null;
+}
+
+/**
+ * Shown once, after layouts saved by a version that kept bin sizes inside each layout were
+ * brought up to date: what happened to those sizes, and where to look if something no longer fits.
+ */
+function BinsNoticeBanner({ notice, onProblems, onDismiss }: { notice: BinsNotice; onProblems?: () => void; onDismiss: () => void }) {
+  const { resized, mine, renamed, problems } = notice;
+  const count = problems.reduce((n, x) => n + x.count, 0);
+  return (
+    <div className="banner banner-info" aria-label="What happened to your bin sizes">
+      <span>
+        <b>Bin sizes are now built in, and the same in every layout.</b>{' '}
+        {resized.length > 0 && <>Your ReadySpace bins now have the maker’s sizes ({resized.join(', ')} changed). </>}
+        {mine.length > 0 && <>Your other sizes ({mine.join(', ')}) are in <b>My bins</b>. </>}
+        {renamed.length > 0 && <>Two sizes had the same code, so {renamed.map((r) => `${r.from} is now ${r.to}`).join(', ')}. </>}
+        {count > 0
+          ? <>Nothing was moved or deleted, but {plural(count, 'thing')} no longer {count === 1 ? 'fits' : 'fit'} ({problems.map((x) => `${x.count} in “${x.layout}”`).join(', ')}): see <b>Problems</b>.</>
+          : <>Nothing was moved or deleted.</>}
+      </span>
+      {onProblems && <button className="btn btn-sm" onClick={onProblems}>Show problems</button>}
+      <button className="btn btn-sm" onClick={onDismiss}>Got it</button>
+    </div>
+  );
 }
