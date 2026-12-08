@@ -186,6 +186,68 @@ describe('the front view: aimed at a top that cannot carry it', () => {
   });
 });
 
+describe('the front view: where the pointer is aimed', () => {
+  const s1l: DragPayload = { kind: 'new-bin', typeId: 'samla-1l' };
+
+  it('on top only when aimed at the top (the upper half of the top thing, or above); lower, it goes beside, and the preview says where to aim', () => {
+    // an S22L, 11.5" tall: the middle of its top is 5.75" up
+    const l = room([[0, 0, [bin('samla-22l')]], [40, 0, [bin('samla-5l')]]]);
+    expect(resolveDrop(l, s1l, at(l, 4, 6))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1' });
+    expect(resolveDrop(l, s1l, at(l, 4, 5.75))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1' });
+    const low = resolveDrop(l, s1l, at(l, 4, 5));
+    expect(low).toMatchObject({ ok: true, mode: 'floor', aimHigher: true });
+    expect(low.aside).toBeUndefined();
+    // the same lower down, on its side
+    expect(resolveDrop(l, s1l, at(l, 4, 0))).toMatchObject({ ok: true, mode: 'floor', aimHigher: true });
+    // nothing under the pointer: a plain move along the floor, with nothing to say
+    const bare = resolveDrop(l, s1l, at(l, 25, 0));
+    expect(bare).toMatchObject({ ok: true, mode: 'floor' });
+    expect(bare.aimHigher).toBeUndefined();
+    // aimed low at a top that would not take it either: nothing to say (aimed high, the "aside" says why)
+    const akro = room([[0, 0, [bin('akro-30235')]]]);
+    const side = resolveDrop(akro, s1l, at(akro, 2, 1));
+    expect(side.aimHigher).toBeUndefined();
+    expect(side.aside).toBeUndefined();
+    // a top that would take it but is too near the shelf above: no hint either
+    const tall = room([[0, 0, [bin('samla-22l'), bin('samla-1l')]]], { headroom: 2 });
+    expect(resolveDrop(tall, s1l, at(tall, 4, 2)).aimHigher).toBeUndefined();
+  });
+
+  it('a refused floor drop aimed low says nothing about the top, but still says where to aim when the top would take it', () => {
+    // a shelf just wide enough for the S22L: nothing can be pushed aside
+    const l = room([[0, 0, [bin('samla-22l')]]]);
+    tier(l).w = 16;
+    const low = resolveDrop(l, s1l, at(l, 4, 2));
+    expect(low).toMatchObject({ ok: false, aimHigher: true, reason: 'No room to push things aside: S1L bin needs 7", and only 0.5" is free on this shelf.' });
+    expect(resolveDrop(l, s1l, at(l, 4, 9))).toMatchObject({ ok: true, mode: 'stack' });
+  });
+
+  it('a level inside a stack is still taken where it may be, wherever the pointer is on it', () => {
+    // two S1L (4" each): pointed between them, a third S1L goes in between
+    const ones = room([[0, 0, [bin('samla-1l'), bin('samla-1l')]]]);
+    expect(resolveDrop(ones, s1l, at(ones, 0, 4.5))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1', index: 1 });
+    // an S1L can't go under an S5L: pointed between two of them, it goes beside, and the hint says to aim at the top
+    const l = room([[0, 0, [bin('samla-5l'), bin('samla-5l')]]]);
+    expect(resolveDrop(l, s1l, at(l, 2, 6.5))).toMatchObject({ ok: true, mode: 'floor', aimHigher: true });
+    // a big lidded box pointed under a small one goes under it, as before
+    const small = room([[10, 0, [bin('samla-1l')]]]);
+    expect(resolveDrop(small, { kind: 'new-bin', typeId: 'samla-22l' }, at(small, 6, 1))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1', index: 0 });
+  });
+
+  it('the plan is unchanged: a drop on a shape goes on top of it, and there is no hint', () => {
+    const l = room([[0, 0, [bin('samla-22l')]]]);
+    const r = resolveDrop(l, s1l, at(l, 4, 0, 2));
+    expect(r).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1' });
+    expect(resolveDrop(l, s1l, at(l, 30, 0, 2)).aimHigher).toBeUndefined();
+  });
+
+  it('a click on an ADD card is unchanged: one bin goes on a stack of its own size first', () => {
+    const l = room([[0, 0, [bin('samla-5l')]]]);
+    const r = must(moveToShelf(l, { kind: 'new-bin', typeId: 'samla-5l' }, tier(l).id, 'c1'));
+    expect(col(r.layout, 'c1').things).toHaveLength(2);
+  });
+});
+
 describe('smaller things on larger ones', () => {
   const l = room([]);
   const rule = (lower: Thing, upper: Thing, layout = l) => pairRule(layout, lower, upper);

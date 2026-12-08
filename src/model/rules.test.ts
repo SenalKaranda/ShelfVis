@@ -307,14 +307,18 @@ describe('stacking', () => {
     const r = resolveDrop(layout, { kind: 'column', columnId: layout.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 8 });
     // on the shelf, snapped to its left end; the XL slides over
     expect(r).toMatchObject({ ok: true, mode: 'floor', x: 0, moves: [{ columnId: layout.units[0].shelves[1].columns[0].id, x: 14.25 }] });
-    // with the shelf full of bins there is nowhere to push them, and the reason says items do not go on bins
+    // with the shelf full of bins there is nowhere to push them, and aimed at the top of the stack, the reason says items do not go on bins
     const full = sideBySide(layout, T.XL, tier.id, 4); // the first lands on the XL already there; the row is four wide
-    expect(resolveDrop(full, { kind: 'column', columnId: full.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 8 }).reason).toBe(
+    expect(resolveDrop(full, { kind: 'column', columnId: full.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 13 }).reason).toBe(
       'The XL bin has an open top: only XL bins go on it. No room to push things aside: "Laptop" needs 14", and only 3" is free on this shelf.',
+    );
+    // aimed lower, at the side of the stack, it was never going on top: only the room is spoken of
+    expect(resolveDrop(full, { kind: 'column', columnId: full.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 8 }).reason).toBe(
+      'No room to push things aside: "Laptop" needs 14", and only 3" is free on this shelf.',
     );
     // and where smaller things do not go on larger ones at all, that is the reason
     const strict = { ...full, settings: { ...full.settings, freeStack: false } };
-    expect(resolveDrop(strict, { kind: 'column', columnId: full.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 8 }).reason).toBe(
+    expect(resolveDrop(strict, { kind: 'column', columnId: full.holding[0].id }, { area: 'shelf', shelfId: tier.id, x: 1, y: 13 }).reason).toBe(
       'This layout does not put smaller things on larger ones (Setup → Placement rules). No room to push things aside: "Laptop" needs 14", and only 3" is free on this shelf.',
     );
   });
@@ -485,9 +489,13 @@ describe('dropping on an occupied spot shoves the neighbours', () => {
     const r = resolveDrop(layout, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 20));
     expect(r.ok).toBe(false);
     expect(r.moves).toBeUndefined();
-    expect(r.reason).toBe('The XL bin has an open top: only XL bins go on it. No room to push things aside: MT bin needs 11", and only 4" is free on this shelf.');
+    expect(r.reason).toBe('No room to push things aside: MT bin needs 11", and only 4" is free on this shelf.');
+    // aimed at the top of the XL it is over, the reason first says why it does not go on it
+    expect(resolveDrop(layout, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 20, 6)).reason).toBe(
+      'The XL bin has an open top: only XL bins go on it. No room to push things aside: MT bin needs 11", and only 4" is free on this shelf.',
+    );
     // the older wording, where smaller things do not go on larger ones at all
-    expect(resolveDrop({ ...layout, settings: { ...DEFAULT_SETTINGS, freeStack: false } }, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 20)).reason).toBe(
+    expect(resolveDrop({ ...layout, settings: { ...DEFAULT_SETTINGS, freeStack: false } }, { kind: 'new-bin', typeId: T.MT }, at(tier.id, 20, 6)).reason).toBe(
       'Bins only stack on identical bins: MT can\'t go on XL. No room to push things aside: MT bin needs 11", and only 4" is free on this shelf.',
     );
     const refused = applyDrop(layout, { kind: 'new-bin', typeId: T.MT }, r);

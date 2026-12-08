@@ -713,6 +713,12 @@ export interface DropResult {
    * beside it instead. Why it did not go on top, in the owner's words ("An AkroBin has an open top: …").
    */
   aside?: string;
+  /**
+   * Floor mode, from the front view: it was aimed low at a column whose top would take it. Only a
+   * pointer at or above the middle of a column's top thing puts something on top of it, so the
+   * preview says where to aim.
+   */
+  aimHigher?: true;
   /** Preview footprint (whole resulting column for stack mode). */
   previewX?: number;
   previewZ?: number;
@@ -881,15 +887,26 @@ function withoutCarried(under: Column, payload: DragPayload): { others: Thing[];
 }
 
 /**
+ * Is the pointer (`y` above the floor) aimed at the top of these things: at or above the middle
+ * of the one on top? Only then may a drop that cannot go in at the level it points at go on top.
+ */
+function aimedAtTop(layout: SizedLayout, things: ReadonlyArray<ThingLike>, y: number): boolean {
+  const top = standing(layout, things).at(-1);
+  return !top || y >= top.y + top.h / 2 - EPS;
+}
+
+/**
  * Where on `under` the carried things can go: at the level the pointer is at (`y` above the
- * floor: above every thing whose middle it is over), or failing that on top. Null if neither.
+ * floor: above every thing whose middle it is over), or failing that on top, if the pointer is
+ * aimed at the top (see aimedAtTop) or the drop is aimed in the plan (`plan`). Null if neither.
  * A thing put back where it was in its own column always may.
  */
-function placeOn(layout: SizedLayout, under: Column, info: PayloadInfo, payload: DragPayload, y: number): { others: Thing[]; index: number; fit: Fit } | null {
+function placeOn(layout: SizedLayout, under: Column, info: PayloadInfo, payload: DragPayload, y: number, plan: boolean): { others: Thing[]; index: number; fit: Fit } | null {
   const own = under.id === info.sourceColumnId;
   const { others, was } = own ? withoutCarried(under, payload) : { others: under.things, was: -1 };
   const pointed = standing(layout, others).filter((b) => b.y + b.h / 2 < y).length;
-  for (const index of pointed === others.length ? [pointed] : [pointed, others.length]) {
+  const top = plan || aimedAtTop(layout, others, y);
+  for (const index of pointed === others.length || !top ? [pointed] : [pointed, others.length]) {
     if (own && index === was) return { others, index, fit: { flip: false, rule: null } };
     // Inside its own column, moving it must not leave what was above it on something that cannot carry it.
     if (own && was > 0 && was < others.length && index !== was && !pairStands(layout, others[was - 1], others[was])) continue;
@@ -928,18 +945,17 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
   const cz = (target.z ?? 0) + info.d / 2;
   // A column the payload empties (a whole stack, or a lone bin) is not a
   // stacking target: moving it a little is a floor move, not "stack on itself".
+  const across = sortedColumns(shelf).filter((c) => {
+    if (info.vacates.has(c.id)) return false;
+    const f = footprint(layout, c);
+    return cx >= f.x - EPS && cx <= f.x + f.w + EPS && (!plan || (cz >= f.z - EPS && cz <= f.z + f.d + EPS));
+  });
   // Seen from the front, the one under the pointer is the one nearest the front.
-  const under = sortedColumns(shelf)
-    .filter((c) => {
-      if (info.vacates.has(c.id)) return false;
-      const f = footprint(layout, c);
-      return cx >= f.x - EPS && cx <= f.x + f.w + EPS && (!plan || (cz >= f.z - EPS && cz <= f.z + f.d + EPS));
-    })
-    .sort((a, b) => a.z - b.z)[0];
+  const under = [...across].sort((a, b) => a.z - b.z)[0];
 
   // Something that cannot be taken out from under what stands on it can still be moved inside its own column.
   if (under && (!stuck || under.id === info.sourceColumnId)) {
-    const spot = placeOn(layout, under, info, payload, target.y);
+    const spot = placeOn(layout, under, info, payload, target.y, plan);
     if (spot) return landOn(layout, shelf, under, info, spot.others, spot.index, spot.fit);
   }
   if (stuck) return { ok: false, mode: 'floor', shelfId: shelf.id, reason: stuck, previewX: target.x, previewZ: target.z ?? 0, previewW: info.w, previewD: info.d, previewH: info.h };
@@ -959,11 +975,16 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
   const fit = checkFit(layout, shelf, cand(desired, wantZ));
   if (!fit.ok) return { ok: false, mode: 'floor', shelfId: shelf.id, reason: fit.reason, ...preview(desired, wantZ) };
 
-  // Aimed at the top of what is under it (the upper half of its top thing, or above), from the front: say why it did not go on.
-  const top = under && !plan ? standing(layout, under.things).at(-1) : undefined;
-  const aside = under && top && target.y >= top.y + top.h / 2 - EPS ? whyNotOn(layout, under.things[under.things.length - 1], info.things[0]) : undefined;
+  // From the front, what is under the pointer was not stacked on. Aimed at its top (the upper half of its top thing, or above):
+  // say why it did not go on. Aimed lower, at a top that would take it: say where to aim.
+  const above = under && !plan ? (under.id === info.sourceColumnId ? withoutCarried(under, payload).others : under.things) : undefined;
+  const high = above ? aimedAtTop(layout, above, target.y) : false;
+  const aside = above && high ? whyNotOn(layout, above[above.length - 1], info.things[0]) : undefined;
+  const aimHigher = under && above && !high && takesOnTop(layout, shelf, under, info, above) ? { aimHigher: true as const } : {};
+  /** Why it did not go on top, said before a refusal: only where it was aimed there. */
+  const notOnTop = aside ? `${aside} ` : '';
   const floor = (x: number, z: number, moves?: ColumnMove[]): DropResult => ({
-    ok: true, mode: 'floor', shelfId: shelf.id, x, z, moves: moves?.length ? moves : undefined, ...(aside ? { aside } : {}), ...preview(x, z),
+    ok: true, mode: 'floor', shelfId: shelf.id, x, z, moves: moves?.length ? moves : undefined, ...(aside ? { aside } : {}), ...aimHigher, ...preview(x, z),
   });
   if (plan) {
     // In the plan a thing goes where it is put, or not at all: nothing is pushed aside. It snaps to the ends of the shelf and its
@@ -987,14 +1008,21 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
   const pushed = makeRoom(layout, shelf, { x: xs[0], z: wantZ, w: info.w, d: info.d }, exclude);
   if (pushed.ok) return floor(pushed.x, wantZ, pushed.moves);
 
-  // Nothing can give way. Say so, after why it did not simply go on top of what is there.
+  // Nothing can give way. Say so, after why it did not simply go on top of what it was aimed at.
   return {
     ok: false,
     mode: 'floor',
     shelfId: shelf.id,
-    reason: `${under ? wontStack(layout, info, under) : ''}No room to push things aside: ${noRoom(info, pushed.free)}`,
+    reason: `${notOnTop}No room to push things aside: ${noRoom(info, pushed.free)}`,
+    ...aimHigher,
     ...preview(desired, wantZ),
   };
+}
+
+/** Would the top of `under` (its things `others`, without what is carried) take what is carried, as it stands or turned, with room for it? */
+function takesOnTop(layout: SizedLayout, shelf: Shelf, under: Column, info: PayloadInfo, others: ReadonlyArray<Thing>): boolean {
+  const fit = fitInto(layout, others, info.things, others.length);
+  return !!fit && landOn(layout, shelf, under, info, others, others.length, fit).ok;
 }
 
 /**

@@ -25,6 +25,8 @@ export function DragGhost({ drag, layout }: { drag: DragUI; layout: SizedLayout 
                   : `${len(drag.result.x ?? 0)} from the left${(drag.result.z ?? 0) > 1e-6 ? `, ${len(drag.result.z!)} back` : ''}${pushes(drag.result.moves?.length ?? 0)}`}
       </span>
       {drag.result?.ok && drag.result.aside && drag.where !== 'hold' && drag.where !== 'mini' && <span className="aside">{drag.result.aside} It goes beside it.</span>}
+      {/* Aimed low at something whose top would take it: only the upper half of its top puts it there. */}
+      {drag.result?.aimHigher && drag.where === 'stage' && <span className="aim">Aim at its top to stack it.</span>}
     </div>
   );
 }

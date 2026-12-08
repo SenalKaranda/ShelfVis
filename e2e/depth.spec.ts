@@ -191,6 +191,34 @@ test.describe('smaller things on larger ones', () => {
     });
   });
 
+  test('aimed low at a top that would take it, it goes beside and the drag says where to aim; aimed at the top half of the top, it goes on', async ({ page }) => {
+    await openWith(page, room([[0, 0, [bin('samla-22l')]]]));
+    const box = (await stageBins(page).first().boundingBox())!;
+    const ghost = page.locator('.drag-ghost');
+    // low on its side
+    await dragTo(page, await centre(addCard(page, 'S1L')), { x: box.x + box.width / 2, y: box.y + box.height * 0.8 });
+    await expect(ghost).toHaveClass(/ok/);
+    await expect(ghost).toContainText('from the left');
+    await expect(ghost.locator('.aim')).toHaveText('Aim at its top to stack it.');
+    await expect(ghost.locator('.aside')).toHaveCount(0);
+    // up to the upper half of its top: on it, and nothing more is said
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.3, { steps: 5 });
+    await expect(ghost).toContainText('Stack it here');
+    await expect(ghost.locator('.aim')).toHaveCount(0);
+    // back down, and let go: beside it
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.8, { steps: 5 });
+    await expect(ghost.locator('.aim')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(stageColumns(page)).toHaveCount(2);
+    await expectSaved(page, (l) => expect(tier3(l).columns.every((c) => c.things.length === 1)).toBe(true));
+    // a plain move along the floor, with nothing to stack on, says nothing about aiming
+    const empty = (await page.locator('.stage-host [data-front]').boundingBox())!;
+    await dragTo(page, await centre(addCard(page, 'S1L')), { x: empty.x + empty.width * 0.8, y: empty.y + empty.height * 0.9 });
+    await expect(ghost).toHaveClass(/ok/);
+    await expect(ghost.locator('.aim')).toHaveCount(0);
+    await page.mouse.up();
+  });
+
   test('the switch in Setup → Placement rules: off, each such stack is listed as a problem and nothing moves; on again, all is well', async ({ page }) => {
     const lamp: CustomItem = { kind: 'item', id: 'i-lamp', ref: 'I-001', label: 'Lamp', w: 6, d: 6, h: 4, contents: '', notes: '', color: '#475569' };
     const layout = room([[0, 0, [bin('samla-22l'), bin('samla-1l')]], [20, 0, [bin('sterilite-4243'), lamp]], [40, 0, [bin('samla-5l'), bin('samla-5l')]]]);

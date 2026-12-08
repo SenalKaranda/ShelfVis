@@ -360,8 +360,8 @@ test.describe('working on a shelf', () => {
     await dragTo(page, await centre(addCard(page, 'L')), { x: spot.x - 2 * (await pxPerInch(page)), y: spot.y });
     const ghost = page.locator('.drag-ghost');
     await expect(ghost).toHaveClass(/bad/);
-    // (smaller things may go on larger ones, but an open bin carries only bins of its own size)
-    const reason = 'A ReadySpace bin has an open top: only ReadySpace bins of the same size go on it. No room to push things aside: L bin needs 8.25", and only 5" is free on this shelf.';
+    // (aimed at the side of the stack, not at its top: it was never going on top, so only the room is spoken of)
+    const reason = 'No room to push things aside: L bin needs 8.25", and only 5" is free on this shelf.';
     await expect(ghost).toContainText(reason);
     await expect(page.locator('.stage-host [data-pushed]')).toHaveCount(0);
     await page.mouse.up();
