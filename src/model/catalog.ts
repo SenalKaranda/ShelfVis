@@ -289,6 +289,9 @@ export const LEGACY_READYSPACE: Readonly<Record<string, string>> = {
   'bt-xl': 'rs-xl', 'bt-l': 'rs-l', 'bt-mw': 'rs-mw', 'bt-mt': 'rs-mt', 'bt-m': 'rs-m', 'bt-s': 'rs-s', 'bt-xs': 'rs-xs',
 };
 
+/** The lines by name, as a phrase: "ReadySpace, AkroBins, IKEA SAMLA and Sterilite". */
+export const LINE_NAMES = CATALOG.map((line) => line.label).join(', ').replace(/, ([^,]*)$/, ' and $1');
+
 /**
  * Who ShelfVis is not: said wherever the makers' names are shown. The names are read from the
  * catalog, so a line added to it is named here too. It says nothing about who owns which name.

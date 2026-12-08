@@ -1,3 +1,4 @@
+import { LINE_NAMES } from '../model/catalog';
 import { ArrowLeft, ArrowRight, Check, Minus, Plus, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { readImportFile, summarize, type ImportFile } from '../model/backup';
@@ -336,7 +337,7 @@ export function SetupScreen(p: {
                 <div className="setup-q">
                   <h2>Bins of your own</h2>
                   <p className="setup-lead">
-                    <b>ReadySpace</b> and <b>AkroBins</b> sizes are built in; you’ll find them under <b>Add</b>. Add here only bins that aren’t in those lists: they appear under <b>Custom</b>, in every layout.
+                    <b>{LINE_NAMES}</b> sizes are built in; you’ll find them under <b>Add</b>. Add here only bins that aren’t in those lists: they appear under <b>Custom</b>, in every layout.
                   </p>
                   {bins.length > 0 && (
                     <BinTypeTable
@@ -380,7 +381,7 @@ export function SetupScreen(p: {
                       ({new Set(heights).size === 1 ? `${len(heights[0] ?? 0)} clear` : `${heights.map((h) => fmt(h ?? 0)).reverse().join(', ')}${units === 'cm' ? ' cm' : '″'} clear, highest first`})
                       {draft.openTop ? `, under an open top (up to ${len(draft.topH ?? 0)})` : ', nothing on top'}
                     </li>
-                    <li>Bins: the built-in ReadySpace and AkroBins sizes{newBins.length === 0 ? '' : `, and ${plural(newBins.length, 'size')} of your own (${newBins.map((t) => t.code.trim().toUpperCase()).join(', ')})`}</li>
+                    <li>Bins: the built-in {LINE_NAMES} sizes{newBins.length === 0 ? '' : `, and ${plural(newBins.length, 'size')} of your own (${newBins.map((t) => t.code.trim().toUpperCase()).join(', ')})`}</li>
                   </ul>
                   {p.current && <p className="hint">This adds a new layout and opens it. “{layoutName(p.current)}” stays as it is.</p>}
                   <p className="hint">Next, click a size under <b>Add</b> to put a bin on the shelf. The <b>?</b> button in the top bar explains the rest.</p>

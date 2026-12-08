@@ -36,7 +36,7 @@ import { search } from './model/io';
 import type { LibraryEntry } from './model/library';
 import { addBin, addItem, moveToShelf, newItem, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findShelf, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
+  countBins, errorColumnIds, findBin, findShelf, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
 } from './model/rules';
 import { len, setUnits, type Units } from './model/units';
@@ -83,6 +83,8 @@ export default function App() {
   const [depth, setDepth] = useState(() => readView().depth);
   /** Which built-in lines ADD shows: a preference of this browser, whichever layout is open. */
   const [addGroups, setAddGroups] = useState(() => readView().add);
+  /** The lines whose heading under ADD is folded away: kept with the checklist, and backed up with it. */
+  const [collapsed, setCollapsed] = useState(() => readView().collapsed);
   /** What happened to the sizes of layouts saved by an older version: shown until it is dismissed. */
   const [binsNotice, setBinsNotice] = useState(readNotice);
   /** Below 1280 px the rail (room map, problems, bins to add) is a drawer over the stage: this says whether it is out. */
@@ -155,7 +157,7 @@ export default function App() {
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
-  useEffect(() => saveView({ shelfId, depth, add: addGroups, units }), [shelfId, depth, addGroups, units]);
+  useEffect(() => saveView({ shelfId, depth, add: addGroups, collapsed, units }), [shelfId, depth, addGroups, collapsed, units]);
 
   const problems = useMemo(() => problemsIn(layout, units), [layout, units]);
   const errorIds = useMemo(() => errorColumnIds(problems), [problems]);
@@ -341,9 +343,15 @@ export default function App() {
     if (!shelfId) return;
     blurActive(true);
     // Stack first: on the selected stack if it can take one more of these.
-    const r = addBin(layoutRef.current, typeId, shelfId, columnOf(layoutRef.current, selection));
+    // Too deep for this shelf as it is listed, but not turned a quarter: it goes in turned.
+    const from = layoutRef.current;
+    const asked: DragPayload = { kind: 'new-bin', typeId };
+    const turned = turnToFit(from, asked, shelfId) !== asked;
+    const r = addBin(from, typeId, shelfId, columnOf(from, selection), turned);
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
-    run(r);
+    // On a stack it stands as the stack does: only a bin put down on its own is turned.
+    const put = r.select?.kind === 'bin' ? findBin(r.layout, r.select.binId)?.ref.column : null;
+    run(r, turned && put?.kind === 'stack' && put.turned && put.bins.length === 1 ? turnedToFit(from, asked, shelfId) : undefined);
     learned('tray');
     nav.focusLabel();
   }
@@ -352,9 +360,13 @@ export default function App() {
   function placeCustom(entry: LibraryEntry) {
     blurActive(true);
     const { label, w, d, h, color } = entry;
-    const r = addItem(layoutRef.current, newItem({ label, w, d, h, color }), shelfId);
+    // Too deep for this shelf as it was saved, but not turned a quarter: it goes in turned.
+    const from = layoutRef.current;
+    const asked: DragPayload = { kind: 'new-item', item: entry };
+    const turned = !!shelfId && turnToFit(from, asked, shelfId) !== asked;
+    const r = addItem(from, newItem({ label, h, color, ...(turned ? { w: d, d: w } : { w, d }) }), shelfId);
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
-    run(r, shelfId ? undefined : `"${label}" is in the holding area. Drag it onto a shelf.`);
+    run(r, !shelfId ? `"${label}" is in the holding area. Drag it onto a shelf.` : turned ? turnedToFit(from, asked, shelfId) : undefined);
     nav.focusLabel();
   }
 
@@ -380,6 +392,7 @@ export default function App() {
     railRef.current?.showProblems();
   }
 
+  const foldGroup = useCallback((group: CatalogLine['id'], folded: boolean) => setCollapsed((c) => (c.includes(group) === folded ? c : folded ? [...c, group] : c.filter((id) => id !== group))), []);
   const showGroup = useCallback((group: CatalogLine['id'], on: boolean) => setAddGroups((g) => (g[group] === on ? g : { ...g, [group]: on })), []);
 
   useShortcuts({
@@ -405,7 +418,7 @@ export default function App() {
   }
 
   // ------------------------------------------------------------------ backups
-  const preferences = (): Preferences => ({ theme: theme.mode, view: { shelfId, depth }, add: addGroups, units });
+  const preferences = (): Preferences => ({ theme: theme.mode, view: { shelfId, depth }, add: addGroups, collapsed, units });
 
   /** Download everything as one file, and note that it was done. Returns the name of the file. */
   function fullBackup(beforeImport = false): string {
@@ -427,6 +440,7 @@ export default function App() {
     theme.set(prefs.theme);
     setDepth(prefs.view.depth);
     if (prefs.add) setAddGroups(prefs.add);
+    if (prefs.collapsed) setCollapsed(prefs.collapsed);
     // A file from before there was a choice says nothing: the unit stays as it is.
     if (prefs.units) setUnits(prefs.units);
     if (prefs.view.shelfId) nav.openShelf(prefs.view.shelfId);
@@ -669,7 +683,7 @@ export default function App() {
         <Rail ref={railRef} layout={layout} theme={theme.draw} currentShelfId={shelfId} problems={problems} errorShelfIds={errorShelfIds} counts={counts}
           drop={miniDrop} tip={!hints.map} addHint={!hints.tray} onOpen={openFromMap} onSelect={nav.reveal}
           onStartDrag={startDrag} onAdd={addHere}
-          addGroups={addGroups} onShowGroup={showGroup}
+          addGroups={addGroups} onShowGroup={showGroup} collapsed={collapsed} onFoldGroup={foldGroup}
           onNewBin={() => setModal('bin')} onDeleteBin={(t) => deleteBin(t.id)}
           onEditBin={(t) => {
             setBinsFocus(t.id);

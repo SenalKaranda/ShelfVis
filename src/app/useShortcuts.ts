@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { duplicate, nudge, type OpResult } from '../model/ops';
+import { duplicate, nudge, rotate, type OpResult } from '../model/ops';
 import { fromUnits } from '../model/units';
 import { findBin } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
@@ -107,6 +107,10 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     s.nav.step(e.key === 'ArrowUp' ? -1 : 1);
   } else if (e.key === '[' || e.key === ']') {
     s.nav.stepUnit(e.key === '[' ? -1 : 1);
+  } else if (key === 'r' && selection && selection.kind !== 'shelf') {
+    // Turn the selected stack or item a quarter where it stands.
+    e.preventDefault();
+    s.run(rotate(layout, selection));
   } else if (key === 'v') s.toggleView();
   else if (e.key === '+' || e.key === '=') s.zoomBy(1);
   else if (e.key === '-' || e.key === '_') s.zoomBy(-1);

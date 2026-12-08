@@ -2,7 +2,7 @@ import { computeGeometry } from '../render/geometry';
 import { RackDrawing } from '../render/RackDrawing';
 import type { VisualScope } from '../render/download';
 import { layoutName } from '../model/defaults';
-import { countBins, errorColumnIds, getType, locationCode, showsIds, sortedColumns, typeOf, validateLayout } from '../model/rules';
+import { binType, countBins, errorColumnIds, getType, locationCode, showsIds, sortedColumns, validateLayout } from '../model/rules';
 import { fmt, lenText, unitWord } from '../model/units';
 import type { Column, SizedLayout } from '../model/types';
 
@@ -34,7 +34,7 @@ function Rows({ layout, cols }: { layout: SizedLayout; cols: Column[] }) {
                 <tr key={b.id}>
                   {ids && <td className="mono"><b>{b.ref}</b></td>}
                   <td className="mono">{locationCode(layout, c.id, i + 1)}</td>
-                  <td>{typeOf(layout, c).code}</td>
+                  <td>{binType(layout, b).code}{c.turned ? ', turned' : ''}</td>
                   <td><b>{b.label || '—'}</b></td>
                   <td>{[b.contents.replace(/\n+/g, ', '), b.notes].filter(Boolean).join(' — ')}</td>
                 </tr>

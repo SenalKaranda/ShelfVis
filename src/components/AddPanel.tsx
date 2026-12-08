@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import type { AddGroups } from '../model/backup';
@@ -17,28 +17,63 @@ interface Props {
   /** Which lines are ticked in the checklist. */
   shown: AddGroups;
   onShow: (line: LineId, on: boolean) => void;
+  /** The lines whose heading is folded away: the heading stays, its cards are not listed. */
+  collapsed: ReadonlyArray<LineId>;
+  onFold: (line: LineId, folded: boolean) => void;
   /** Say how the cards work (until a bin has been added once). */
   hint: boolean;
   onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
 }
 
+/** A line's sizes in the runs they are listed in: one run per series, or a single run without a name. */
+function bySeries(line: CatalogLine, types: ReadonlyArray<BinType>): Array<{ series: string | null; types: BinType[] }> {
+  const runs: Array<{ series: string | null; types: BinType[] }> = [];
+  for (const t of types) {
+    const series = line.bins.find((b) => b.id === t.id)?.series ?? null;
+    const last = runs[runs.length - 1];
+    if (last && last.series === series) last.types.push(t);
+    else runs.push({ series, types: [t] });
+  }
+  return runs;
+}
+
 /**
- * ADD, in the rail: one card per built-in bin size, a group for each line (ReadySpace, AkroBins).
- * The checklist at the top says which lines are listed; it only changes what is offered here,
- * never what is on the shelves. Sizes of the owner's own are not here but under CUSTOM.
+ * ADD, in the rail: one card per built-in bin size, a group for each line (ReadySpace, AkroBins,
+ * IKEA SAMLA, Sterilite). The checklist at the top says which lines are listed; it only changes
+ * what is offered here, never what is on the shelves. A line's heading folds its cards away and
+ * brings them back; a line with several series has a small heading for each. Sizes of the owner's
+ * own are not here but under CUSTOM.
  *
  * Click a card to add that bin to the shelf in view, or drag it onto the shelf, the depth strip,
  * a shelf on the room map, or holding. Each card also says how many of that size the plan uses,
  * and out of how many owned when that is known ("9/6", in the warning colour when the plan needs
  * more than there are).
  */
-export function AddPanel({ types, counts, shown, onShow, hint, onStartDrag, onAdd }: Props) {
-  const groups = CATALOG.map((line) => ({ id: line.id, label: line.label, types: types.filter((t) => t.group === line.id) }));
+export function AddPanel({ types, counts, shown, onShow, collapsed, onFold, hint, onStartDrag, onAdd }: Props) {
+  const groups = CATALOG.map((line) => ({ id: line.id, label: line.label, line, types: types.filter((t) => t.group === line.id) }));
   const listed = groups.filter((g) => shown[g.id]);
+  const open = listed.filter((g) => !collapsed.includes(g.id));
   // One scale for every card on show, so their pictures compare.
-  const maxW = Math.max(...listed.flatMap((g) => g.types.map((t) => t.w)), 1);
-  const maxH = Math.max(...listed.flatMap((g) => g.types.map((t) => t.h)), 1);
+  const maxW = Math.max(...open.flatMap((g) => g.types.map((t) => t.w)), 1);
+  const maxH = Math.max(...open.flatMap((g) => g.types.map((t) => t.h)), 1);
+  const cards = (list: BinType[]) => (
+    <div className="add-grid">
+      {list.map((t) => {
+        const card = binCard(t, counts, onStartDrag, onAdd);
+        return (
+          <button key={t.id} className={'bin-card' + card.state} {...card.props}>
+            <span className="bin-card-line">
+              <BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />
+              <span className="bin-card-code">{t.code}</span>
+              <span className="bin-card-n">{card.count}</span>
+            </span>
+            <span className="bin-card-dims">{card.dims}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
   return (
     <section className="rail-section rail-add" aria-label="Add bins">
       <h2 className="rail-title">Add <span className="muted">{hint ? 'click or drag a size' : 'planned / owned'}</span></h2>
@@ -48,31 +83,35 @@ export function AddPanel({ types, counts, shown, onShow, hint, onStartDrag, onAd
           <p className="custom-empty">
             No built-in line is ticked. Show{' '}
             {groups.map((g, i) => (
-              <span key={g.id}>{i > 0 && ' or '}<button className="linkish" onClick={() => onShow(g.id, true)}>{g.label}</button></span>
+              <span key={g.id}>{i > 0 && (i === groups.length - 1 ? ' or ' : ', ')}<button className="linkish" onClick={() => onShow(g.id, true)}>{g.label}</button></span>
             ))}
             .
           </p>
         )}
-        {listed.map((g) => (
-          <div className="add-group" key={g.id} role="group" aria-label={g.label}>
-            <h3 className="add-group-title">{g.label}</h3>
-            <div className="add-grid">
-              {g.types.map((t) => {
-                const card = binCard(t, counts, onStartDrag, onAdd);
-                return (
-                  <button key={t.id} className={'bin-card' + card.state} {...card.props}>
-                    <span className="bin-card-line">
-                      <BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />
-                      <span className="bin-card-code">{t.code}</span>
-                      <span className="bin-card-n">{card.count}</span>
-                    </span>
-                    <span className="bin-card-dims">{card.dims}</span>
-                  </button>
-                );
-              })}
+        {listed.map((g) => {
+          const folded = collapsed.includes(g.id);
+          const planned = g.types.reduce((n, t) => n + (counts.get(t.id)?.total ?? 0), 0);
+          return (
+            <div className={'add-group' + (folded ? ' folded' : '')} key={g.id} role="group" aria-label={g.label}>
+              <h3 className="add-group-title">
+                <button className="add-group-toggle" aria-expanded={!folded} onClick={() => onFold(g.id, !folded)}
+                  title={folded ? `Show the ${g.types.length} ${g.label} sizes` : `Fold the ${g.label} sizes away. They stay ticked, and bins on your shelves stay.`}>
+                  {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                  <span className="add-group-name">{g.label}</span>
+                  <span className="add-group-count">{folded ? `${g.types.length} sizes${planned ? ` · ${planned} planned` : ''}` : g.types.length}</span>
+                </button>
+              </h3>
+              {!folded && bySeries(g.line, g.types).map((run) => (
+                run.series === null ? <div key="all">{cards(run.types)}</div> : (
+                  <div className="add-series" key={run.series} role="group" aria-label={`${g.label} ${run.series}`}>
+                    <h4 className="add-series-title">{run.series}</h4>
+                    {cards(run.types)}
+                  </div>
+                )
+              ))}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

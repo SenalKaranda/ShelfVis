@@ -2,8 +2,8 @@ import { ArrowRightLeft, BookmarkCheck, BookmarkPlus, Copy, Inbox, Layers, Rotat
 import { useEffect, useRef } from 'react';
 import type { BinRegistry, MyBin } from '../model/bins';
 import { groupTag } from '../model/catalog';
-import { duplicate, moveToHolding, updateBin, updateItem, type OpResult } from '../model/ops';
-import { columnDims, findBin, findColumn, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
+import { duplicate, moveToHolding, rotate, updateBin, updateItem, type OpResult } from '../model/ops';
+import { binType, columnDims, findBin, findColumn, isMixed, locationCode, showsIds, stackCode, stackDims, typeOf, usableHeight, type DragPayload } from '../model/rules';
 import { fmt, len, unitSymbol } from '../model/units';
 import type { SizedLayout, Selection, StackColumn } from '../model/types';
 import type { Library } from '../state/useLibrary';
@@ -96,6 +96,28 @@ function Head({ glyph, eyebrow, id, code, onClose }: { glyph: React.ReactNode; e
   );
 }
 
+/** Rotate: turn the selected stack or item a quarter where it stands. */
+function RotateButton({ api, selection, what }: { api: Api; selection: Selection; what: string }) {
+  return (
+    <button className="btn" onClick={() => api.run(rotate(api.layout, selection))} title={`Turn ${what} a quarter, so its depth is across the front (R)`}>
+      <RotateCw size={15} /> Rotate
+    </button>
+  );
+}
+
+/** Under a turned stack: how it stands now, and where an open front has gone. */
+function TurnedNote({ layout, col }: { layout: SizedLayout; col: StackColumn }) {
+  if (!col.turned) return null;
+  const d = columnDims(layout, col);
+  const open = col.bins.some((b) => binType(layout, b).frontOpening);
+  return (
+    <p className="turned-note" data-turned-note="">
+      <RotateCw size={13} /> Turned: {len(d.w)} across the front, {len(d.d)} deep.
+      {open && <> Its opening faces the side, not the front.</>}
+    </p>
+  );
+}
+
 /** Whether the inspector has anything to show: it only ever shows a bin, a stack or an item. */
 export function inspects(layout: SizedLayout, selection: Selection): boolean {
   return selection?.kind === 'bin' ? !!findBin(layout, selection.binId) : selection?.kind === 'column' ? !!findColumn(layout, selection.columnId) : false;
@@ -120,15 +142,18 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
     const f = findBin(layout, selection.binId);
     if (f) {
       const col = f.ref.column as StackColumn;
-      const t = typeOf(layout, col);
       const b = f.bin;
+      const t = binType(layout, b);
+      const turned = !!col.turned;
+      // The bin as it stands: turned with its stack, its depth is across the front.
+      const as = stackDims([t], turned);
       const stackH = columnDims(layout, col).h;
       const max = f.ref.shelf ? usableHeight(layout, f.ref.shelf) : null;
       const set = (patch: Parameters<typeof updateBin>[2], key: string) => api.commit(updateBin(layout, b.id, patch), `${b.id}:${key}`);
       // Keyed by what is selected: a half-typed field never carries over to the next bin.
       return (
         <div className="panel" key={`bin:${b.id}`}>
-          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupTag(t.group)} · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} ${unitSymbol()}`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
+          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupTag(t.group)} · ${fmt(as.w)}×${fmt(as.d)}×${fmt(as.h)} ${unitSymbol()}${turned ? ' · turned' : ''}`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
           <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
             onChange={(e) => set({ label: e.target.value }, 'label')}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.closest('.panel')?.querySelector<HTMLInputElement>('.chips input')?.focus())} />
@@ -146,9 +171,11 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
           </div>
           <div className="actions">
             <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')} title="Duplicate (Ctrl+D)"><Copy size={15} /> Duplicate</button>
+            <RotateButton api={api} selection={selection} what={col.bins.length > 1 ? 'the whole stack' : 'this bin'} />
             {f.ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'bin', binId: b.id }), 'Moved to holding.')} title="Take off the shelf"><Inbox size={15} /> Holding</button>}
             <button className="btn btn-danger" onClick={() => api.remove(selection)} title="Delete (Del)"><Trash2 size={15} /> Delete</button>
           </div>
+          <TurnedNote layout={layout} col={col} />
           <MoveTo api={api} payload={{ kind: 'bin', binId: b.id }} here={f.ref.shelf?.id ?? null} />
           {col.bins.length > 1 && (
             <section className="sub">
@@ -161,6 +188,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
                   <li key={x.id}>
                     <button className={'level' + (x.id === b.id ? ' on' : '')} onClick={() => api.select({ kind: 'bin', binId: x.id })}>
                       <span className="level-no">L{col.bins.length - i}</span>
+                      <span className="level-size" title={binType(layout, x).name}>{binType(layout, x).code}</span>
                       <span className="level-label">{x.label || <span className="muted">no label</span>}</span>
                       {ids && <span className="level-id">{x.ref}</span>}
                     </button>
@@ -198,7 +226,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
               <LengthField label="Height" value={it.h} onCommit={(h) => setDim({ h })} />
             </div>
             <div className="actions">
-              <button className="btn btn-sm" onClick={() => setDim({ w: it.d, d: it.w })} title="Swap width and depth"><RotateCw size={14} /> Turn</button>
+              <button className="btn btn-sm" onClick={() => api.run(rotate(layout, selection))} title="Turn it a quarter: swap width and depth (R)"><RotateCw size={14} /> Rotate</button>
               <button className="btn btn-sm" onClick={() => setDim({ h: it.d, d: it.h })} title="Swap height and depth">Stand / lay flat</button>
             </div>
             <div className="field">
@@ -242,22 +270,26 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       const h = columnDims(layout, c).h;
       return (
         <div className="panel" key={`stack:${c.id}`}>
-          <Head glyph={<BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} stack · ${c.bins.length} bin${c.bins.length === 1 ? '' : 's'} · ${len(h)} tall`} code={locationCode(layout, c.id)} onClose={close} />
+          <Head glyph={<BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${stackCode(layout, c)} stack · ${c.bins.length} bin${c.bins.length === 1 ? '' : 's'} · ${len(h)} tall${c.turned ? ' · turned' : ''}`} code={locationCode(layout, c.id)} onClose={close} />
           <ol className="levels">
             {[...c.bins].reverse().map((x, i) => (
               <li key={x.id}>
                 <button className="level" onClick={() => api.select({ kind: 'bin', binId: x.id })}>
                   <span className="level-no">L{c.bins.length - i}</span>
+                  <span className="level-size" title={binType(layout, x).name}>{binType(layout, x).code}</span>
                   <span className="level-label">{x.label || <span className="muted">no label</span>}</span>
                   {ids && <span className="level-id">{x.ref}</span>}
                 </button>
               </li>
             ))}
           </ol>
+          {isMixed(c) && <p className="tip" data-mixed-note="">A mixed stack: each level is the size named beside it. It is as wide and as deep as its largest box.</p>}
           <div className="actions">
+            <RotateButton api={api} selection={selection} what="the whole stack" />
             {ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Stack moved to holding.')}><Inbox size={15} /> Holding</button>}
             <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> Delete stack</button>
           </div>
+          <TurnedNote layout={layout} col={c} />
           <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
           <p className="tip">Shift+drag any bin to move its whole stack.</p>
         </div>

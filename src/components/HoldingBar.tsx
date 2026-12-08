@@ -1,7 +1,7 @@
 import { ChevronsUp, Inbox } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { StartDrag } from '../app/useDragController';
-import { columnDims, showsIds, typeOf } from '../model/rules';
+import { columnDims, showsIds, stackCode, typeOf } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 
 interface Props {
@@ -58,7 +58,7 @@ export function HoldingBar({ layout, selection, holdHot, onStartDrag, onSelect }
               (selection?.kind === 'bin' && c.kind === 'stack' && c.bins.some((b) => b.id === selection.binId));
             const color = c.kind === 'item' ? c.item.color : (c.bins[0].color ?? typeOf(layout, c).color);
             const title = c.kind === 'item' ? c.item.label : c.bins[0].label || typeOf(layout, c).code;
-            const sub = c.kind === 'item' ? 'item' : `${typeOf(layout, c).code}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}`;
+            const sub = c.kind === 'item' ? 'item' : `${stackCode(layout, c)}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}${c.turned ? ', turned' : ''}`;
             // One thing has one ID; a taller stack lists its bins' IDs in the tooltip, bottom first.
             const id = !ids ? null : c.kind === 'item' ? c.item.ref : c.bins.length === 1 ? c.bins[0].ref : null;
             const stackIds = ids && c.kind === 'stack' && c.bins.length > 1 ? ` · ${c.bins.map((b) => b.ref).join(', ')}` : '';

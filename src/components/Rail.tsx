@@ -35,6 +35,9 @@ interface Props {
   /** Which built-in lines ADD lists, and the checklist that changes it. */
   addGroups: AddGroups;
   onShowGroup: (line: CatalogLine['id'], on: boolean) => void;
+  /** The lines whose heading under ADD is folded away. */
+  collapsed: ReadonlyArray<CatalogLine['id']>;
+  onFoldGroup: (line: CatalogLine['id'], folded: boolean) => void;
   /** CUSTOM, the owner's own bin sizes: a new one, changing one (in Setup → Bins), deleting one. */
   onNewBin: () => void;
   onEditBin: (bin: BinType) => void;
@@ -112,7 +115,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
 
       {/* The two share what the map and the problems leave: see styles.css. */}
       <div className="rail-pair" style={least === undefined ? undefined : ({ '--custom-least': `${least}px` } as CSSProperties)}>
-        <AddPanel types={layout.binTypes} counts={p.counts} shown={p.addGroups} onShow={p.onShowGroup} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} />
+        <AddPanel types={layout.binTypes} counts={p.counts} shown={p.addGroups} onShow={p.onShowGroup} collapsed={p.collapsed} onFold={p.onFoldGroup} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} />
         <CustomPanel bins={mine} counts={p.counts} entries={p.custom} onStartDrag={p.onStartDrag}
           onAddBin={p.onAdd} onNewBin={p.onNewBin} onEditBin={p.onEditBin} onDeleteBin={p.onDeleteBin}
           onPlace={p.onPlaceCustom} onNewItem={p.onNewCustom} onEdit={p.onEditCustom} onDelete={p.onDeleteCustom} />

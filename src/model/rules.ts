@@ -58,7 +58,7 @@ export function typeOf(layout: SizedLayout, col: StackColumn): BinType {
 export const isMixed = (col: StackColumn): boolean => col.bins.some((b) => b.typeId !== col.bins[0].typeId);
 
 /** The sizes in a stack, each once, in the order they first come from the bottom up. */
-export function stackTypes(layout: SizedLayout, col: StackColumn): BinType[] {
+function stackTypes(layout: SizedLayout, col: StackColumn): BinType[] {
   const seen = new Set<string>();
   const out: BinType[] = [];
   for (const b of col.bins) {
@@ -661,6 +661,14 @@ export function turnToFit<P extends DragPayload>(layout: SizedLayout, payload: P
   return info.d > shelf.d + EPS && fitsTurned ? { ...payload, turned: true } : payload;
 }
 
+/** What to say when something new was turned to fit (see turnToFit). */
+export function turnedToFit(layout: SizedLayout, payload: DragPayload, shelfId: string): string {
+  const shelf = findShelf(layout, shelfId)?.shelf;
+  const info = payloadInfo(layout, payload);
+  const what = info ? `the ${info.label}` : 'it';
+  return `Turned ${what} to fit: this shelf is ${shelf ? lenText(shelf.d) : 'not'} deep. Rotate (R) turns it back.`;
+}
+
 // ---------------------------------------------------------------------------
 // Whole-layout validation (catches problems created by editing sizes)
 // ---------------------------------------------------------------------------
@@ -701,7 +709,7 @@ export function structuralProblems(layout: SizedLayout): string[] {
  * What is wrong with a stack of more than one size, if anything: the layout stacks only identical
  * bins (it was switched back, or the stack came with imported data), or its sizes take different lids.
  */
-export function mixedProblem(layout: SizedLayout, c: Column): string | null {
+function mixedProblem(layout: SizedLayout, c: Column): string | null {
   if (c.kind !== 'stack' || !isMixed(c)) return null;
   const check = stackable(layout, c.bins.map((b) => b.typeId));
   if (check.ok) return null;

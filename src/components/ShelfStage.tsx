@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { createPortal } from 'react-dom';
 import { blurActive } from '../app/focus';
 import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
-import { columnDims, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
+import { columnDims, showsIds, sortedColumns, stackCode, typeOf, usableHeight, type DropResult } from '../model/rules';
 import { fmt, len, fromUnits, rulerSteps, toUnits } from '../model/units';
 import type { SizedLayout, Selection, Shelf } from '../model/types';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
@@ -488,7 +488,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                   const y = g.stripBottom - h;
                   const deep = d.d > shelf.d + EPS;
                   const sel = selectedColId === c.id;
-                  const name = c.kind === 'item' ? c.item.label || 'Custom item' : `${typeOf(layout, c).code}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}`;
+                  const name = c.kind === 'item' ? c.item.label || 'Custom item' : `${stackCode(layout, c)}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}${c.turned ? ', turned' : ''}`;
                   // The number sits above the bar, in the room left behind it, or inside when the bar reaches the back.
                   const inside = (stripH - h) * scale < PX.text + 4;
                   const full = len(d.d);

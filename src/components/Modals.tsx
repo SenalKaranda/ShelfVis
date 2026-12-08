@@ -2,15 +2,15 @@ import { fromUnits, getUnits, len, lenText, snapSteps, unitSymbol, unitWord } fr
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ParsedBackup } from '../model/backup';
-import { addBlank, binTypes, codeProblem, copyToMine, freeColor, setColor, setOwned, updateMine, usedTypes, type FileBinType, type MyBin } from '../model/bins';
-import { CATALOG } from '../model/catalog';
+import { addBlank, binTypes, codeProblem, copyToMine, freeColor, lidChoice, lidChoices, setColor, setLid, setOwned, updateMine, usedTypes, type FileBinType, type MyBin } from '../model/bins';
+import { CATALOG, LID_GROUPS, LINE_NAMES } from '../model/catalog';
 import { layoutName, uid } from '../model/defaults';
 import { exportCSV, exportText } from '../model/io';
 import type { LibraryEntry } from '../model/library';
 import { addItem, addShelf, addUnit, moveShelf, newItem, removeShelf, removeUnit, touch, updateShelf, updateUnit } from '../model/ops';
 import { countBins, showsIds, type Problem } from '../model/rules';
 import { binProblems, binRowNote, catalogCodeNote, emptyCopy, freeName, isNewSize } from '../model/setup';
-import type { CodeStyle, CustomItem, Layout, Settings } from '../model/types';
+import type { CodeStyle, CustomItem, Layout, Settings, StackingRule } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
 import type { BackupStatus } from '../state/useBackupState';
 import { BackupPane } from './BackupPane';
@@ -118,7 +118,8 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
         {reg.mine.length > 0 ? (
           <BinTypeTable types={rows('mine')} counts={counts} notes={notes} checkCode={(t, code) => codeProblem(reg.mine, t.id, code)}
             onChange={change} onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))}
-            onRemove={(t) => bins.remove(t.id)} />
+            onRemove={(t) => bins.remove(t.id)}
+            lids={{ choices: (t) => lidChoices(reg, t.id), value: (t) => lidChoice(reg, t.id), onSet: (t, value) => bins.resize(setLid(reg, t.id, value), `what ${t.code} stacks with`) }} />
         ) : (
           <p className="setup-empty">Add a bin here only if it is not in the lists below.</p>
         )}
@@ -126,6 +127,7 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
         <p className="hint">
           Use the <b>outside</b> size, including rims and lips. Width = across the front opening, depth = front to back. {getUnits() === 'cm' ? <>Sizes are in centimetres; millimetres work too (<code>375 mm</code>).</> : <>Fractions are fine (<code>14 3/4</code>).</>}
           <b> Stack overlap</b>: how far each bin sinks into the one below when stacked (0 if they sit fully on top).
+          <b> Stacks with</b>: another size that takes the same lid, so the two can be in one stack. It counts only in a layout whose <b>Placement rules</b> allow stacking boxes that share a lid.
           Changing a size changes it in every layout that uses it.
         </p>
       </section>
@@ -133,13 +135,19 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
         <section className="bin-group" key={line.id} aria-label={line.label}>
           <h4>{line.label} <span className="muted">built in: {line.bins.length} sizes, as the maker publishes them</span></h4>
           <BinTypeTable types={rows(line.id)} counts={counts} fixed
-            onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))} onCopy={copy} />
+            onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))} onCopy={copy} lids={{ said: sharesLidWith }} />
         </section>
       ))}
       <p className="hint">Built-in sizes cannot be changed. If your bin measures differently, <b>Copy to Custom bins</b> and correct the copy.</p>
       <Affiliation />
     </Modal>
   );
+}
+
+/** For a catalog size: the other sizes its maker says take the same lid ("S22L"), or nothing. */
+function sharesLidWith(t: BinRow): string {
+  const group = LID_GROUPS.find((g) => g.id === t.lid);
+  return group ? group.codes.filter((c) => c !== t.code).join(', ') : '';
 }
 
 /** Put the cursor in the code of a row that was just added (it is on the page once this event has been handled). */
@@ -221,7 +229,7 @@ export function BinSizeModal({ api, onClose }: { api: Api; onClose: () => void }
       }
     >
       <p className="hint">
-        For a bin you have several of that is in neither built-in list. Bins of one size stack on each other and are counted, and the size is there in every layout.
+        For a bin you have several of that is in no built-in list. Bins of one size stack on each other and are counted, and the size is there in every layout.
         For a one-off thing (a monitor, a bag), use <b>New → Item</b> instead.
       </p>
       <div className="bin-quick">
@@ -347,6 +355,19 @@ const CODE_STYLES: Array<{ value: CodeStyle; label: string; hint: ReactNode }> =
   },
 ];
 
+const STACKING: Array<{ value: StackingRule; label: string; hint: ReactNode }> = [
+  {
+    value: 'identical',
+    label: 'Stack only identical bins',
+    hint: <>A bin goes only on bins of its own size.</>,
+  },
+  {
+    value: 'lid',
+    label: 'Also stack boxes that share a lid',
+    hint: <>A box may also go on another size that takes the same lid, in any order: where the maker says so in writing (see <b>Stacks with</b> in Setup → Bins), or where you have said so for your own bins. Switching back leaves mixed stacks where they are and marks each as a problem.</>,
+  },
+];
+
 export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void }) {
   const s = api.layout.settings;
   const set = (patch: Partial<Settings>, what: string) => api.commitChecked(touch({ ...structuredClone(api.layout), settings: { ...s, ...patch } }), what);
@@ -378,10 +399,19 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
           </label>
         ))}
       </div>
+      <h4>Stacking</h4>
+      <div className="choices" role="radiogroup" aria-label="Stacking">
+        {STACKING.map((c) => (
+          <label key={c.value} className={'choice' + (s.stacking === c.value ? ' on' : '')}>
+            <input type="radio" name="stacking" checked={s.stacking === c.value} onChange={() => set({ stacking: c.value }, 'the stacking rule')} />
+            <span><b>{c.label}</b><span className="hint">{c.hint}</span></span>
+          </label>
+        ))}
+      </div>
       <h4>Fixed rules</h4>
       <ul className="hint">
         <li>Everything sits flush with the front of the shelf. Nothing goes behind anything else.</li>
-        <li>Bins only stack on identical bins (same type).</li>
+        <li>A stack or an item can be turned a quarter (Rotate, or <kbd>R</kbd>): its depth then goes across the front. A whole stack turns together.</li>
         <li>Custom items sit directly on a shelf. Nothing stacks on them.</li>
         <li>Nothing can be deeper than the shelf, or hang off its sides.</li>
       </ul>
@@ -662,6 +692,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['Double-click', 'Edit a bin’s label'],
     ['↑ / ↓', 'Previous / next shelf'],
     ['[ / ]', 'Same shelf on the previous / next unit'],
+    ['R', 'Rotate what’s selected a quarter (a whole stack turns together)'],
     ['V', 'Show / hide the depth strip'],
     ['+ / − / 0', 'Zoom in / out / fit'],
     ['Drag empty space', 'Move around a zoomed shelf (or drag the frame in the small overview)'],
@@ -676,10 +707,12 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
         <li><b>Measure first.</b> The setup asked for your shelving; change it in <i>Setup → Rack & shelves</i>, with real outside dimensions. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
-        <li><b>Bin sizes are built in.</b> The ReadySpace and AkroBins sizes are always there, in every layout. <i>Setup → Bins</i> is where you say how many of each size you own: one count per size, which every layout’s plan is checked against. If a built-in bin measures differently, <i>Copy to Custom bins</i> there and correct the copy.</li>
+        <li><b>Bin sizes are built in.</b> The {LINE_NAMES} sizes are always there, in every layout. <i>Setup → Bins</i> is where you say how many of each size you own: one count per size, which every layout’s plan is checked against. If a built-in bin measures differently, <i>Copy to Custom bins</i> there and correct the copy.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
-        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which built-in lines are shown (ReadySpace, AkroBins); unticking one hides its cards, never the bins on your shelves. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
-        <li><b>Anything of your own</b> is under <i>Custom</i>, in every layout, and is clicked or dragged like the cards under <i>Add</i>. <i>Custom → New → Bin size</i> is for a bin that is in neither built-in list: its bins stack on each other and are counted, like the built-in ones. The pencil on its card opens <i>Setup → Bins</i>, where a size is changed. <i>Custom → New → Item</i> is for a one-off thing that isn't a bin (a monitor, a bag): nothing is stacked on it, and each one placed is its own item.</li>
+        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which built-in lines are shown ({LINE_NAMES}); unticking one hides its cards, never the bins on your shelves. A line’s heading folds its cards away. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
+        <li><b>Turn things.</b> <i>Rotate</i> (or <kbd>R</kbd>) turns the selected stack or item a quarter, so its depth is across the front. A new bin or item that is too deep for the shelf, but fits turned, is put down turned, and a message says so. Open-fronted bins can be turned too: the opening then faces the side.</li>
+        <li><b>Mixed stacks.</b> Bins stack only on their own size, unless <i>Setup → Placement rules</i> also allows boxes that share a lid: then a box may go on another size its maker says takes the same lid.</li>
+        <li><b>Anything of your own</b> is under <i>Custom</i>, in every layout, and is clicked or dragged like the cards under <i>Add</i>. <i>Custom → New → Bin size</i> is for a bin that is in no built-in list: its bins stack on each other and are counted, like the built-in ones. The pencil on its card opens <i>Setup → Bins</i>, where a size is changed. <i>Custom → New → Item</i> is for a one-off thing that isn't a bin (a monitor, a bag): nothing is stacked on it, and each one placed is its own item.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
       </ol>

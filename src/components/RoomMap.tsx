@@ -1,6 +1,6 @@
 import { useUnits } from '../state/useUnits';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { columnDims, freeWidth, typeOf } from '../model/rules';
+import { columnDims, freeWidth, stackBoxes } from '../model/rules';
 import { fmt, len, unitWord } from '../model/units';
 import type { SizedLayout } from '../model/types';
 import { FONT } from '../render/RackDrawing';
@@ -113,10 +113,8 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                         if (c.kind === 'item') {
                           return <rect key={c.id} x={POST + c.x} y={floor - d.h} width={d.w} height={d.h} rx={0.6} fill={c.item.color} opacity={0.55} />;
                         }
-                        const t = typeOf(layout, c);
-                        const pitch = Math.max(0.1, t.h - Math.max(0, t.overlap));
-                        return c.bins.map((b, i) => (
-                          <rect key={b.id} x={POST + c.x + 0.25} y={floor - i * pitch - t.h + 0.35} width={Math.max(0.5, t.w - 0.5)} height={Math.max(0.5, t.h - 0.5)} rx={0.6} fill={b.color ?? t.color} />
+                        return stackBoxes(layout, c).map((box) => (
+                          <rect key={box.bin.id} x={POST + c.x + box.dx + 0.25} y={floor - box.y - box.h + 0.35} width={Math.max(0.5, box.w - 0.5)} height={Math.max(0.5, box.h - 0.5)} rx={0.6} fill={box.bin.color ?? box.type.color} />
                         ));
                       })}
                       <rect x={0} y={floor} width={w + POST * 2} height={BOARD} fill={th.board} />

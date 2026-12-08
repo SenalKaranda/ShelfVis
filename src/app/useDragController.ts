@@ -2,7 +2,7 @@ import { useCallback, useState, type RefObject } from 'react';
 import type { StageHandle } from '../components/ShelfStage';
 import { applyDrop } from '../model/ops';
 import type { OpResult } from '../model/ops';
-import { autoPlace, payloadInfo, resolveDrop, type DragPayload, type DropResult } from '../model/rules';
+import { autoPlace, payloadInfo, resolveDrop, turnedToFit, turnToFit, type DragPayload, type DropResult } from '../model/rules';
 import type { SizedLayout } from '../model/types';
 import { useLatest } from '../state/useLatest';
 import { blurActive, swallowNextClick } from './focus';
@@ -84,6 +84,8 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
       const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'column' ? [payload.columnId] : []);
       const s = {
         active: false, result: null as DropResult | null, where: null as DragUI['where'], spring: null as string | null, springTimer: 0,
+        /** What would be dropped: the payload, or (something new, over a shelf it is too deep for) the payload turned to fit. */
+        payload,
         sx: e.clientX, sy: e.clientY,
       };
 
@@ -99,15 +101,20 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         let mini: string | null = null;
         s.result = null;
         s.where = null;
+        s.payload = payload;
         const hit = stage()?.hitTest(ev.clientX, ev.clientY) ?? null;
         if (hit) {
-          s.result = resolveDrop(L, payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grabDX, y: hit.y });
+          s.payload = turnToFit(L, payload, hit.shelfId);
+          // Turned, it is as wide as it was deep: it stays under the pointer by its middle.
+          const grab = s.payload === payload ? grabDX : (payloadInfo(L, s.payload)?.w ?? 0) / 2;
+          s.result = resolveDrop(L, s.payload, { area: 'shelf', shelfId: hit.shelfId, x: hit.x - grab, y: hit.y });
           s.where = 'stage';
         } else {
           const el = document.elementFromPoint(ev.clientX, ev.clientY);
           mini = el?.closest('[data-mini-shelf]')?.getAttribute('data-mini-shelf') ?? null;
           if (mini) {
-            s.result = autoPlace(L, payload, mini);
+            s.payload = turnToFit(L, payload, mini);
+            s.result = autoPlace(L, s.payload, mini);
             s.where = 'mini';
           } else if (el?.closest('[data-hold-zone]')) {
             s.result = { ok: true, mode: 'holding' };
@@ -120,7 +127,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
           s.spring = mini;
           if (mini) s.springTimer = window.setTimeout(() => now().nav.springOpen(mini), SPRING_OPEN_MS);
         }
-        setDrag({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: info.d });
+        setDrag({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: (s.payload === payload ? info : payloadInfo(L, s.payload) ?? info).d });
       };
 
       const finish = (dropIt: boolean) => {
@@ -139,9 +146,11 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         if (!dropIt || !s.result) return;
         const { toast, land, nav } = now();
         if (!s.result.ok) return void toast(s.result.reason ?? WONT_FIT, 'error');
-        const r = applyDrop(layoutNow(), payload, s.result);
+        const r = applyDrop(layoutNow(), s.payload, s.result);
         if (!r.ok) return void toast(r.reason ?? WONT_FIT, 'error');
         const away = land(r, s.result.shelfId ?? null, isNew);
+        // Turned to fit, and standing on the floor that way (on a stack it stands as the stack does).
+        if (s.payload !== payload && s.result.mode === 'floor' && s.result.shelfId) toast(turnedToFit(layoutNow(), payload, s.result.shelfId));
         if (isNew && !away) nav.focusLabel();
       };
       const up = () => finish(true);

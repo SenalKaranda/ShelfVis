@@ -3,7 +3,7 @@
  * they also render to static markup for exports. Interactive elements carry
  * data-* attributes; the canvas handles events.
  */
-import { columnDims, freeWidth, showsIds, typeOf, usableHeight } from '../model/rules';
+import { columnDims, freeWidth, showsIds, stackBoxes, usableHeight } from '../model/rules';
 import { fmt, lenText, unitSymbol } from '../model/units';
 import type { Column, SizedLayout, Selection } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
@@ -116,42 +116,53 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: SizedLayout;
       </g>
     );
   }
-  const t = typeOf(layout, c);
-  const pitch = Math.max(0.1, t.h - Math.max(0, t.overlap));
   const stackSel = sel?.kind === 'column' && sel.columnId === c.id;
-  const totalH = columnDims(layout, c).h;
-  // The opening gives way when the bin is so small on screen that the label would not fit under it.
-  const mouth = Math.max(Math.min(t.h * 0.12, 0.5), Math.min(t.h * 0.3, 2, t.h - min * 1.3));
-  const inset = Math.min(0.45, t.w * 0.08);
-  const body = t.h - mouth;
-  const fit = { min, max: st.maxFont, ideal: Math.max(st.baseFont ?? 0, Math.min(body * 0.4, t.w * 0.15)) };
+  const whole = columnDims(layout, c);
+  const turned = !!c.turned;
   return (
-    <g data-col-id={c.id} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
-      {c.bins.map((b, i) => {
-        const y = floorY - i * pitch - t.h;
+    <g data-col-id={c.id} data-turned={turned ? '' : undefined} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
+      {stackBoxes(layout, c).map(({ bin: b, type: t, w, h, y: up, dx }) => {
+        const bx = x + dx;
+        const y = floorY - up - h;
         const k = binColors(b.color ?? t.color, th);
         const isSel = sel?.kind === 'bin' && sel.binId === b.id;
         const hl = st.highlightIds?.has(b.id);
         const firstContent = b.contents.split('\n').find((l) => l.trim()) ?? '';
+        // What is at the top of the bin's face: a lid (boxes that have one), or the opening. An open-fronted
+        // bin turned a quarter shows its side: the opening is a sliver down one edge. The band gives way when
+        // the bin is so small on screen that the label would not fit under it.
+        const side = turned && !!t.frontOpening;
+        const band = side ? 0 : t.lidded ? Math.min(h * 0.14, 0.9, Math.max(0.25, h - min * 1.3)) : Math.max(Math.min(h * 0.12, 0.5), Math.min(h * 0.3, 2, h - min * 1.3));
+        const inset = Math.min(0.45, w * 0.08);
+        const body = h - band;
+        const fit = { min, max: st.maxFont, ideal: Math.max(st.baseFont ?? 0, Math.min(body * 0.4, w * 0.15)) };
         // The label (or, without one, the type code), then the ID, then (in exports) the first line of contents: as many as fit.
-        const lines = fitLabel(b.label || t.code, st.ids ? b.ref : null, st.extras && b.label ? firstContent : null, t.w - 0.6, body - 0.1, fit);
+        const lines = fitLabel(b.label || t.code, st.ids ? b.ref : null, st.extras && b.label ? firstContent : null, w - 0.6, body - 0.1, fit);
         return (
           <g key={b.id} data-bin-id={b.id} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(b.id) ? 0.3 : 1}>
-            <title>{`${st.ids ? `${b.ref} · ` : ''}${b.label || '(no label)'} — ${t.name}${b.contents ? '\n' + b.contents : ''}`}</title>
-            <rect x={x} y={y} width={t.w} height={t.h} rx={0.4} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
-            {/* the front opening */}
-            <path
-              d={`M ${x + inset} ${y + 0.3} H ${x + t.w - inset} V ${y + mouth * 0.5} Q ${x + t.w - inset} ${y + mouth} ${x + t.w - inset - mouth * 0.45} ${y + mouth} H ${x + inset + mouth * 0.45} Q ${x + inset} ${y + mouth} ${x + inset} ${y + mouth * 0.5} Z`}
-              fill={k.mouth} opacity={th.dark ? 0.95 : 0.9} />
-            {lines && <Label lines={lines} cx={x + t.w / 2} cy={y + mouth + body / 2} ink={k.text} dim={k.textDim} plain={!b.label} />}
+            <title>{`${st.ids ? `${b.ref} · ` : ''}${b.label || '(no label)'} — ${t.name}${turned ? ' (turned)' : ''}${b.contents ? '\n' + b.contents : ''}`}</title>
+            <rect x={bx} y={y} width={w} height={h} rx={0.4} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
+            {side ? (
+              <rect data-side-opening="" x={bx + w - Math.min(0.5, w * 0.1) - 0.15} y={y + 0.3} width={Math.min(0.5, w * 0.1)} height={Math.max(0.1, h - 0.6)} rx={0.15} fill={k.mouth} opacity={th.dark ? 0.95 : 0.9} />
+            ) : t.lidded ? (
+              <>
+                <rect data-lid="" x={bx} y={y} width={w} height={band} rx={Math.min(0.4, band / 2)} fill={k.mouth} opacity={th.dark ? 0.8 : 0.6} />
+                <line x1={bx + 0.15} x2={bx + w - 0.15} y1={y + band} y2={y + band} stroke={k.stroke} strokeWidth={0.08} />
+              </>
+            ) : (
+              <path
+                d={`M ${bx + inset} ${y + 0.3} H ${bx + w - inset} V ${y + band * 0.5} Q ${bx + w - inset} ${y + band} ${bx + w - inset - band * 0.45} ${y + band} H ${bx + inset + band * 0.45} Q ${bx + inset} ${y + band} ${bx + inset} ${y + band * 0.5} Z`}
+                fill={k.mouth} opacity={th.dark ? 0.95 : 0.9} />
+            )}
+            {lines && <Label lines={lines} cx={bx + w / 2} cy={y + band + body / 2} ink={k.text} dim={k.textDim} plain={!b.label} />}
             {(isSel || hl) && (
-              <rect x={x - 0.2} y={y - 0.2} width={t.w + 0.4} height={t.h + 0.4} rx={0.55} fill="none" stroke={isSel ? th.select : th.highlight} strokeWidth={isSel ? 0.34 : 0.28} />
+              <rect x={bx - 0.2} y={y - 0.2} width={w + 0.4} height={h + 0.4} rx={0.55} fill="none" stroke={isSel ? th.select : th.highlight} strokeWidth={isSel ? 0.34 : 0.28} />
             )}
           </g>
         );
       })}
       {(stackSel || err) && (
-        <rect x={x - 0.35} y={floorY - totalH - 0.35} width={t.w + 0.7} height={totalH + 0.35} rx={0.6} fill="none"
+        <rect x={x - 0.35} y={floorY - whole.h - 0.35} width={whole.w + 0.7} height={whole.h + 0.35} rx={0.6} fill="none"
           stroke={err && !stackSel ? th.error : th.select} strokeWidth={0.3} strokeDasharray={stackSel ? undefined : '0.8 0.4'} style={{ pointerEvents: 'none' }} />
       )}
     </g>

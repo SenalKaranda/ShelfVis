@@ -1,6 +1,6 @@
 import { Copy, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { MyBin } from '../model/bins';
+import type { LidChoice, MyBin } from '../model/bins';
 import { len } from '../model/units';
 import { LengthField, MiniBin } from './ui';
 
@@ -51,6 +51,17 @@ export function BinTypeTable(p: {
   onColor?: (t: BinRow, color: string) => void;
   /** Copy a catalog size to Custom bins. */
   onCopy?: (t: BinRow) => void;
+  /**
+   * The "Stacks with" column: which other sizes take the same lid, so may be in one stack where a
+   * layout allows that. For the Custom bins a choice (`choices`, `value`, `onSet`); for a catalog
+   * line what the maker says, as text (`said`).
+   */
+  lids?: {
+    choices?: (t: BinRow) => LidChoice[];
+    value?: (t: BinRow) => string;
+    onSet?: (t: BinRow, value: string) => void;
+    said?: (t: BinRow) => string;
+  };
 }) {
   const full = !!p.counts;
   /** A width, depth or height field. */
@@ -68,7 +79,7 @@ export function BinTypeTable(p: {
         <thead>
           <tr>
             <th></th><th>Code</th><th>Name</th><th>Width</th><th>Depth</th><th>Height</th>
-            {full && <><th>Stack overlap</th><th>Owned</th><th>Colour</th><th>In plan</th></>}
+            {full && <><th>Stack overlap</th>{p.lids && <th title="Sizes that take the same lid, so can be in one stack. It counts only in a layout whose Placement rules allow stacking boxes that share a lid.">Stacks with</th>}<th>Owned</th><th>Colour</th><th>In plan</th></>}
             <th></th>
           </tr>
         </thead>
@@ -109,6 +120,17 @@ export function BinTypeTable(p: {
                         <LengthField name="Stack overlap" value={t.overlap} allowZero onCommit={(overlap) => p.onChange?.(t, { overlap }, `${t.code} stack overlap`)} width={84} />
                       )}
                     </td>
+                    {p.lids && (
+                      <td data-stacks-with="">
+                        {p.lids.choices ? (
+                          <select className="w-lid" aria-label={`${called} stacks with`} value={p.lids.value?.(t) ?? ''} onChange={(e) => p.lids!.onSet?.(t, e.target.value)}>
+                            {p.lids.choices(t).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                          </select>
+                        ) : (
+                          <span className="fixed-size">{p.lids.said?.(t) || '—'}</span>
+                        )}
+                      </td>
+                    )}
                     <td><LengthField name={`How many ${t.code} you own`} value={t.owned ?? null} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => p.onOwned?.(t, null)} onCommit={(owned) => p.onOwned?.(t, owned)} width={58} /></td>
                     <td><input type="color" value={t.color} onChange={(e) => p.onColor?.(t, e.target.value)} aria-label="Colour" /></td>
                     <td className="num">{p.counts?.get(t.id)?.total ?? 0}</td>
