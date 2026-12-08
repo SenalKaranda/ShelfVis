@@ -24,7 +24,7 @@ interface Props {
   layout: Layout;
   shelf: Shelf;
   theme: DrawTheme;
-  /** Show the depth strip under the front view. */
+  /** Show the depth strip above the front view. */
   showDepth: boolean;
   /** The inspector is open over the right edge: leave room to scroll things out from under it. */
   panel: boolean;
@@ -55,10 +55,13 @@ const PX = {
   bottom: 6,
   /** Ruler under the floor board: ticks, then the inch labels. */
   ruler: 28,
-  /** Depth strip: its caption line, then the bars. The bars' height stands for the full depth of the shelf. */
-  stripGap: 4,
+  /**
+   * Depth strip, above the front view: its caption line, then the bars, then a gap before the shelf.
+   * The bars' height stands for the full depth of the shelf.
+   */
   stripCaption: 18,
   strip: 48,
+  stripGap: 8,
   /** No text on the stage is drawn smaller than this. */
   text: 10,
   /** Labels on small bins are this size where they fit, and shrink towards `text` where they do not. */
@@ -93,7 +96,7 @@ function stageSize(layout: Layout, shelf: Shelf, showDepth: boolean) {
     inW: o.left + POST + shelf.w + POST + o.right,
     inH: o.top + (shelf.open ? 0.6 : BOARD) + shelf.h + BOARD,
     pxW: 2 * PX.side,
-    pxH: PX.top + PX.ruler + (showDepth ? PX.stripGap + PX.stripCaption + PX.strip : 0) + PX.bottom,
+    pxH: PX.top + (showDepth ? PX.stripCaption + PX.strip + PX.stripGap : 0) + PX.ruler + PX.bottom,
   };
 }
 
@@ -102,11 +105,13 @@ function stageGeo(shelf: Shelf, size: ReturnType<typeof stageSize>, scale: numbe
   const u = 1 / scale;
   const x0 = PX.side * u + size.o.left + POST;
   const W = size.inW + size.pxW * u;
-  const topY = PX.top * u + size.o.top + (shelf.open ? 0.6 : BOARD);
+  // Top to bottom: the depth strip (if shown), anything that sticks out above the shelf, the shelf, the ruler.
+  const stripTop = (PX.top + PX.stripCaption) * u;
+  const stripBottom = stripTop + PX.strip * u;
+  const frontTop = showDepth ? stripBottom + PX.stripGap * u : PX.top * u;
+  const topY = frontTop + size.o.top + (shelf.open ? 0.6 : BOARD);
   const floorY = topY + shelf.h;
   const rulerY = floorY + BOARD;
-  const stripTop = rulerY + (PX.ruler + PX.stripGap + PX.stripCaption) * u;
-  const stripBottom = stripTop + PX.strip * u;
   const H = size.inH + size.pxH * u;
   return { u, x0, W, H, topY, floorY, rulerY, stripTop, stripBottom, showDepth };
 }
@@ -217,11 +222,11 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       const G = gRef.current;
       const s = shelfRef.current;
       if (pt.x < G.x0 - POST - 1 || pt.x > G.x0 + s.w + POST + 1) return null;
-      const rulerEnd = G.rulerY + PX.ruler * G.u;
-      // front view
-      if (pt.y >= G.topY - BOARD - 1 && pt.y <= rulerEnd) return { shelfId: s.id, x: pt.x - G.x0, y: Math.max(0, G.floorY - pt.y) };
-      // depth strip → the floor at that x (or the top of an identical stack there)
-      if (G.showDepth && pt.y > rulerEnd && pt.y <= G.stripBottom + PX.bottom * G.u) return { shelfId: s.id, x: pt.x - G.x0, y: 1e3 };
+      // depth strip (caption included, and half the gap under it) → the floor at that x, or the top of an identical stack there
+      const stripEnd = G.showDepth ? G.stripBottom + (PX.stripGap / 2) * G.u : -Infinity;
+      if (G.showDepth && pt.y >= G.stripTop - PX.stripCaption * G.u && pt.y <= stripEnd) return { shelfId: s.id, x: pt.x - G.x0, y: 1e3 };
+      // front view, down to the end of the ruler
+      if (pt.y > stripEnd && pt.y >= G.topY - BOARD - 1 && pt.y <= G.rulerY + PX.ruler * G.u) return { shelfId: s.id, x: pt.x - G.x0, y: Math.max(0, G.floorY - pt.y) };
       return null;
     },
     edgeScroll(clientX, clientY) {
@@ -318,7 +323,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
             <rect x={frameL} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 1 : 2)} rx={0.3} fill={th.frame} />
             <rect x={frameR} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 1 : 2)} rx={0.3} fill={th.frame} />
             {!shelf.open && <rect x={frameL} y={g.topY - BOARD} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />}
-            <rect x={g.x0} y={g.topY} width={shelf.w} height={shelf.h}
+            <rect data-front="" x={g.x0} y={g.topY} width={shelf.w} height={shelf.h}
               fill={shelf.open ? th.shelfOpen : th.shelf} stroke={shelf.open ? th.shelfOpenStroke : 'none'} strokeWidth={0.12} strokeDasharray={shelf.open ? '0.8 0.5' : undefined} />
             {shelf.open && <Txt x={g.x0 + 7 * u} y={g.topY + 10 * u} s="OPEN TOP" size={text} weight={700} fill={th.inkDim} />}
             {layout.settings.headroom > 0 && (

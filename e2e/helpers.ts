@@ -94,7 +94,7 @@ export const toastButton = (page: Page, name: string): Locator => toasts(page).g
 export const topBar = (page: Page): Locator => page.locator('.topbar');
 /** The drawer for the selected bin, stack or item. Hidden while nothing is selected. */
 export const inspector = (page: Page): Locator => page.locator('.inspector-pane');
-/** The strip under the front view that shows how deep each thing reaches. */
+/** The strip above the front view that shows how deep each thing reaches. */
 export const depthStrip = (page: Page): Locator => page.locator('.stage-host [data-depth-strip]');
 export const depthToggle = (page: Page): Locator => page.getByRole('button', { name: 'Depth', exact: true });
 export const shelfSettings = (page: Page): Locator => page.getByRole('dialog', { name: 'Shelf settings' });

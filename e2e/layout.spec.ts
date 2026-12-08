@@ -188,6 +188,41 @@ test.describe('the depth strip', () => {
     await expect(depthStrip(page)).toHaveCount(0);
   });
 
+  test('sits above the shelf, in line with it; clicking a bar selects its column', async ({ page }) => {
+    await openWith(page);
+    await gotoShelf(page, SHELF.U1_T2);
+    const front = svg(page).locator('[data-front]');
+    const without = (await front.boundingBox())!;
+    await depthToggle(page).click();
+    const strip = (await depthStrip(page).boundingBox())!;
+    const shelf = (await front.boundingBox())!;
+    const ruler = (await svg(page).locator('[data-ruler]').boundingBox())!;
+    // top to bottom: the strip, the shelf, the ruler
+    expect(strip.y + strip.height).toBeLessThanOrEqual(shelf.y);
+    expect(shelf.y - (strip.y + strip.height)).toBeLessThan(40);
+    expect(ruler.y).toBeGreaterThanOrEqual(shelf.y + shelf.height);
+    // each bar is straight above the thing it stands for
+    const bars = depthStrip(page).locator('[data-depth-col]');
+    for (const i of [0, 4, 6]) {
+      const bar = (await bars.nth(i).locator('rect').first().boundingBox())!;
+      const column = (await stageColumns(page).nth(i).locator('rect').first().boundingBox())!;
+      expect(Math.abs(bar.x - column.x)).toBeLessThan(1.5);
+      expect(bar.y + bar.height).toBeLessThanOrEqual(shelf.y);
+    }
+    // the shelf is drawn the same width with the strip as without it
+    expect(Math.abs(shelf.width - without.width)).toBeLessThan(shelf.width * 0.12);
+
+    // a bar is a way to select its column, not something to drag
+    await bars.nth(4).locator('rect').first().click();
+    await expect(inspector(page).locator('.title-input')).toHaveValue('Work laptop');
+    await page.keyboard.press('Escape');
+    await bars.nth(6).locator('rect').first().click();
+    await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T2-C7');
+    // the space between the strip's caption and the top of the window is nothing: a click there deselects
+    await page.mouse.click(strip.x + strip.width / 2, strip.y - 14);
+    await expect(inspector(page)).toBeHidden();
+  });
+
   test('has one bar per column with its depth, keeps its height when zoomed, and marks what is too deep', async ({ page }) => {
     // Unit 1 › Tier 2 made 9" deep: the two laptops (10") and the MW stack (11") stick out the back.
     await openWith(page, demoWith((l) => { l.units[0].shelves[2].d = 9; }));
@@ -220,11 +255,21 @@ test.describe('the depth strip', () => {
     // 50" along the shelf, in the strip
     await dragTo(page, await centre(page.getByRole('button', { name: /^Add L bin/ })), { x: frame.x + 50 * scale, y: strip.y + strip.height - 10 });
     await expect(page.locator('.drag-ghost')).toHaveClass(/ok/);
+    await expect(page.locator('.drag-ghost')).toContainText('from the left');
     await page.mouse.up();
     await expectSaved(page, (l) => {
       const added = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'bt-l');
       expect(added?.x).toBeGreaterThan(40);
       expect(added?.x).toBeLessThan(52);
+    });
+    // over a stack of the same kind, the strip means "on top of it": the MT "Paper" at 16.75"
+    const paper = (await depthStrip(page).locator('[data-depth-col]').nth(1).boundingBox())!;
+    await dragTo(page, await centre(page.getByRole('button', { name: /^Add MT bin/ })), { x: paper.x + paper.width / 2, y: paper.y + paper.height / 2 });
+    await expect(page.locator('.drag-ghost')).toContainText('Stack it here');
+    await page.mouse.up();
+    await expectSaved(page, (l) => {
+      const stack = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'bt-mt');
+      expect(stack?.kind === 'stack' && stack.bins.length).toBe(2);
     });
   });
 });

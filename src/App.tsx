@@ -47,7 +47,7 @@ export default function App() {
   const { layout } = st;
   const nav = useNavigation(layout);
   const { shelfId, selection } = nav;
-  /** The depth strip under the front view. Off until asked for. */
+  /** The depth strip above the front view. Off until asked for. */
   const [depth, setDepth] = useState(() => readView().depth === true);
   /** Below 1280 px the room rail is a drawer over the stage: this says whether it is out. */
   const [railOpen, setRailOpen] = useState(false);
@@ -409,7 +409,7 @@ export default function App() {
               </div>
               <AlignGroup api={api} shelf={current.shelf} />
               <button className={'btn-toggle' + (depth ? ' on' : '')} aria-pressed={depth} onClick={() => setDepth((d) => !d)}
-                title="Show how deep each thing reaches, in a strip under the shelf (V)">
+                title="Show how deep each thing reaches, in a strip above the shelf (V)">
                 <Layers2 size={15} /> Depth
               </button>
               <div className="zoom" role="group" aria-label="Zoom">
