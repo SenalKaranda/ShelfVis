@@ -88,9 +88,14 @@ const near = (a: number, b: number) => Math.abs(a - b) < 0.0005;
 export const sameSize = (a: Size, b: Size): boolean =>
   codeKey(a.code) === codeKey(b.code) && near(a.w, b.w) && near(a.d, b.d) && near(a.h, b.h) && near(a.overlap || 0, b.overlap || 0);
 
-/** The catalog size that is exactly this one (code and all), if there is one. */
+/** The catalog size that is exactly this one (code and all, or the code it had before), if there is one. */
 export function catalogTwin(t: Size): BinType | undefined {
-  for (const line of CATALOG) for (const b of line.bins) if (sameSize({ ...b, overlap: 0 }, t)) return { ...b, group: line.id, overlap: 0, owned: null };
+  for (const line of CATALOG) {
+    for (const { oldCode, ...b } of line.bins) {
+      const twin = sameSize({ ...b, overlap: 0 }, t) || (oldCode !== undefined && sameSize({ ...b, code: oldCode, overlap: 0 }, t));
+      if (twin) return { ...b, group: line.id, overlap: 0, owned: null };
+    }
+  }
   return undefined;
 }
 

@@ -354,15 +354,15 @@ test.describe('bins of your own', () => {
     await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins', 'My bins']);
     await expect(addFilter(page)).toHaveText('All bins');
     await expect(addGroup(page, 'ReadySpace').locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
-    await expect(addGroup(page, 'AkroBins').locator('.bin-card-code')).toHaveText(['210', '220', '224', '230', '234', '235', '239', '240', '250', '255', '260', '270']);
+    await expect(addGroup(page, 'AkroBins').locator('.bin-card-code')).toHaveText(['30210', '30220', '30224', '30230', '30234', '30235', '30239', '30240', '30250', '30255', '30260', '30270']);
     await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
     await expect(addCards(page)).toHaveCount(20);
     const tote = (await savedBins(page))!.mine[0];
     expect([tote.code, tote.name, tote.w, tote.d, tote.h]).toEqual(['TOTE', 'Grey tote', 15, 21.25, 12.5]);
 
     // the shelf in view is 48 wide under 15 of clear height: an AkroBin, a ReadySpace bin and the tote stand side by side
-    await addCard(page, '239').click();
-    await expect(inspector(page)).toContainText('239 bin · AkroBins');
+    await addCard(page, '30239').click();
+    await expect(inspector(page)).toContainText('30239 bin · AkroBins');
     await addCard(page, 'XL').click();
     await expect(inspector(page)).toContainText('XL bin · ReadySpace');
     await addCard(page, 'TOTE').click();
@@ -375,7 +375,7 @@ test.describe('bins of your own', () => {
     // nothing is wrong with any of them
     await expect(page.locator('.rail .problems li')).toHaveCount(0);
     // the cards count what is planned
-    for (const code of ['239', 'XL', 'TOTE']) await expect(addCard(page, code).locator('.bin-card-n')).toHaveText('1');
+    for (const code of ['30239', 'XL', 'TOTE']) await expect(addCard(page, code).locator('.bin-card-n')).toHaveText('1');
     await page.reload();
     await expect(stageBins(page)).toHaveCount(3);
     await expect(addCards(page)).toHaveCount(20);
@@ -391,11 +391,11 @@ test.describe('bins of your own', () => {
     await expect(setup(page).locator('.setup-foot .field-err')).toHaveText('Fill in what is marked in red.');
     // the cursor goes to the first of the two
     await expect(codes.nth(0)).toBeFocused();
-    await codes.nth(1).fill('239');
+    await codes.nth(1).fill('30239');
     await expect(setup(page).locator('.field-err')).toHaveCount(0);
-    await expect(binRows(page).nth(1).locator('.field-note')).toHaveText('AkroBins also uses the code 239. Yours is listed under My bins.');
+    await expect(binRows(page).nth(1).locator('.field-note')).toHaveText('AkroBins also uses the code 30239. Yours is listed under My bins.');
     await next(page).click();
-    await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 2 sizes of your own (CRATE, 239)`);
+    await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 2 sizes of your own (CRATE, 30239)`);
   });
 
   test('no bins of one’s own is fine: "Skip for now", and one can be added in the app later', async ({ page }) => {

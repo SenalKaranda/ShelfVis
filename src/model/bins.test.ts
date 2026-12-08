@@ -179,11 +179,28 @@ describe('what counts as the same size', () => {
 
   it('a size is a catalog size only when all of it matches, code included', () => {
     expect(catalogTwin({ code: 'xl', w: 16.5, d: 14.75, h: 7, overlap: 0 })).toMatchObject({ id: 'rs-xl', group: 'readyspace' });
-    expect(catalogTwin({ code: '250', w: 16.5, d: 14.75, h: 7, overlap: 0 })).toMatchObject({ id: 'akro-30250', group: 'akrobins' });
+    expect(catalogTwin({ code: '30250', w: 16.5, d: 14.75, h: 7, overlap: 0 })).toMatchObject({ id: 'akro-30250', code: '30250', group: 'akrobins' });
+    // the short code AkroBins had before (250) still means that size, and the old code is not carried along
+    const old = catalogTwin({ code: '250', w: 16.5, d: 14.75, h: 7, overlap: 0 });
+    expect(old).toMatchObject({ id: 'akro-30250', code: '30250' });
+    expect(old).not.toHaveProperty('oldCode');
+    expect(catalogTwin({ code: '250', w: 16.5, d: 14.75, h: 6, overlap: 0 })).toBeUndefined();
     // the same numbers under another code, the code with other numbers, or with an overlap: a size of one's own
     expect(catalogTwin({ code: 'BIG', w: 16.5, d: 14.75, h: 7, overlap: 0 })).toBeUndefined();
     expect(catalogTwin({ code: 'XL', w: 16.375, d: 14.75, h: 7, overlap: 0 })).toBeUndefined();
     expect(catalogTwin({ code: 'XL', w: 16.5, d: 14.75, h: 7, overlap: 0.5 })).toBeUndefined();
+  });
+});
+
+describe('sizes saved with the short AkroBin codes', () => {
+  it('a layout whose AkroBins were added under the old codes (bt-239, code 239) gets the built-in AkroBins, not copies in My bins', () => {
+    const r = adoptTypes(emptyBins(), [
+      { id: 'bt-239', code: '239', name: 'AkroBin 30239', w: 8.25, d: 10.875, h: 7, overlap: 0, owned: 4, color: '#db2777' },
+      { id: 'bt-210', code: '210', name: 'AkroBin 30210', w: 4.125, d: 5.375, h: 3, overlap: 0, owned: null, color: '#ca8a04' },
+    ]);
+    expect(r.registry.mine).toEqual([]);
+    expect([...r.ids]).toEqual([['bt-239', 'akro-30239'], ['bt-210', 'akro-30210']]);
+    expect(r.registry.owned).toEqual({ 'akro-30239': 4 });
   });
 });
 

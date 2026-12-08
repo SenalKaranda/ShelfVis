@@ -54,7 +54,7 @@ test.describe('ADD', () => {
   test('the checklist names each group with its number of sizes; unticking one hides its cards and nothing else, and is remembered', async ({ page }) => {
     await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
     await gotoShelf(page, SHELF.U3_T2);
-    await place(page, '239');
+    await place(page, '30239');
     await place(page, 'XL');
     await place(page, 'TOTE');
     await expect(stageBins(page)).toHaveCount(3);
@@ -73,15 +73,15 @@ test.describe('ADD', () => {
     await expect(addGroup(page, 'AkroBins')).toHaveCount(0);
     await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'My bins']);
     await expect(addCards(page)).toHaveCount(8);
-    await expect(addCard(page, '239')).toHaveCount(0);
+    await expect(addCard(page, '30239')).toHaveCount(0);
     // the AkroBin on the shelf is still there, and still an AkroBin
     await expect(stageBins(page)).toHaveCount(3);
     await page.keyboard.press('Escape');
     await expect(checklist(page)).toHaveCount(0);
     await expect(addFilter(page)).toBeFocused();
     await expect(addFilter(page)).toHaveText('ReadySpace, My bins');
-    await stageBins(page).filter({ hasText: '239' }).click();
-    await expect(inspector(page)).toContainText('239 bin · AkroBins · 8.25×10.875×7 in');
+    await stageBins(page).filter({ hasText: '30239' }).click();
+    await expect(inspector(page)).toContainText('30239 bin · AkroBins · 8.25×10.875×7 in');
     await page.keyboard.press('Escape');
     await expectSaved(page, (l) => expect(l.units[2].shelves[2].columns.map((c) => c.kind === 'stack' && c.typeId)).toEqual(['akro-30239', 'rs-xl', TOTE.id]));
 
@@ -97,7 +97,7 @@ test.describe('ADD', () => {
     await switchTo(page, 'Demo storage room');
     await gotoShelf(page, SHELF.U3_T2);
     await expect(stageBins(page)).toHaveCount(3);
-    await expect(stageBins(page).filter({ hasText: '239' })).toHaveCount(1);
+    await expect(stageBins(page).filter({ hasText: '30239' })).toHaveCount(1);
 
     // nothing ticked says so; ticking a group brings its cards back
     await addFilter(page).click();
@@ -111,7 +111,7 @@ test.describe('ADD', () => {
     await page.locator('.crumb-unit').click();
     await expect(checklist(page)).toHaveCount(0);
     await expect(addFilter(page)).toHaveText('AkroBins');
-    await expect(planned(page, '239')).toHaveText('1');
+    await expect(planned(page, '30239')).toHaveText('1');
     await expect(stageBins(page)).toHaveCount(3);
   });
 });
@@ -174,22 +174,22 @@ test.describe('My bins', () => {
     await expect(page.locator('.rail .problems li.warning')).toHaveText(['XL: plan uses 9 but you own 6 (need 3 more).']);
     await newLayout(page);
     await expect(planned(page, 'XL')).toHaveText('0/6');
-    await expect(planned(page, '239')).toHaveText('0');
+    await expect(planned(page, '30239')).toHaveText('0');
 
     await openSetup(page, 'Bins');
     const xl = binRow(page, 'ReadySpace', 'XL');
     await expect(xl.getByLabel('How many XL you own')).toHaveValue('6');
     await setNumber(xl.getByLabel('How many XL you own'), '12');
-    await setNumber(binRow(page, 'AkroBins', '239').getByLabel('How many 239 you own'), '4');
+    await setNumber(binRow(page, 'AkroBins', '30239').getByLabel('How many 30239 you own'), '4');
     await xl.getByLabel('Colour').fill('#dc2626');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(planned(page, 'XL')).toHaveText('0/12');
-    await expect(planned(page, '239')).toHaveText('0/4');
+    await expect(planned(page, '30239')).toHaveText('0/4');
 
     // the first layout counts its own plan against the same numbers
     await switchTo(page, 'Demo storage room');
     await expect(planned(page, 'XL')).toHaveText('9/12');
-    await expect(planned(page, '239')).toHaveText('0/4');
+    await expect(planned(page, '30239')).toHaveText('0/4');
     await expect(page.locator('.rail .problems li.warning')).toHaveCount(0);
     expect(await savedBins(page)).toEqual({ mine: [], owned: { 'rs-xl': 12, 'rs-s': 20, 'akro-30239': 4 }, colors: { 'rs-xl': '#dc2626' } });
     await expect(addCard(page, 'XL').locator('.glyph [fill="#dc2626"]').first()).toBeAttached();
@@ -299,28 +299,28 @@ test.describe('My bins', () => {
 
     // built-in sizes have nothing to type a size into; a copy under My bins does
     await expect(binsSection(page, 'AkroBins').getByRole('textbox', { name: 'Code' })).toHaveCount(0);
-    await expect(binRow(page, 'AkroBins', '239').locator('.fixed-size')).toHaveText(['8.25″', '10.875″', '7″', '0″']);
-    await dialogs(page).getByRole('button', { name: 'Copy 239 to My bins' }).click();
-    await expect(toastText(page).last()).toHaveText('Copied 239 to My bins. Correct its sizes there.');
+    await expect(binRow(page, 'AkroBins', '30239').locator('.fixed-size')).toHaveText(['8.25″', '10.875″', '7″', '0″']);
+    await dialogs(page).getByRole('button', { name: 'Copy 30239 to My bins' }).click();
+    await expect(toastText(page).last()).toHaveText('Copied 30239 to My bins. Correct its sizes there.');
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(2).getByLabel('Code')).toBeFocused();
-    await expect(rows.nth(2).getByLabel('Code')).toHaveValue('239');
+    await expect(rows.nth(2).getByLabel('Code')).toHaveValue('30239');
     await expect(rows.nth(2).getByLabel('Width')).toHaveValue('8.25');
-    await expect(rows.nth(2).locator('.field-note')).toHaveText('AkroBins also uses the code 239. Yours is listed under My bins.');
+    await expect(rows.nth(2).locator('.field-note')).toHaveText('AkroBins also uses the code 30239. Yours is listed under My bins.');
     await setNumber(rows.nth(2).getByLabel('Width'), '8 1/8');
     // one of My bins is called XL already, so a copy of the built-in XL gets a code of its own
     await dialogs(page).getByRole('button', { name: 'Copy XL to My bins' }).click();
     await expect(toastText(page).last()).toHaveText('Copied XL to My bins as XL-2. Correct its sizes there.');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    expect((await savedBins(page))!.mine.map((m) => [m.code, m.w, m.d, m.h])).toEqual([['TOTE', 15, 21.25, 12.5], ['XL', 10, 10, 5], ['239', 8.125, 10.875, 7], ['XL-2', 16.5, 14.75, 7]]);
+    expect((await savedBins(page))!.mine.map((m) => [m.code, m.w, m.d, m.h])).toEqual([['TOTE', 15, 21.25, 12.5], ['XL', 10, 10, 5], ['30239', 8.125, 10.875, 7], ['XL-2', 16.5, 14.75, 7]]);
 
-    // Add and the inspector say which XL, and which 239, is which
+    // Add and the inspector say which XL, and which 30239, is which
     await expect(page.getByRole('button', { name: /^Add XL bin \(ReadySpace\), 16\.5 by 14\.75 by 7 inches/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Add 239 bin \(AkroBins\), 8\.25 by/ })).toBeVisible();
-    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE', 'XL', '239', 'XL-2']);
+    await expect(page.getByRole('button', { name: /^Add 30239 bin \(AkroBins\), 8\.25 by/ })).toBeVisible();
+    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE', 'XL', '30239', 'XL-2']);
     await gotoShelf(page, SHELF.U3_T2);
-    await page.getByRole('button', { name: /^Add 239 bin \(My bins\), 8\.125 by/ }).click();
-    await expect(inspector(page)).toContainText('239 bin · My bins · 8.125×10.875×7 in');
+    await page.getByRole('button', { name: /^Add 30239 bin \(My bins\), 8\.125 by/ }).click();
+    await expect(inspector(page)).toContainText('30239 bin · My bins · 8.125×10.875×7 in');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Add XL bin \(My bins\)/ }).click();
     await expect(inspector(page)).toContainText('XL bin · My bins · 10×10×5 in');
@@ -529,7 +529,7 @@ test.describe('files', () => {
     await openWith(page, DEMO, undefined, here);
     await gotoShelf(page, SHELF.U3_T2);
     await place(page, 'TOTE');
-    await place(page, '270');
+    await place(page, '30270');
     await showGroup(page, /^AkroBins/, false);
     await expectSaved(page, (l) => expect(l.units[2].shelves[2].columns).toHaveLength(2));
 
@@ -559,8 +559,8 @@ test.describe('files', () => {
     // and the AkroBin that was placed is on its shelf, though its group is not shown
     await gotoShelf(page, SHELF.U3_T2);
     await expect(stageBins(page)).toHaveCount(2);
-    await stageBins(page).filter({ hasText: '270' }).click();
-    await expect(inspector(page)).toContainText('270 bin · AkroBins · 16.5×18×11 in');
+    await stageBins(page).filter({ hasText: '30270' }).click();
+    await expect(inspector(page)).toContainText('30270 bin · AkroBins · 16.5×18×11 in');
     // no message about old sizes: there were none
     await expect(banner(page)).toHaveCount(0);
   });

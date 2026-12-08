@@ -21,6 +21,8 @@ export interface CatalogBin {
   d: number;
   h: number;
   color: string;
+  /** The code this size had before, if it changed: data saved with it still means this size. */
+  oldCode?: string;
 }
 
 export interface CatalogLine {
@@ -59,9 +61,9 @@ const READYSPACE: CatalogLine = {
 };
 
 /**
- * Akro-Mils AkroBins, by model number. The code is the model number without its "30" prefix
- * (30210 → 210), which is short enough to read on the smallest bin; the name and the id have the
- * whole number.
+ * Akro-Mils AkroBins, by model number. The code is the whole model number (30210), as it is
+ * printed on the bin and in every catalog. Until it was, the code was the number without its
+ * "30" (210): `oldCode` keeps that, so a size saved with it is still known as this one.
  *
  *  Line     https://akro-mils.com/products/storage-bins/akrobins-plastic-storage-bins/
  *  Catalog  https://akro-mils.com/wp-content/uploads/dlm_uploads/2024/12/Industrial-Catalog-2022-compressed.pdf
@@ -83,18 +85,18 @@ const AKROBINS: CatalogLine = {
   id: 'akrobins',
   label: 'AkroBins',
   bins: [
-    { id: 'akro-30210', code: '210', name: 'AkroBin 30210', w: 4.125, d: 5.375, h: 3, color: '#ca8a04' },
-    { id: 'akro-30220', code: '220', name: 'AkroBin 30220', w: 4.125, d: 7.375, h: 3, color: '#ea580c' },
-    { id: 'akro-30224', code: '224', name: 'AkroBin 30224', w: 4.125, d: 10.875, h: 4, color: '#dc2626' },
-    { id: 'akro-30230', code: '230', name: 'AkroBin 30230', w: 5.5, d: 10.875, h: 5, color: '#16a34a' },
-    { id: 'akro-30234', code: '234', name: 'AkroBin 30234', w: 5.5, d: 14.75, h: 5, color: '#65a30d' },
-    { id: 'akro-30235', code: '235', name: 'AkroBin 30235', w: 11, d: 10.875, h: 5, color: '#7c3aed' },
-    { id: 'akro-30239', code: '239', name: 'AkroBin 30239', w: 8.25, d: 10.875, h: 7, color: '#db2777' },
-    { id: 'akro-30240', code: '240', name: 'AkroBin 30240', w: 8.25, d: 14.75, h: 7, color: '#0891b2' },
-    { id: 'akro-30250', code: '250', name: 'AkroBin 30250', w: 16.5, d: 14.75, h: 7, color: '#2563eb' },
-    { id: 'akro-30255', code: '255', name: 'AkroBin 30255', w: 16.5, d: 10.875, h: 5, color: '#0d9488' },
-    { id: 'akro-30260', code: '260', name: 'AkroBin 30260', w: 11, d: 18, h: 10, color: '#9333ea' },
-    { id: 'akro-30270', code: '270', name: 'AkroBin 30270', w: 16.5, d: 18, h: 11, color: '#475569' },
+    { id: 'akro-30210', code: '30210', oldCode: '210', name: 'AkroBin 30210', w: 4.125, d: 5.375, h: 3, color: '#ca8a04' },
+    { id: 'akro-30220', code: '30220', oldCode: '220', name: 'AkroBin 30220', w: 4.125, d: 7.375, h: 3, color: '#ea580c' },
+    { id: 'akro-30224', code: '30224', oldCode: '224', name: 'AkroBin 30224', w: 4.125, d: 10.875, h: 4, color: '#dc2626' },
+    { id: 'akro-30230', code: '30230', oldCode: '230', name: 'AkroBin 30230', w: 5.5, d: 10.875, h: 5, color: '#16a34a' },
+    { id: 'akro-30234', code: '30234', oldCode: '234', name: 'AkroBin 30234', w: 5.5, d: 14.75, h: 5, color: '#65a30d' },
+    { id: 'akro-30235', code: '30235', oldCode: '235', name: 'AkroBin 30235', w: 11, d: 10.875, h: 5, color: '#7c3aed' },
+    { id: 'akro-30239', code: '30239', oldCode: '239', name: 'AkroBin 30239', w: 8.25, d: 10.875, h: 7, color: '#db2777' },
+    { id: 'akro-30240', code: '30240', oldCode: '240', name: 'AkroBin 30240', w: 8.25, d: 14.75, h: 7, color: '#0891b2' },
+    { id: 'akro-30250', code: '30250', oldCode: '250', name: 'AkroBin 30250', w: 16.5, d: 14.75, h: 7, color: '#2563eb' },
+    { id: 'akro-30255', code: '30255', oldCode: '255', name: 'AkroBin 30255', w: 16.5, d: 10.875, h: 5, color: '#0d9488' },
+    { id: 'akro-30260', code: '30260', oldCode: '260', name: 'AkroBin 30260', w: 11, d: 18, h: 10, color: '#9333ea' },
+    { id: 'akro-30270', code: '30270', oldCode: '270', name: 'AkroBin 30270', w: 16.5, d: 18, h: 11, color: '#475569' },
   ],
 };
 

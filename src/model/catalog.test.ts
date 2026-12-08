@@ -23,23 +23,27 @@ describe('the built-in catalog', () => {
     });
   });
 
-  it('AkroBins: the twelve sizes of the line, coded by model number without its "30"', () => {
+  it('AkroBins: the twelve sizes of the line, coded by their whole model number', () => {
     expect(AKROBINS.label).toBe('AkroBins');
     expect(sizes(AKROBINS)).toEqual({
-      '210': [4.125, 5.375, 3],
-      '220': [4.125, 7.375, 3],
-      '224': [4.125, 10.875, 4],
-      '230': [5.5, 10.875, 5],
-      '234': [5.5, 14.75, 5],
-      '235': [11, 10.875, 5],
-      '239': [8.25, 10.875, 7],
-      '240': [8.25, 14.75, 7],
-      '250': [16.5, 14.75, 7],
-      '255': [16.5, 10.875, 5],
-      '260': [11, 18, 10],
-      '270': [16.5, 18, 11],
+      '30210': [4.125, 5.375, 3],
+      '30220': [4.125, 7.375, 3],
+      '30224': [4.125, 10.875, 4],
+      '30230': [5.5, 10.875, 5],
+      '30234': [5.5, 14.75, 5],
+      '30235': [11, 10.875, 5],
+      '30239': [8.25, 10.875, 7],
+      '30240': [8.25, 14.75, 7],
+      '30250': [16.5, 14.75, 7],
+      '30255': [16.5, 10.875, 5],
+      '30260': [11, 18, 10],
+      '30270': [16.5, 18, 11],
     });
-    for (const t of AKROBINS.bins) expect(t.name).toBe(`AkroBin 30${t.code}`);
+    for (const t of AKROBINS.bins) {
+      expect(t.name).toBe(`AkroBin ${t.code}`);
+      // the code it had before: data saved with it is still this size (bins.ts, catalogTwin)
+      expect(t.oldCode).toBe(t.code.slice(2));
+    }
   });
 
   it('every entry has an id that says what it is, and the ids never change', () => {
@@ -71,7 +75,7 @@ describe('the built-in catalog', () => {
 
   it('says which lines have a code, however it is typed', () => {
     expect(catalogLinesWithCode('xl ').map((l) => l.label)).toEqual(['ReadySpace']);
-    expect(catalogLinesWithCode('250').map((l) => l.label)).toEqual(['AkroBins']);
+    expect(catalogLinesWithCode('30250').map((l) => l.label)).toEqual(['AkroBins']);
     expect(catalogLinesWithCode('TOTE')).toEqual([]);
     expect(catalogLinesWithCode('')).toEqual([]);
   });

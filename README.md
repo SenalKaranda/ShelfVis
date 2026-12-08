@@ -32,7 +32,7 @@ The small "dev: load defaults" link on the setup is for development: it loads fo
 
 ## Features
 
-- **Bin sizes are built in:** the seven ReadySpace stacking bins (XS to XL) and the twelve AkroBins (30210 to 30270), with the makers' published outside sizes. They are under **Add** in every layout and cannot be edited.
+- **Bin sizes are built in:** the seven ReadySpace stacking bins (XS to XL) and the twelve AkroBins (30210 to 30270, coded by their model number), with the makers' published outside sizes. AkroBins saved under the short codes of earlier versions (210, 239…) are recognised as these. They are under **Add** in every layout and cannot be edited.
 - **My bins:** sizes of your own, for bins in neither list. They are kept beside the layouts, not in them, so every layout has them, and changing a size changes it everywhere (ShelfVis asks first if bins would stop fitting, and says in which layouts). A code is used once among My bins; it may equal a built-in code, and the two are then told apart by their group.
 - **Add:** one card per size, grouped under ReadySpace, AkroBins and My bins. The list at the top ticks which groups are shown, for example only the brand you own. It is a preference of the browser: it changes what is offered, never what is on the shelves.
 - **Setup → Bins:** the place to manage sizes. Under My bins: **Add a bin**, edit, delete. Under each built-in line: the sizes as published, how many you own, a colour, and **Copy to My bins** for a bin that measures differently. A size that still has bins in any layout cannot be deleted; the message says which layouts and how many. Sizes accept tape-measure fractions such as `14 3/4`.

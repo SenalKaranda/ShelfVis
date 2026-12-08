@@ -798,13 +798,13 @@ test.describe('the rail', () => {
     // the first row of cards is whole even here
     await expect(addCard(page, 'XL')).toBeInViewport({ ratio: 1 });
     // the title and the checklist stay where they are, and the last card can still be reached and used
-    await expect(addCard(page, '270')).not.toBeInViewport();
+    await expect(addCard(page, '30270')).not.toBeInViewport();
     await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-    await expect(addCard(page, '270')).toBeInViewport();
+    await expect(addCard(page, '30270')).toBeInViewport();
     await expect(rail(page).locator('.rail-add .rail-title')).toBeInViewport();
     await expect(rail(page).getByRole('button', { name: /^Bins shown under Add/ })).toBeInViewport();
     await gotoShelf(page, SHELF.U2_T2);
-    await addCard(page, '270').click();
+    await addCard(page, '30270').click();
     await expect(stageBins(page)).toHaveCount(1);
   });
 
