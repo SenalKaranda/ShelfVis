@@ -1,10 +1,17 @@
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Download, type Locator, type Page } from '@playwright/test';
+import { defaultLayout } from '../src/model/defaults';
 import type { Layout } from '../src/model/types';
 import demoLayout from './fixtures/demo.shelfvis.json' with { type: 'json' };
 
 /** Keys the app keeps in localStorage. */
 export const STORE_KEY = 'shelfvis.v1';
-const HELP_KEY = 'shelfvis.help-seen';
+export const LIBRARY_KEY = 'shelfvis.custom.v1';
+/** What the app remembers about backups: when the last full one was, whether anything changed since, and a snooze. */
+export const BACKUP_KEY = 'shelfvis.backup';
+
+const DAY = 24 * 60 * 60 * 1000;
+/** What BACKUP_KEY holds for someone whose last full backup was `days` ago. */
+export const backedUp = (days: number, changes = false) => ({ lastBackupAt: new Date(Date.now() - days * DAY).toISOString(), changes, snoozedUntil: null });
 
 /** The demo room: 4 units × 4 shelves, bins and items on Unit 1 and Unit 2 › T3, one stack in holding. */
 export const DEMO = demoLayout as unknown as Layout;
@@ -36,35 +43,42 @@ export const test = base.extend<{ pageErrors: string[] }>({
 });
 export { expect };
 
-/** Open the app as a brand-new visitor (empty storage, so the first-run help is showing). */
+/** The first-run setup page (also what "Run setup again" opens). */
+export const setup = (page: Page): Locator => page.locator('.setup');
+
+/** Open the app as a brand-new visitor: nothing is saved, so the setup is showing instead of the app. */
 export async function openFresh(page: Page) {
   await page.goto('/');
-  await expect(page.locator('.app')).toBeVisible();
+  await expect(setup(page)).toBeVisible();
+  await expect(page.locator('.app')).toHaveCount(0);
 }
 
-/** Open the app with one saved layout (the demo room unless given) and the first-run help already dismissed. */
-export async function openWith(page: Page, layout: Layout = DEMO) {
+/**
+ * Open the app as someone who has been here before: storage holds this layout (the demo room
+ * unless given) and nothing else. Their last full backup was today, so the backup reminder
+ * stays out of the way unless `backup` says otherwise.
+ */
+export async function openWith(page: Page, layout: Layout = DEMO, backup: object | null = backedUp(0)) {
   await page.goto('/');
   await page.evaluate(
-    ([storeKey, helpKey, l]) => {
+    ([storeKey, backupKey, l, b]) => {
       localStorage.clear();
-      localStorage.setItem(helpKey, '1');
       localStorage.setItem(storeKey, JSON.stringify({ activeId: l.id, layouts: [l] }));
+      if (b) localStorage.setItem(backupKey, JSON.stringify(b));
     },
-    [STORE_KEY, HELP_KEY, layout] as const,
+    [STORE_KEY, BACKUP_KEY, layout, backup] as const,
   );
   await page.reload();
   await expect(page.locator('.layout-switch-name')).toHaveText(layout.name);
 }
 
-/** Open the app with the default empty room and the first-run help already dismissed. */
+/**
+ * Open the app with an empty room: one unit of 70 × 22 (three 17" tiers under an open top), the
+ * ReadySpace bin sizes, nothing placed. It is what someone has who went through the setup with
+ * those answers; the setup itself is not shown.
+ */
 export async function openEmpty(page: Page) {
-  await page.goto('/');
-  await page.evaluate((helpKey) => {
-    localStorage.clear();
-    localStorage.setItem(helpKey, '1');
-  }, HELP_KEY);
-  await page.reload();
+  await openWith(page, defaultLayout());
   await expect(page.locator('.app')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
@@ -105,10 +119,21 @@ export async function openShelfSettings(page: Page) {
 }
 export const dialogs = (page: Page): Locator => page.getByRole('dialog');
 
-export async function openSetup(page: Page, item: 'Bin sizes' | 'Rack & shelves' | 'Placement rules') {
+export async function openSetup(page: Page, item: 'Bin sizes' | 'Rack & shelves' | 'Placement rules' | 'Run setup again…') {
   await page.getByRole('button', { name: 'Setup' }).click();
   await page.getByRole('menuitem', { name: item }).click();
   await expect(dialogs(page)).toHaveCount(1);
+}
+
+/** Everything the app has saved, as storage holds it right now. */
+export function savedStore(page: Page): Promise<{ activeId: string; layouts: Layout[] }> {
+  return page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), STORE_KEY);
+}
+
+/** Open Export → Backup & import. */
+export async function openBackupTab(page: Page) {
+  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('tab', { name: 'Backup & import' }).click();
 }
 
 /** The active layout as storage holds it right now. */
@@ -153,4 +178,36 @@ export async function dragTo(page: Page, from: Point, to: Point) {
   await page.mouse.move(from.x + 8, from.y - 8, { steps: 3 });
   await page.mouse.move(to.x, to.y, { steps: 10 });
   await expect(page.locator('.drag-ghost')).toBeVisible();
+}
+
+/** The bytes of a downloaded file. */
+export async function readDownload(download: Download): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Uint8Array);
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+/** Do something that starts a download, and return the file's name and text. */
+export async function downloadFrom(page: Page, action: () => Promise<unknown>): Promise<{ name: string; text: string }> {
+  const [download] = await Promise.all([page.waitForEvent('download'), action()]);
+  return { name: download.suggestedFilename(), text: new TextDecoder().decode(await readDownload(download)) };
+}
+
+/** Choose a file that exists only as text (a backup made in the test) in a file input, as if it had been picked from disk. */
+export async function chooseFile(input: Locator, name: string, text: string) {
+  await input.evaluate(
+    (el, [fileName, body]) => {
+      const picked = new DataTransfer();
+      picked.items.add(new File([body], fileName, { type: 'application/json' }));
+      (el as HTMLInputElement).files = picked.files;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    [name, text] as const,
+  );
 }

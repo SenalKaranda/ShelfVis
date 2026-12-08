@@ -277,7 +277,7 @@ test('switching to another layout clears the selection and opens that layout’s
   await gotoShelf(page, SHELF.U1_T3);
   await bin(page, 'Mice').click();
   await page.locator('.layout-switch').click();
-  await dialogs(page).getByRole('button', { name: 'New blank layout' }).click();
+  await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
   await dialogs(page).getByRole('button', { name: 'Done' }).click();
 
   await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');

@@ -1,24 +1,12 @@
-import type { Download, Page } from '@playwright/test';
-import { DEMO, dialogs, expect, openWith, test } from './helpers';
+import type { Page } from '@playwright/test';
+import { DEMO, dialogs, expect, openWith, readDownload, test } from './helpers';
 import type { Layout } from '../src/model/types';
 
 /** Click a button that starts a download and return the file's bytes. */
 async function grab(page: Page, button: string): Promise<{ name: string; bytes: Uint8Array; text: string }> {
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button }).click()]);
-  const bytes = await read(download);
+  const bytes = await readDownload(download);
   return { name: download.suggestedFilename(), bytes, text: new TextDecoder().decode(bytes) };
-}
-
-async function read(download: Download): Promise<Uint8Array> {
-  const chunks: Uint8Array[] = [];
-  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Uint8Array);
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.length;
-  }
-  return out;
 }
 
 /** The demo room with Unit 1 › Tier 3 lowered to 10", which leaves seven stacks too tall for it. */
@@ -67,11 +55,11 @@ test.describe('exports', () => {
     expect(lines.find((l) => l.includes('Network gear'))).toMatch(/^B-004,U1-T3-C1-L1,/);
   });
 
-  test('the backup download is the layout itself', async ({ page }) => {
+  test('the single-layout download is the layout itself', async ({ page }) => {
     await openWith(page);
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Backup & import' }).click();
-    const json = await grab(page, 'Download backup (.json)');
+    const json = await grab(page, 'Download this layout (.json)');
     expect(json.name).toMatch(/\.shelfvis\.json$/);
     const saved = JSON.parse(json.text);
     expect(saved.units).toEqual(DEMO.units);

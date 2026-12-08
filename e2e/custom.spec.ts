@@ -262,7 +262,7 @@ test.describe('the Custom library', () => {
   test('is the same list in every layout', async ({ page }) => {
     await openWithLibrary(page, [LAPTOP]);
     await page.locator('.layout-switch').click();
-    await dialogs(page).getByRole('button', { name: 'New blank layout' }).click();
+    await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
     await expect(names(page)).toHaveText(['Work laptop']);
@@ -289,8 +289,8 @@ test.describe('the Custom library', () => {
     await openWithLibrary(page, [MONITOR, LAPTOP]);
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Backup & import' }).click();
-    await expect(dialogs(page)).toContainText('The file holds this layout and your 2 saved custom items.');
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup (.json)' }).click()]);
+    await expect(dialogs(page)).toContainText('A file with just “Demo storage room” and your 2 saved custom items');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download this layout (.json)' }).click()]);
     const file = testInfo.outputPath('backup.shelfvis.json');
     await download.saveAs(file);
     await dialogs(page).getByRole('button', { name: 'Close' }).click();

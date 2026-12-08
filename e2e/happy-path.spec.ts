@@ -1,24 +1,10 @@
 import {
-  centre, columnCount, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, pxPerInch,
+  centre, columnCount, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, topBar, addCard,
 } from './helpers';
 
-test.describe('first run', () => {
-  test('shows the help once, then never again unless asked', async ({ page }) => {
-    await openFresh(page);
-    await expect(dialogs(page)).toHaveAccessibleName('How ShelfVis works');
-    await page.getByRole('button', { name: 'Got it' }).click();
-    await expect(dialogs(page)).toHaveCount(0);
-
-    await page.reload();
-    await expect(page.locator('.app')).toBeVisible();
-    await expect(dialogs(page)).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Help' }).click();
-    await expect(dialogs(page)).toHaveAccessibleName('How ShelfVis works');
-  });
-
-  test('a new visitor starts with one unit, and so does "New blank layout"; more are added in Rack setup', async ({ page }) => {
+test.describe('a room of one unit', () => {
+  test('one unit takes the width of the rail; "New layout" copies its shelves; more units are added in Rack setup', async ({ page }) => {
     await openEmpty(page);
     await expectShelf(page, 'Unit 1', 'T3');
     const shelves = page.locator('[data-mini-shelf]');
@@ -40,7 +26,7 @@ test.describe('first run', () => {
 
     await page.locator('.layout-switch').click();
     await expect(dialogs(page).locator('.layout-list li')).toContainText('1 unit · 0 bins');
-    await dialogs(page).getByRole('button', { name: 'New blank layout' }).click();
+    await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
     await expect(shelves).toHaveCount(4);
@@ -57,8 +43,7 @@ test.describe('first run', () => {
   });
 
   test('imports the demo backup as a new layout', async ({ page }, testInfo) => {
-    await openFresh(page);
-    await page.getByRole('button', { name: 'Got it' }).click();
+    await openEmpty(page);
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Backup & import' }).click();
     await page.locator('input[type=file]').setInputFiles(`${testInfo.project.testDir}/fixtures/demo.shelfvis.json`);
