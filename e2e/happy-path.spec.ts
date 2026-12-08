@@ -1,5 +1,5 @@
 import {
-  centre, columnCount, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, pxPerInch,
+  centre, columnCount, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, topBar, trayCard,
 } from './helpers';
 
@@ -92,16 +92,17 @@ test.describe('getting around', () => {
     await expect(page.locator('.search-pop')).toHaveCount(0);
   });
 
-  test('the view toggle and V switch the top-down view on and off', async ({ page }) => {
-    const plan = page.locator('.stage-host svg text', { hasText: 'TOP-DOWN' });
-    await expect(plan).toHaveCount(1);
-    await page.getByRole('radio', { name: 'Front', exact: true }).click();
-    await expect(plan).toHaveCount(0);
-    await expect(page.getByRole('radio', { name: 'Front', exact: true })).toBeChecked();
+  test('the Depth button and V switch the depth strip on and off; it starts off', async ({ page }) => {
+    await expect(depthStrip(page)).toHaveCount(0);
+    await expect(depthToggle(page)).toHaveAttribute('aria-pressed', 'false');
+    await depthToggle(page).click();
+    await expect(depthStrip(page)).toHaveCount(1);
+    await expect(depthToggle(page)).toHaveAttribute('aria-pressed', 'true');
     await page.locator('.stage-scroll').click({ position: { x: 5, y: 5 } }); // focus back on the shelf
     await page.keyboard.press('v');
-    await expect(plan).toHaveCount(1);
-    await expect(page.getByRole('radio', { name: 'Front + top-down' })).toBeChecked();
+    await expect(depthStrip(page)).toHaveCount(0);
+    await page.keyboard.press('v');
+    await expect(depthStrip(page)).toHaveCount(1);
   });
 
   test('the theme menu switches to dark', async ({ page }) => {
@@ -411,7 +412,7 @@ test.describe('working on a shelf', () => {
 
   test('everything is still there after a reload', async ({ page }) => {
     await gotoShelf(page, SHELF.U2_T3);
-    await page.getByRole('radio', { name: 'Front', exact: true }).click();
+    await depthToggle(page).click();
     await page.getByRole('button', { name: 'Theme' }).click();
     await page.getByRole('menuitem', { name: 'Dark' }).click();
     await trayCard(page, 'S').click();
@@ -424,7 +425,7 @@ test.describe('working on a shelf', () => {
     await expectShelf(page, 'Unit 2', 'T3');
     await expect(stageBins(page)).toHaveCount(4);
     await expect(page.locator('.stage-host svg')).toContainText('Reload me');
-    await expect(page.getByRole('radio', { name: 'Front', exact: true })).toBeChecked();
+    await expect(depthStrip(page)).toHaveCount(1);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   });
 });

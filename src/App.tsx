@@ -1,5 +1,6 @@
 import {
-  ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Monitor, Moon, Redo2, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2, Warehouse, ZoomIn, ZoomOut,
+  ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Layers2, Monitor, Moon, PanelLeft, Redo2, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2, Warehouse,
+  ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { blurActive } from './app/focus';
@@ -9,18 +10,20 @@ import { usePrint } from './app/usePrint';
 import { useShortcuts } from './app/useShortcuts';
 import { useToasts } from './app/useToasts';
 import { useUndoToast } from './app/useUndoToast';
-import { helpSeen, markHelpSeen, readView, saveView, type ViewMode } from './app/viewStore';
+import { helpSeen, hintsSeen, markHelpSeen, markHintSeen, readView, saveView, type Hint } from './app/viewStore';
 import { Dock } from './components/Dock';
 import { DragGhost } from './components/DragGhost';
-import { Inspector, type Api } from './components/Inspector';
+import { Inspector, inspects, type Api } from './components/Inspector';
 import {
   BinTypesModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
 } from './components/Modals';
 import { PrintView } from './components/PrintView';
-import { RoomMap, type MiniDrop } from './components/RoomMap';
+import { Rail, type RailHandle } from './components/Rail';
+import type { MiniDrop } from './components/RoomMap';
+import { ShelfSettings } from './components/ShelfSettings';
 import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Toasts } from './components/Toasts';
-import { Menu, Segmented } from './components/ui';
+import { Menu } from './components/ui';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { addBin, moveToShelf, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
@@ -43,7 +46,15 @@ export default function App() {
   const { layout } = st;
   const nav = useNavigation(layout);
   const { shelfId, selection } = nav;
-  const [mode, setMode] = useState<ViewMode>(() => (readView().mode === 'front' ? 'front' : 'plan'));
+  /** The depth strip under the front view. Off until asked for. */
+  const [depth, setDepth] = useState(() => readView().depth === true);
+  /** Below 1280 px the room rail is a drawer over the stage: this says whether it is out. */
+  const [railOpen, setRailOpen] = useState(false);
+  const [hints, setHints] = useState(hintsSeen);
+  const learned = useCallback((hint: Hint) => {
+    setHints((h) => (h[hint] ? h : { ...h, [hint]: true }));
+    markHintSeen(hint);
+  }, []);
   const [zoom, setZoom] = useState(1);
   const zoomBy = (dir: -1 | 1) => setZoom((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
   const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) && !helpSeen() ? 'help' : null);
@@ -54,6 +65,8 @@ export default function App() {
   const { printScope, print } = usePrint();
   const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const searchBlur = useRef(0);
+  const railRef = useRef<RailHandle>(null);
   // Always the newest layout, including one committed earlier in the same event.
   const layoutRef = useLatest(layout);
   const storeCommit = st.commit;
@@ -89,7 +102,7 @@ export default function App() {
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
-  useEffect(() => saveView({ shelfId, mode }), [shelfId, mode]);
+  useEffect(() => saveView({ shelfId, depth }), [shelfId, depth]);
 
   const problems = useMemo(() => validateLayout(layout), [layout]);
   const errorIds = useMemo(() => errorColumnIds(problems), [problems]);
@@ -179,7 +192,23 @@ export default function App() {
     const r = addBin(layoutRef.current, typeId, shelfId, columnOf(layoutRef.current, selection));
     if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
     run(r);
+    learned('tray');
     nav.focusLabel();
+  }
+
+  const { openShelf } = nav;
+  const openFromMap = useCallback(
+    (id: string) => {
+      openShelf(id);
+      learned('map');
+      setRailOpen(false);
+    },
+    [openShelf, learned],
+  );
+
+  function showProblems() {
+    setRailOpen(true);
+    railRef.current?.showProblems();
   }
 
   useShortcuts({
@@ -194,7 +223,7 @@ export default function App() {
     undo,
     redo,
     focusSearch: () => searchRef.current?.focus(),
-    toggleView: () => setMode((m) => (m === 'plan' ? 'front' : 'plan')),
+    toggleView: () => setDepth((d) => !d),
     zoomBy,
     zoomToFit: () => setZoom(1),
   });
@@ -209,17 +238,36 @@ export default function App() {
     markHelpSeen();
   }
 
-  const errorCount = problems.filter((p) => p.level === 'error').length;
   const shelfErrors = current ? problems.filter((p) => p.level === 'error' && p.shelfId === current.shelf.id).length : 0;
   const free = current ? freeWidth(layout, current.shelf) : 0;
-  const miniDrop: MiniDrop | null = dragUI?.where === 'mini' && dragUI.miniShelfId ? { shelfId: dragUI.miniShelfId, ok: !!dragUI.result?.ok } : null;
+  const miniShelf = dragUI?.where === 'mini' ? dragUI.miniShelfId : null;
+  const miniOk = !!dragUI?.result?.ok;
+  const miniDrop = useMemo<MiniDrop | null>(() => (miniShelf ? { shelfId: miniShelf, ok: miniOk } : null), [miniShelf, miniOk]);
+  /** The inspector is a drawer over the right edge of the stage, there only while something is selected. */
+  const panelOpen = inspects(layout, selection);
+  const paneRef = useRef<HTMLElement>(null);
+  // It can open right under the pointer (the click that selected a bin there). For a moment it lets
+  // presses through, so the second press of a double-click still reaches the shelf beneath it.
+  useEffect(() => {
+    const el = paneRef.current;
+    if (!panelOpen || !el) return;
+    el.dataset.opening = '';
+    const t = window.setTimeout(() => delete el.dataset.opening, 450);
+    return () => {
+      clearTimeout(t);
+      delete el.dataset.opening;
+    };
+  }, [panelOpen]);
   const ThemeIcon = theme.mode === 'system' ? Monitor : theme.dark ? Moon : Sun;
 
   return (
     <>
-      <div className="app">
+      <div className={'app' + (railOpen ? ' rail-open' : '')}>
         {/* ------------------------------------------------------ top bar */}
         <header className="topbar">
+          <button className={'btn-icon rail-toggle' + (railOpen ? ' on' : '')} onClick={() => setRailOpen((o) => !o)} aria-label="Room map" aria-expanded={railOpen} title="Room map, problems and totals">
+            <PanelLeft size={18} />
+          </button>
           <div className="brand">
             <img src="/favicon.svg" alt="" width={24} height={24} />
             <span>ShelfVis</span>
@@ -240,8 +288,14 @@ export default function App() {
                 setQuery(e.target.value);
                 setSearchOpen(true);
               }}
-              onFocus={() => setSearchOpen(true)}
-              onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+              onFocus={() => {
+                // Coming straight back cancels the close that leaving had scheduled.
+                clearTimeout(searchBlur.current);
+                setSearchOpen(true);
+              }}
+              onBlur={() => {
+                searchBlur.current = window.setTimeout(() => setSearchOpen(false), 150);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && hits[0]) {
                   nav.reveal(hits[0].select);
@@ -323,70 +377,54 @@ export default function App() {
         )}
 
         {/* ------------------------------------------------------ room rail */}
-        <aside className="rail">
-          <div className="rail-head">
-            <span>Room</span>
-            {errorCount > 0 && (
-              <button className="pill pill-err" onClick={() => nav.pick(null)} title="See problems in the right panel">
-                <CircleAlert size={12} /> {errorCount}
-              </button>
-            )}
-          </div>
-          <RoomMap layout={layout} theme={theme.draw} currentShelfId={shelfId} errorShelfIds={errorShelfIds} drop={miniDrop} onOpen={nav.openShelf} />
-          <p className="rail-tip">Click a shelf to open it. Drop a bin on one to send it there.</p>
-        </aside>
+        <Rail ref={railRef} layout={layout} theme={theme.draw} currentShelfId={shelfId} problems={problems} errorShelfIds={errorShelfIds} counts={counts}
+          drop={miniDrop} tip={!hints.map} onOpen={openFromMap} onSelect={nav.reveal} />
 
         {/* ------------------------------------------------------ stage */}
         <main className="stage">
-          {current ? (
-            <>
-              <div className="stage-head">
-                <div className="crumbs">
-                  <div className="crumb-nav">
-                    <button className="btn-icon btn-sm" onClick={() => nav.step(-1)} title="Previous shelf (↑)" aria-label="Previous shelf"><ChevronUp size={17} /></button>
-                    <button className="btn-icon btn-sm" onClick={() => nav.step(1)} title="Next shelf (↓)" aria-label="Next shelf"><ChevronDown size={17} /></button>
-                  </div>
-                  <div>
-                    <div className="crumb-unit">{current.unit.name}</div>
-                    <h1 className="crumb-shelf">
-                      <span className="code-badge">{current.shelf.code}</span> {current.shelf.name}
-                    </h1>
-                  </div>
+          {current && (
+            <div className="stage-head">
+              <div className="crumbs">
+                <div className="crumb-nav">
+                  <button className="btn-icon btn-sm" onClick={() => nav.step(-1)} title="Previous shelf (↑)" aria-label="Previous shelf"><ChevronUp size={17} /></button>
+                  <button className="btn-icon btn-sm" onClick={() => nav.step(1)} title="Next shelf (↓)" aria-label="Next shelf"><ChevronDown size={17} /></button>
                 </div>
-                <div className="stage-meta">
-                  {/* The problem count takes the place of the size chip, so the header never reflows. */}
-                  <span className="chip-slot">
-                    <span className={'chip-stat' + (shelfErrors > 0 ? ' is-off' : '')} aria-hidden={shelfErrors > 0} title="Width × depth × clear height">
-                      {fmt(current.shelf.w)} × {fmt(current.shelf.d)} × {fmt(current.shelf.h)} in
-                    </span>
-                    <span className={'chip-stat bad' + (shelfErrors > 0 ? '' : ' is-off')} aria-hidden={shelfErrors === 0}
-                      title={`This shelf is ${fmt(current.shelf.w)} × ${fmt(current.shelf.d)} × ${fmt(current.shelf.h)} in. See the list in the right panel.`}>
-                      <CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}
-                    </span>
-                  </span>
-                  <span className="chip-stat" title={`Width you can still use on this shelf${gapNote(layout)}`}>{fmt(free)}″ free</span>
+                <div className="crumb-text">
+                  <div className="crumb-unit">{current.unit.name}</div>
+                  <h1 className="crumb-shelf">
+                    <span className="code-badge">{current.shelf.code}</span> <span className="crumb-name">{current.shelf.name}</span>
+                  </h1>
                 </div>
-                <div className="zoom" role="group" aria-label="Zoom">
-                  <button className="btn-icon btn-sm" onClick={() => zoomBy(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out" title="Zoom out (−)"><ZoomOut size={15} /></button>
-                  <button className="zoom-val" onClick={() => setZoom(1)} title="Fit the shelf to the window (0)">{zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}</button>
-                  <button className="btn-icon btn-sm" onClick={() => zoomBy(1)} disabled={zoom === ZOOMS[ZOOMS.length - 1]} aria-label="Zoom in" title="Zoom in (+)"><ZoomIn size={15} /></button>
-                </div>
-                <Segmented
-                  label="View"
-                  value={mode}
-                  onChange={setMode}
-                  options={[
-                    { value: 'front', label: 'Front', title: 'Front view only (V)' },
-                    { value: 'plan', label: 'Front + top-down', title: 'Front view plus a to-scale top-down view showing depth (V)' },
-                  ]}
-                />
               </div>
+              <div className="stage-meta">
+                <ShelfSettings api={api} shelf={current.shelf} />
+                <span className="chip-stat" title={`Width you can still use on this shelf${gapNote(layout)}`}>{fmt(free)}″ free</span>
+                {shelfErrors > 0 && (
+                  <button className="chip-stat chip-btn bad" onClick={showProblems} title="Show the problems">
+                    <CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}
+                  </button>
+                )}
+              </div>
+              <button className={'btn-toggle' + (depth ? ' on' : '')} aria-pressed={depth} onClick={() => setDepth((d) => !d)}
+                title="Show how deep each thing reaches, in a strip under the shelf (V)">
+                <Layers2 size={15} /> Depth
+              </button>
+              <div className="zoom" role="group" aria-label="Zoom">
+                <button className="btn-icon btn-sm" onClick={() => zoomBy(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out" title="Zoom out (−)"><ZoomOut size={15} /></button>
+                <button className="zoom-val" onClick={() => setZoom(1)} title="Fit the shelf to the window (0)">{zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}</button>
+                <button className="btn-icon btn-sm" onClick={() => zoomBy(1)} disabled={zoom === ZOOMS[ZOOMS.length - 1]} aria-label="Zoom in" title="Zoom in (+)"><ZoomIn size={15} /></button>
+              </div>
+            </div>
+          )}
+          <div className={'stage-body' + (panelOpen ? ' has-panel' : '')}>
+            {current ? (
               <ShelfStage
                 ref={stageRef}
                 layout={layout}
                 shelf={current.shelf}
                 theme={theme.draw}
-                showPlan={mode === 'plan'}
+                showDepth={depth}
+                panel={panelOpen}
                 zoom={zoom}
                 selection={selection}
                 errorIds={errorIds}
@@ -404,26 +442,25 @@ export default function App() {
                   nav.focusLabel();
                 }}
               />
-            </>
-          ) : (
-            <div className="stage-empty">No shelves yet. Open <b>Setup → Rack & shelves</b> to add a unit.</div>
-          )}
-          <Dock
-            layout={layout}
-            counts={counts}
-            selection={selection}
-            holdHot={dragUI ? dragUI.where === 'hold' : null}
-            onStartDrag={startDrag}
-            onAdd={addHere}
-            onAddItem={() => setModal('item')}
-            onSelect={nav.pick}
-          />
+            ) : (
+              <div className="stage-empty">No shelves yet. Open <b>Setup → Rack & shelves</b> to add a unit.</div>
+            )}
+            <Dock
+              layout={layout}
+              selection={selection}
+              hint={!hints.tray}
+              holdHot={dragUI ? dragUI.where === 'hold' : null}
+              onStartDrag={startDrag}
+              onAdd={addHere}
+              onAddItem={() => setModal('item')}
+              onSelect={nav.pick}
+            />
+            {/* Always mounted (a request to focus the label must not be replayed each time it opens), shown only with a selection. */}
+            <aside className="inspector-pane" aria-label="Selected" hidden={!panelOpen} ref={paneRef}>
+              <Inspector api={api} selection={selection} focusLabel={nav.labelFocus} />
+            </aside>
+          </div>
         </main>
-
-        {/* ------------------------------------------------------ inspector */}
-        <aside className="inspector-pane">
-          <Inspector api={api} selection={selection} problems={problems} focusLabel={nav.labelFocus} currentShelfId={shelfId} />
-        </aside>
       </div>
 
       {dragUI && <DragGhost drag={dragUI} layout={layout} />}

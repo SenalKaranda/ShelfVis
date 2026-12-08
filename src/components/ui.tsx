@@ -295,18 +295,6 @@ export function Menu({ trigger, items, align = 'end', label }: { trigger: ReactN
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Array<{ value: T; label: string; title?: string }>; onChange: (v: T) => void; label: string }) {
-  return (
-    <div className="seg" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.value} role="radio" aria-checked={value === o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)} title={o.title}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Contents as removable chips; type + Enter to add. Stored as newline-separated text. */
 export function ChipsInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   const [draft, setDraft] = useState('');

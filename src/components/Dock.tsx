@@ -1,4 +1,5 @@
-import { Inbox, Plus } from 'lucide-react';
+import { ChevronsUp, Inbox, Plus } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import { columnDims, fmt, showsIds, typeOf } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
@@ -6,8 +7,9 @@ import { BinGlyph } from './ui';
 
 interface Props {
   layout: Layout;
-  counts: Map<string, { total: number }>;
   selection: Selection;
+  /** Say how the tray works (until a bin has been added once). */
+  hint: boolean;
   holdHot: boolean | null;
   onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
@@ -18,18 +20,36 @@ interface Props {
 /** Clicks on tray cards are handled by onClick, not by the drag controller. */
 const NO_CLICK = () => {};
 
-export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, onAddItem, onSelect }: Props) {
+export function Dock({ layout, selection, hint, holdHot, onStartDrag, onAdd, onAddItem, onSelect }: Props) {
   const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
   const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
   const ids = showsIds(layout);
+  // Holding shows as many cards as fit in the dock; with more, it opens upwards while the pointer (or a drag, or keyboard focus) is on it.
+  const slotRef = useRef<HTMLElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const slot = slotRef.current;
+    const row = rowRef.current;
+    if (!slot || !row) return;
+    // Measured against the slot, which never changes size, not against the box that opens.
+    const read = () => setClipped(row.scrollHeight > slot.clientHeight - row.offsetTop + 1);
+    const ro = new ResizeObserver(read);
+    ro.observe(slot);
+    read();
+    return () => ro.disconnect();
+  }, [layout.holding.length]);
+  // What is selected in holding is in sight even when the rest is folded away.
+  const selKey = selection?.kind === 'bin' ? selection.binId : selection?.kind === 'column' ? selection.columnId : null;
+  useLayoutEffect(() => {
+    rowRef.current?.querySelector('.hold-card.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selKey, clipped]);
   return (
     <div className="dock">
       <section className="dock-section dock-bins" aria-label="Add bins">
-        <div className="dock-title">Add <span className="muted">· drag onto the shelf, or click</span></div>
+        <div className="dock-title">Add{hint && <span className="muted"> · click or drag a size</span>}</div>
         <div className="dock-row">
           {layout.binTypes.map((t) => {
-            const n = counts.get(t.id)?.total ?? 0;
-            const over = t.owned !== null && n > t.owned;
             return (
               <button
                 key={t.id}
@@ -47,11 +67,6 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
                 <BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />
                 <span className="bin-card-code">{t.code}</span>
                 <span className="bin-card-dims">{fmt(t.w)}×{fmt(t.d)}×{fmt(t.h)}</span>
-                {n > 0 && (
-                  <span className={'bin-card-count' + (over ? ' over' : '')} title={t.owned !== null ? `${n} planned, ${t.owned} owned` : `${n} planned`}>
-                    {n}{t.owned !== null ? `/${t.owned}` : ''}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -63,11 +78,14 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
         </div>
       </section>
 
-      <section className={'dock-section dock-hold' + (holdHot === true ? ' hot' : '')} data-hold-zone="" aria-label="Holding area">
-        <div className="dock-title">
-          <Inbox size={14} /> Holding <span className="muted">· {layout.holding.length ? `${layout.holding.length} off-shelf` : 'drop here to take off a shelf'}</span>
-        </div>
-        <div className="dock-row hold-row">
+      <section className={'dock-hold' + (holdHot === true ? ' hot' : '') + (clipped ? ' clipped' : '')} aria-label="Holding area" ref={slotRef}>
+        <div className="hold-pop dock-section" data-hold-zone="">
+          <div className="dock-title" title="Things that are off the shelves for now. Drag them back onto a shelf, or drop things here.">
+            <Inbox size={14} /> Holding{layout.holding.length > 0 && <span className="hold-count">{layout.holding.length}</span>}
+            {clipped && <span className="muted hold-more"><ChevronsUp size={13} /> point here to see all</span>}
+          </div>
+          <div className="hold-row" ref={rowRef}>
+            {layout.holding.length === 0 && <span className="hold-empty">Drop here to take off the shelf</span>}
           {layout.holding.map((c) => {
             const d = columnDims(layout, c);
             const isSel =
@@ -95,14 +113,13 @@ export function Dock({ layout, counts, selection, holdHot, onStartDrag, onAdd, o
                 aria-pressed={isSel}
                 title={`${id ? `${id} · ` : ''}${title} (${sub}${stackIds}) — drag onto a shelf`}
               >
-                <BinGlyph color={color} w={d.w} h={Math.min(d.h, 8)} maxW={Math.max(d.w, 16.5)} maxH={8} item={c.kind === 'item'} />
-                <span className="hold-card-text">
-                  <b>{title}</b>
-                  <span className="muted">{id && <span className="hold-card-id">{id} · </span>}{sub}</span>
-                </span>
+                <span className="dot" style={{ background: color }} />
+                <b>{title}</b>
+                <span className="muted">{id && <span className="hold-card-id">{id} · </span>}{sub}</span>
               </button>
             );
           })}
+          </div>
         </div>
       </section>
     </div>

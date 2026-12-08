@@ -23,7 +23,7 @@ export interface DragUI {
   miniShelfId: string | null;
   /** Bins / columns to draw faded because they are the ones being moved. */
   faded: Set<string>;
-  /** Depth of the thing being dragged, for the top-down preview. */
+  /** Depth of the thing being dragged, for the preview in the depth strip. */
   d: number;
 }
 

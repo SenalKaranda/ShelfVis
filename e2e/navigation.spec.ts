@@ -4,12 +4,12 @@
  */
 import type { Page } from '@playwright/test';
 import {
-  centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inspector, openSetup, openWith, pxPerInch, SHELF, stageBins, stageColumns, test, toastButton,
+  centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch, SHELF, shelfSettings, stageBins, stageColumns, test, toastButton,
   toasts, toastText, topBar, trayCard,
 } from './helpers';
 
 const selectedLabel = (page: Page) => inspector(page).locator('.title-input');
-/** The inspector is showing a bin, stack or item (it has a location code) rather than the shelf. */
+/** The inspector is showing a bin, stack or item (it has a location code). */
 const somethingSelected = (page: Page) => inspector(page).locator('.loc-code');
 const bin = (page: Page, label: string) => stageBins(page).filter({ hasText: label });
 
@@ -22,7 +22,7 @@ test('opening another shelf drops the selection, and coming back does not restor
 
   await gotoShelf(page, SHELF.U2_T3);
   await expect(somethingSelected(page)).toHaveCount(0);
-  await expect(inspector(page).locator('.eyebrow').first()).toHaveText('Unit 2 › Tier 3');
+  await expect(inspector(page)).toBeHidden();
 
   await page.keyboard.press('ArrowUp'); // Unit 2 › Top
   await gotoShelf(page, SHELF.U1_T3);
@@ -198,7 +198,8 @@ test('deleting says what went, and its Undo button brings it back', async ({ pag
 
 test('"Clear to holding" can be taken back from its message', async ({ page }) => {
   await gotoShelf(page, SHELF.U2_T3);
-  await inspector(page).getByRole('button', { name: 'Clear to holding' }).click();
+  await openShelfSettings(page);
+  await shelfSettings(page).getByRole('button', { name: 'Clear to holding' }).click();
   await expect(stageBins(page)).toHaveCount(0);
   await expect(page.locator('.hold-card')).toHaveCount(3);
   await expect(toastText(page)).toHaveText('Moved everything on Tier 3 to holding');

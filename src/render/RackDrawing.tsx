@@ -6,15 +6,16 @@
 import { columnDims, fmt, freeWidth, showsIds, typeOf, usableHeight } from '../model/rules';
 import type { Column, Layout, Selection } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
+import { fitLabel, truncate, type LabelLine } from './text';
 import { binColors, LIGHT, mix, type DrawTheme } from './theme';
 
 export const FONT = '"Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 export function Txt(p: {
-  x: number; y: number; s: string; size: number; minIn?: number;
+  x: number; y: number; s: string; size: number;
   anchor?: 'start' | 'middle' | 'end'; weight?: number; fill: string; opacity?: number;
 }) {
-  if (!p.s || p.size < (p.minIn ?? 0)) return null;
+  if (!p.s) return null;
   return (
     <text x={p.x} y={p.y} fontSize={p.size} fontFamily={FONT} fontWeight={p.weight ?? 500} fill={p.fill}
       textAnchor={p.anchor ?? 'start'} opacity={p.opacity} dominantBaseline="central" style={{ pointerEvents: 'none' }}>
@@ -29,23 +30,24 @@ export interface ColumnStyle {
   errorIds?: Set<string>;
   highlightIds?: Set<string>;
   fadedIds?: Set<string>;
-  /** Smallest font size (inches) worth drawing. */
-  minIn?: number;
-  /** Draw each bin's and item's permanent ID under its label, where it fits at a readable size. */
+  /**
+   * Smallest size (inches) any label is drawn at. A label that does not fit at this size is cut
+   * with an ellipsis or left to the tooltip, never shrunk further. On screen this is 10 px.
+   */
+  minFont: number;
+  /** Largest label size (inches). */
+  maxFont: number;
+  /** Draw each bin's and item's permanent ID under its label, where it fits. */
   ids?: boolean;
+  /**
+   * Also write a third line where there is room: a bin's first line of contents, an item's size.
+   * For the static drawings; on screen those are in the tooltip and the inspector.
+   */
+  extras?: boolean;
 }
 
-/** IDs are drawn this much smaller than the label above them… */
-const ID_SCALE = 0.62;
-/** …and never smaller than this (inches in the drawing): below it they are left out, not shrunk. */
-const ID_MIN = 0.45;
-
-/** Font size for an ID under a label of size `font`, or 0 if it would be too small to read or too wide for `w`. */
-function idSize(ref: string, font: number, w: number, st: ColumnStyle): number {
-  const size = font * ID_SCALE;
-  if (!st.ids || !ref || size < Math.max(st.minIn ?? 0, ID_MIN) || ref.length * size * 0.62 > w - 0.6) return 0;
-  return size;
-}
+/** Label sizes for the static drawings (exports, print), where a pixel size is not known. */
+const EXPORT_TEXT = { minFont: 0.5, maxFont: 1.5, extras: true };
 
 export function HatchDefs({ theme, id = 'hatch' }: { theme: DrawTheme; id?: string }) {
   return (
@@ -55,32 +57,52 @@ export function HatchDefs({ theme, id = 'hatch' }: { theme: DrawTheme; id?: stri
   );
 }
 
+/** A fitted label, centred on (cx, cy). The title is `strong` unless it is only a type code. */
+function Label({ lines, cx, cy, ink, dim, plain }: { lines: LabelLine[]; cx: number; cy: number; ink: string; dim: string; plain?: boolean }) {
+  return (
+    <>
+      {lines.map((l, i) => (
+        <Txt key={i} x={cx} y={cy + l.dy} s={l.s} size={l.size} anchor="middle"
+          weight={l.kind === 'title' ? (plain ? 600 : 650) : l.kind === 'id' ? 600 : 500} fill={l.kind === 'title' && !plain ? ink : dim} />
+      ))}
+    </>
+  );
+}
+
 /** One column (bin stack or custom item) drawn in front view, bottom at floorY. */
 export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: Column; x: number; floorY: number; st: ColumnStyle }) {
   const th = st.theme;
   const sel = st.selection;
-  const minIn = st.minIn ?? 0;
+  const min = st.minFont;
   const err = st.errorIds?.has(c.id);
   if (c.kind === 'item') {
     const it = c.item;
     const y = floorY - it.h;
     const isSel = sel?.kind === 'column' && sel.columnId === c.id;
     const hl = st.highlightIds?.has(c.id);
-    const font = Math.min(1.4, Math.max(0.5, Math.min(it.h * 0.42, it.w * 0.13)));
     const k = binColors(it.color, th);
-    // Label, then the ID, then the size: as many of them as the height takes.
-    const idFont = it.h > font * 2.4 ? idSize(it.ref, font, it.w, st) : 0;
-    const showDims = it.h > font * (idFont ? 3.6 : 3);
-    const mid = y + it.h / 2;
+    const strip = Math.min(0.5, it.w / 6);
+    const name = it.label || 'Custom item';
+    const lines = fitLabel(name, st.ids ? it.ref : null, st.extras ? `${fmt(it.w)} × ${fmt(it.d)} × ${fmt(it.h)}` : null, it.w - strip - 0.6, it.h - 0.15, {
+      min, max: Math.min(st.maxFont, 1.4), ideal: Math.min(it.h * 0.42, it.w * 0.13),
+    });
+    // Too thin to write on (a laptop lying flat): the name goes just above it, tied to it by a short leader.
+    const above = lines ? '' : truncate(name, (it.w - 0.2) / min);
     return (
       <g data-col-id={c.id} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
         <title>{`${st.ids ? `${it.ref} · ` : ''}${it.label} — custom item ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)} in`}</title>
-        <rect x={x} y={y} width={it.w} height={it.h} rx={0.45} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
-        <rect x={x} y={y} width={it.w} height={it.h} rx={0.45} fill="url(#hatch)" />
-        <rect x={x} y={y} width={Math.min(0.5, it.w / 6)} height={it.h} rx={0.2} fill={it.color} opacity={0.9} />
-        <Txt x={x + it.w / 2} y={mid - font * (idFont ? (showDims ? 0.95 : 0.45) : showDims ? 0.5 : 0)} s={fitText(it.label || 'Custom item', it.w - 1, font, true)} size={font} minIn={minIn} anchor="middle" weight={650} fill={k.text} />
-        {idFont > 0 && <Txt x={x + it.w / 2} y={mid + font * (showDims ? 0.05 : 0.6)} s={it.ref} size={idFont} anchor="middle" weight={600} fill={k.textDim} />}
-        {showDims && <Txt x={x + it.w / 2} y={mid + font * (idFont ? 0.95 : 0.75)} s={fitText(`${fmt(it.w)} × ${fmt(it.d)} × ${fmt(it.h)}`, it.w - 1, font * 0.68)} size={font * 0.68} minIn={minIn} anchor="middle" fill={k.textDim} />}
+        <rect x={x} y={y} width={it.w} height={it.h} rx={Math.min(0.45, it.h / 3)} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
+        <rect x={x} y={y} width={it.w} height={it.h} rx={Math.min(0.45, it.h / 3)} fill="url(#hatch)" />
+        <rect x={x} y={y} width={strip} height={it.h} rx={0.2} fill={it.color} opacity={0.9} />
+        {lines && <Label lines={lines} cx={x + strip / 2 + it.w / 2} cy={y + it.h / 2} ink={k.text} dim={k.textDim} />}
+        {above && (
+          <g data-callout="">
+            {/* an unseen box under the name, so it can be grabbed and hovered like the item itself */}
+            <rect x={x} y={y - min * 1.5} width={it.w} height={min * 1.5} fill="transparent" />
+            <line x1={x + it.w / 2} x2={x + it.w / 2} y1={y - min * 0.32} y2={y} stroke={th.inkDim} strokeWidth={min * 0.08} />
+            <Txt x={x + it.w / 2} y={y - min * 0.9} s={above} size={min} anchor="middle" weight={650} fill={th.ink} />
+          </g>
+        )}
         {(isSel || hl || err) && (
           <rect x={x - 0.25} y={y - 0.25} width={it.w + 0.5} height={it.h + 0.5} rx={0.6} fill="none"
             stroke={err && !isSel ? th.error : isSel ? th.select : th.highlight} strokeWidth={isSel ? 0.32 : 0.26} strokeDasharray={err && !isSel ? '0.8 0.4' : undefined} />
@@ -92,6 +114,11 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: C
   const pitch = Math.max(0.1, t.h - Math.max(0, t.overlap));
   const stackSel = sel?.kind === 'column' && sel.columnId === c.id;
   const totalH = columnDims(layout, c).h;
+  // The opening gives way when the bin is so small on screen that the label would not fit under it.
+  const mouth = Math.max(Math.min(t.h * 0.12, 0.5), Math.min(t.h * 0.3, 2, t.h - min * 1.3));
+  const inset = Math.min(0.45, t.w * 0.08);
+  const body = t.h - mouth;
+  const fit = { min, max: st.maxFont, ideal: Math.min(body * 0.4, t.w * 0.15) };
   return (
     <g data-col-id={c.id} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
       {c.bins.map((b, i) => {
@@ -99,15 +126,9 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: C
         const k = binColors(b.color ?? t.color, th);
         const isSel = sel?.kind === 'bin' && sel.binId === b.id;
         const hl = st.highlightIds?.has(b.id);
-        const mouth = Math.min(t.h * 0.3, 2);
-        const inset = Math.min(0.45, t.w * 0.08);
-        const font = Math.min(1.5, Math.max(0.45, Math.min((t.h - mouth) * 0.4, t.w * 0.15)));
         const firstContent = b.contents.split('\n').find((l) => l.trim()) ?? '';
-        const body = t.h - mouth;
-        const bodyMid = y + mouth + body / 2;
-        // Under the label: the ID if it can be read at this size, then the first line of contents if there is still room.
-        const idFont = body > font * 2.1 ? idSize(b.ref, font, t.w, st) : 0;
-        const twoLines = !!firstContent && body > font * (idFont ? 3 : 2.7);
+        // The label (or, without one, the type code), then the ID, then (in exports) the first line of contents: as many as fit.
+        const lines = fitLabel(b.label || t.code, st.ids ? b.ref : null, st.extras && b.label ? firstContent : null, t.w - 0.6, body - 0.1, fit);
         return (
           <g key={b.id} data-bin-id={b.id} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(b.id) ? 0.3 : 1}>
             <title>{`${st.ids ? `${b.ref} · ` : ''}${b.label || '(no label)'} — ${t.name}${b.contents ? '\n' + b.contents : ''}`}</title>
@@ -116,13 +137,7 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: C
             <path
               d={`M ${x + inset} ${y + 0.3} H ${x + t.w - inset} V ${y + mouth * 0.5} Q ${x + t.w - inset} ${y + mouth} ${x + t.w - inset - mouth * 0.45} ${y + mouth} H ${x + inset + mouth * 0.45} Q ${x + inset} ${y + mouth} ${x + inset} ${y + mouth * 0.5} Z`}
               fill={k.mouth} opacity={th.dark ? 0.95 : 0.9} />
-            {b.label ? (
-              <Txt x={x + t.w / 2} y={bodyMid - font * (idFont ? (twoLines ? 0.95 : 0.45) : twoLines ? 0.55 : 0)} s={fitText(b.label, t.w - 0.6, font, true)} size={font} minIn={minIn} anchor="middle" weight={650} fill={k.text} />
-            ) : (
-              <Txt x={x + t.w / 2} y={bodyMid - font * (idFont ? 0.45 : 0)} s={t.code} size={font * 0.85} minIn={minIn} anchor="middle" weight={600} fill={k.textDim} opacity={0.9} />
-            )}
-            {idFont > 0 && <Txt x={x + t.w / 2} y={bodyMid + font * (twoLines && b.label ? 0.05 : 0.6)} s={b.ref} size={idFont} anchor="middle" weight={600} fill={k.textDim} />}
-            {twoLines && <Txt x={x + t.w / 2} y={bodyMid + font * (idFont ? 0.95 : 0.78)} s={fitText(firstContent, t.w - 0.6, font * 0.7)} size={font * 0.7} minIn={minIn} anchor="middle" fill={k.textDim} />}
+            {lines && <Label lines={lines} cx={x + t.w / 2} cy={y + mouth + body / 2} ink={k.text} dim={k.textDim} plain={!b.label} />}
             {(isSel || hl) && (
               <rect x={x - 0.2} y={y - 0.2} width={t.w + 0.4} height={t.h + 0.4} rx={0.55} fill="none" stroke={isSel ? th.select : th.highlight} strokeWidth={isSel ? 0.34 : 0.28} />
             )}
@@ -158,7 +173,7 @@ export function RackDrawing(p: DrawingProps) {
   const titleH = p.title ? 4 : 0;
   const W = geo.width;
   const H = geo.height + titleH;
-  const st: ColumnStyle = { theme: th, errorIds: p.errorIds, ids: showsIds(layout) };
+  const st: ColumnStyle = { theme: th, errorIds: p.errorIds, ids: showsIds(layout), ...EXPORT_TEXT };
 
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 ${-titleH} ${W} ${H}`}
@@ -183,7 +198,7 @@ export function RackDrawing(p: DrawingProps) {
               const mid = (sg.topY + sg.floorY) / 2;
               return (
                 <g key={s.id}>
-                  <Txt x={u.x + (G.GUTTER - 0.4) / 2} y={mid - 0.4} s={fitText(s.code || '?', G.GUTTER - 0.6, 1.6, true)} size={1.6} anchor="middle" weight={750} fill={th.ink} />
+                  <Txt x={u.x + (G.GUTTER - 0.4) / 2} y={mid - 0.4} s={fitText(s.code || '?', G.GUTTER - 0.6, 1.6)} size={1.6} anchor="middle" weight={750} fill={th.ink} />
                   <Txt x={u.x + (G.GUTTER - 0.4) / 2} y={mid + 1.2} s={fitText(s.name, G.GUTTER - 0.4, 0.75)} size={0.75} anchor="middle" fill={th.inkDim} />
                   <rect x={sg.x0} y={sg.topY} width={s.w} height={s.h} fill={s.open ? th.shelfOpen : th.shelf}
                     stroke={s.open ? th.shelfOpenStroke : 'none'} strokeWidth={0.12} strokeDasharray={s.open ? '0.8 0.5' : undefined} />

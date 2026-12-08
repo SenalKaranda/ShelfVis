@@ -5,6 +5,7 @@
  */
 import { columnDims } from '../model/rules';
 import type { Column, Layout, Shelf, Unit } from '../model/types';
+import { truncate } from './text';
 
 export const G = {
   /** Left gutter per unit holding the big shelf codes. */
@@ -138,12 +139,7 @@ export function computeGeometry(layout: Layout, unitIds: string[] | 'all', showH
   return { width, height, units: out, holding };
 }
 
-/** Truncate text to roughly fit a width (inches) at a font size (inches). */
-export function fitText(text: string, maxW: number, font: number, bold = false): string {
-  const per = font * (bold ? 0.6 : 0.54);
-  const max = Math.floor(maxW / per);
-  if (max <= 0) return '';
-  if (text.length <= max) return text;
-  if (max <= 1) return '…';
-  return text.slice(0, max - 1).trimEnd() + '…';
+/** Text cut with an ellipsis to fit a width (inches) at a font size (inches). */
+export function fitText(text: string, maxW: number, font: number): string {
+  return truncate(text, maxW / font);
 }

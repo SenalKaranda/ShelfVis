@@ -1,13 +1,7 @@
-import { AlignStartVertical, ArrowRightLeft, CircleAlert, CircleCheck, Copy, Eraser, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Copy, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import {
-  clearShelf, compactShelf, duplicate, moveToHolding, updateBin, updateItem, updateShelf,
-  type OpResult,
-} from '../model/ops';
-import {
-  columnDims, countBins, findBin, findColumn, findShelf, fmt, freeWidth, gapNote, largestFree, locationCode, shelfLabel, showsIds, typeOf, usableHeight,
-  type DragPayload, type Problem,
-} from '../model/rules';
+import { duplicate, moveToHolding, updateBin, updateItem, type OpResult } from '../model/ops';
+import { columnDims, findBin, findColumn, fmt, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
 import type { Layout, Selection, StackColumn } from '../model/types';
 import { BinGlyph, ChipsInput, InchField, Swatches } from './ui';
 
@@ -81,13 +75,13 @@ function Head({ glyph, eyebrow, id, code, onClose }: { glyph: React.ReactNode; e
   );
 }
 
-export function Inspector({ api, selection, problems, focusLabel, currentShelfId }: {
-  api: Api;
-  selection: Selection;
-  problems: Problem[];
-  focusLabel: number;
-  currentShelfId: string | null;
-}) {
+/** Whether the inspector has anything to show: it only ever shows a bin, a stack or an item. */
+export function inspects(layout: Layout, selection: Selection): boolean {
+  return selection?.kind === 'bin' ? !!findBin(layout, selection.binId) : selection?.kind === 'column' ? !!findColumn(layout, selection.columnId) : false;
+}
+
+/** Everything about the selected bin, stack or item. Nothing is drawn when nothing is selected. */
+export function Inspector({ api, selection, focusLabel }: { api: Api; selection: Selection; focusLabel: number }) {
   const { layout } = api;
   const labelRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -234,98 +228,5 @@ export function Inspector({ api, selection, problems, focusLabel, currentShelfId
     }
   }
 
-  // ---------------------------------------------------------------- shelf
-  const f = currentShelfId ? findShelf(layout, currentShelfId) : null;
-  const counts = countBins(layout);
-  const errors = problems.filter((p) => p.level === 'error');
-  const warnings = problems.filter((p) => p.level === 'warning');
-  return (
-    <div className="panel" key={`shelf:${f?.shelf.id ?? ''}`}>
-      {f && (() => {
-        const s = f.shelf;
-        const free = freeWidth(layout, s);
-        const pct = Math.max(0, Math.min(100, (1 - free / s.w) * 100));
-        const bins = s.columns.reduce((a, c) => a + (c.kind === 'stack' ? c.bins.length : 0), 0);
-        const items = s.columns.filter((c) => c.kind === 'item').length;
-        const set = (patch: Parameters<typeof updateShelf>[2], what: string) => api.commitChecked(updateShelf(layout, s.id, patch), what);
-        return (
-          <>
-            <div className="eyebrow">{shelfLabel(f.unit, s)}</div>
-            <div className="shelf-title-row">
-              <input className="title-input" value={s.name} aria-label="Shelf name" onChange={(e) => api.commit(updateShelf(layout, s.id, { name: e.target.value }), `${s.id}:name`)} />
-              <input className="code-input" value={s.code} aria-label="Shelf code" title="Short code used in location labels"
-                onChange={(e) => api.commit(updateShelf(layout, s.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }), `${s.id}:code`)} />
-            </div>
-            <div className="meter" title={`${fmt(free)}″ of ${fmt(s.w)}″ can still be used${gapNote(layout)}`}>
-              <div className="meter-bar"><span style={{ width: `${pct}%` }} /></div>
-              <div className="meter-text"><b>{fmt(free)}″</b> free <span className="muted">· largest space {fmt(largestFree(layout, s))}″</span></div>
-            </div>
-            <div className="stat-grid">
-              <div><b>{bins}</b><span>bins</span></div>
-              <div><b>{items}</b><span>items</span></div>
-              <div><b>{fmt(usableHeight(layout, s))}″</b><span>max stack</span></div>
-            </div>
-            <div className="dims">
-              <InchField label="Width" value={s.w} onCommit={(w) => set({ w }, 'shelf width')} />
-              <InchField label="Depth" value={s.d} onCommit={(d) => set({ d }, 'shelf depth')} />
-              <InchField label={s.open ? 'Max height' : 'Clear height'} value={s.h} onCommit={(h) => set({ h }, 'shelf height')} title="Shelf surface to the underside of the shelf above (or how high you'll stack on an open top)" />
-            </div>
-            <label className="switch">
-              <input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} />
-              <span>Open top (nothing above it)</span>
-            </label>
-            <div className="actions">
-              <button className="btn btn-sm" onClick={() => api.run(compactShelf(layout, s.id))} disabled={!s.columns.length} title="Close the gaps, keeping the order"><AlignStartVertical size={14} /> Push all left</button>
-              <button className="btn btn-sm" onClick={() => api.commitUndoable(clearShelf(layout, s.id), `Moved everything on ${s.name} to holding`)} disabled={!s.columns.length} title="Move everything to the holding area"><Eraser size={14} /> Clear to holding</button>
-            </div>
-          </>
-        );
-      })()}
-
-      <section className="sub">
-        <div className="sub-head"><span>Room totals</span></div>
-        <table className="totals">
-          <thead>
-            <tr><th>Bin</th><th>Planned</th><th>Owned</th><th></th></tr>
-          </thead>
-          <tbody>
-            {layout.binTypes.map((t) => {
-              const n = counts.get(t.id) ?? { placed: 0, holding: 0, total: 0 };
-              const short = t.owned !== null && n.total > t.owned ? n.total - t.owned : 0;
-              return (
-                <tr key={t.id}>
-                  <td><span className="dot" style={{ background: t.color }} /> {t.code}</td>
-                  <td title={`${n.placed} on shelves, ${n.holding} in holding`}>{n.total}</td>
-                  <td>{t.owned ?? <span className="muted">—</span>}</td>
-                  <td>{short ? <span className="pill pill-warn">buy {short}</span> : ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </section>
-
-      <section className="sub">
-        {errors.length === 0 ? (
-          <div className="all-good"><CircleCheck size={16} /> Everything fits</div>
-        ) : (
-          <>
-            <div className="sub-head err"><span><CircleAlert size={14} /> {errors.length} problem{errors.length === 1 ? '' : 's'}</span></div>
-            <ul className="problems">
-              {errors.map((p, i) => (
-                <li key={i} className="error">
-                  {p.columnId ? <button className="linkish" onClick={() => api.select({ kind: 'column', columnId: p.columnId! })}>{p.message}</button> : p.message}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {warnings.length > 0 && (
-          <ul className="problems">
-            {warnings.map((p, i) => <li key={i} className="warning">{p.message}</li>)}
-          </ul>
-        )}
-      </section>
-    </div>
-  );
+  return null;
 }

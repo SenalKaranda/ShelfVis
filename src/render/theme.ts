@@ -18,8 +18,8 @@ export interface DrawTheme {
   highlight: string;
   error: string;
   ok: string;
+  /** Background of the depth strip. */
   plan: string;
-  planGrid: string;
 }
 
 export const LIGHT: DrawTheme = {
@@ -33,7 +33,7 @@ export const LIGHT: DrawTheme = {
   boardText: '#ffffff',
   boardTextDim: '#cbd5e1',
   ink: '#0f172a',
-  inkDim: '#586880', // 4.5:1 or better on shelf, plan and page backgrounds
+  inkDim: '#586880', // 4.5:1 or better on the shelf, depth-strip and page backgrounds
   guide: '#94a3b8',
   hold: '#fafaf9',
   holdStroke: '#a8a29e',
@@ -41,8 +41,7 @@ export const LIGHT: DrawTheme = {
   highlight: '#f59e0b',
   error: '#dc2626',
   ok: '#16a34a',
-  plan: '#eef2f7',
-  planGrid: '#dbe2ea',
+  plan: '#e9eef5',
 };
 
 export const DARK: DrawTheme = {
@@ -64,8 +63,7 @@ export const DARK: DrawTheme = {
   highlight: '#fbbf24',
   error: '#f87171',
   ok: '#4ade80',
-  plan: '#151821',
-  planGrid: '#232836',
+  plan: '#191d27',
 };
 
 function parse(hex: string): [number, number, number] | null {

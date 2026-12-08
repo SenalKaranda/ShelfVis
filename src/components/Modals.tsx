@@ -515,7 +515,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['Double-click', 'Edit a bin’s label'],
     ['↑ / ↓', 'Previous / next shelf'],
     ['[ / ]', 'Same shelf on the previous / next unit'],
-    ['V', 'Toggle the top-down view'],
+    ['V', 'Show / hide the depth strip'],
     ['+ / − / 0', 'Zoom in / out / fit'],
     ['← / →', `Nudge the selection by the snap step (Shift = 1")`],
     ['Delete', 'Delete what’s selected'],

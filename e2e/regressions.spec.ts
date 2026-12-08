@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
-  binCount, centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  binCount, centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, trayCard,
 } from './helpers';
 
@@ -247,13 +247,13 @@ test.describe('keyboard shortcuts', () => {
     await page.keyboard.press('v');
     await expect(page.getByRole('menu')).toBeVisible();
     await expectShelf(page, 'Unit 1', 'T3');
-    await expect(page.getByRole('radio', { name: 'Front + top-down' })).toBeChecked();
+    await expect(depthStrip(page)).toHaveCount(0);
   });
 
-  test('do nothing while the view switch has focus', async ({ page }) => {
+  test('do nothing while the zoom control has focus', async ({ page }) => {
     await stageBins(page).filter({ hasText: 'Mice' }).click();
     const before = await savedLayout(page);
-    await page.getByRole('radio', { name: 'Front + top-down' }).focus();
+    await page.getByRole('button', { name: 'Zoom in' }).focus();
     for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'Delete', 'Backspace']) await page.keyboard.press(key);
 
     await expectShelf(page, 'Unit 1', 'T3');
@@ -273,7 +273,7 @@ test.describe('keyboard shortcuts', () => {
 
     await expect(stageBins(page)).toHaveCount(17);
     await expectShelf(page, 'Unit 1', 'T3');
-    await expect(page.getByRole('radio', { name: 'Front + top-down' })).toBeChecked();
+    await expect(depthStrip(page)).toHaveCount(0);
     await expect(inspector(page).locator('.title-input')).toHaveValue('Mice');
 
     // clicking a bin leaves focus on the page, so Delete now means "delete this bin"
@@ -293,7 +293,7 @@ test.describe('keyboard shortcuts', () => {
     await page.keyboard.type('valve 10 [v] -+');
     await expect(label).toHaveValue('valve 10 [v] -+');
     await expectShelf(page, 'Unit 1', 'T3');
-    await expect(page.getByRole('radio', { name: 'Front + top-down' })).toBeChecked();
+    await expect(depthStrip(page)).toHaveCount(0);
     await expect(page.locator('.zoom-val')).toHaveText('Fit');
   });
 });
@@ -302,6 +302,7 @@ test.describe('problems', () => {
   test('every stack that no longer fits is counted, including identical ones', async ({ page }) => {
     await openWith(page);
     await gotoShelf(page, SHELF.U1_T3);
+    const header = await page.locator('.stage-head').boundingBox();
     await openSetup(page, 'Rack & shelves');
     // Unit 1 › Tier 3: 17" clear → 10". All seven stacks on it are 14–15" tall.
     const clearHeight = dialogs(page).locator('.unit-card').first().locator('tbody tr').nth(1).locator('.inch-wrap input').nth(2);
@@ -319,9 +320,9 @@ test.describe('problems', () => {
 
     await expect(page.locator('.stage-meta .chip-stat.bad')).toHaveText('7 problems');
     await expect(page.locator('.rail-head .pill-err')).toHaveText('7');
-    await expect(inspector(page).locator('.problems li.error')).toHaveCount(7);
-    // the header keeps its place: the count replaces the size chip rather than adding to the row
-    await expect(page.locator('.stage-meta .chip-stat:not(.is-off)')).toHaveCount(2);
+    await expect(page.locator('.rail .problems li.error')).toHaveCount(7);
+    // the header keeps its place and height when the count appears in it: the row never reflows
+    expect(await page.locator('.stage-head').boundingBox()).toEqual(header);
   });
 });
 

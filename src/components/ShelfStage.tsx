@@ -2,9 +2,9 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import type { StartDrag } from '../app/useDragController';
 import { columnDims, fmt, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
 import type { Layout, Selection, Shelf } from '../model/types';
-import { fitText } from '../render/geometry';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
-import { binColors, type DrawTheme } from '../render/theme';
+import { emWidth } from '../render/text';
+import { binColors, mix, type DrawTheme } from '../render/theme';
 import { useLatest } from '../state/useLatest';
 
 export type StageHit = { shelfId: string; x: number; y: number } | null;
@@ -24,7 +24,10 @@ interface Props {
   layout: Layout;
   shelf: Shelf;
   theme: DrawTheme;
-  showPlan: boolean;
+  /** Show the depth strip under the front view. */
+  showDepth: boolean;
+  /** The inspector is open over the right edge: leave room to scroll things out from under it. */
+  panel: boolean;
   selection: Selection;
   errorIds: Set<string>;
   highlightIds: Set<string>;
@@ -37,20 +40,37 @@ interface Props {
   zoom?: number;
 }
 
-// geometry constants (inches)
-const M = 1.6;
+/** The frame, in inches like the shelf itself. */
 const POST = 1.2;
 const BOARD = 1.2;
-const RULER = 2.4;
-const PLAN_LABEL = 2.2;
-const GAP = 2.6;
+/**
+ * Everything around the shelf that is not a physical thing keeps its size on
+ * screen whatever the zoom, so it is given in CSS px.
+ */
+const PX = {
+  /** Space around the scrolling drawing. */
+  pad: 12,
+  side: 6,
+  top: 8,
+  bottom: 6,
+  /** Ruler under the floor board: ticks, then the inch labels. */
+  ruler: 28,
+  /** Depth strip: its caption line, then the bars. The bars' height stands for the full depth of the shelf. */
+  stripGap: 4,
+  stripCaption: 18,
+  strip: 48,
+  /** No text on the stage is drawn smaller than this. */
+  text: 10,
+  /** Labels on bins stop growing here (at Fit; they scale up with the zoom). */
+  labelMax: 17,
+};
+const EPS = 1e-6;
 
-/** Extra margin needed to show something that sticks out `n` inches where `room` inches are already free. */
-const extra = (n: number, room: number) => (n > 0 ? Math.max(0, n + 0.6 - room) : 0);
+/** Extra room for something that sticks `n` inches out past a post. */
+const past = (n: number) => (n > 0 ? Math.max(0, n + 0.6 - POST) : 0);
 
-function stageGeo(layout: Layout, shelf: Shelf, showPlan: boolean) {
-  // Things that no longer fit (too tall, or past either end) still have to be
-  // visible, so the drawing grows to hold them instead of cropping them.
+/** How far things stick out of the shelf (inches): they are still drawn, so the drawing grows to hold them. */
+function overflow(layout: Layout, shelf: Shelf) {
   let over = 0;
   let left = 0;
   let right = 0;
@@ -60,55 +80,121 @@ function stageGeo(layout: Layout, shelf: Shelf, showPlan: boolean) {
     left = Math.max(left, -c.x);
     right = Math.max(right, c.x + d.w - shelf.w);
   }
-  const SIDE = M + POST;
-  const x0 = SIDE + extra(left, SIDE);
-  const W = x0 + shelf.w + SIDE + extra(right, SIDE);
-  const planTop = M + PLAN_LABEL;
-  const planBottom = planTop + shelf.d;
-  const topY = (showPlan ? planBottom + GAP + (shelf.open ? 0 : BOARD) : M + (shelf.open ? 1.5 : BOARD)) + (over > 0 ? over + 0.6 : 0);
+  return { top: over > 0 ? over + 0.6 : 0, left: past(left), right: past(right) };
+}
+
+/** The drawing's size: inches that scale with the zoom, plus px that do not. */
+function stageSize(layout: Layout, shelf: Shelf, showDepth: boolean) {
+  const o = overflow(layout, shelf);
+  return {
+    o,
+    inW: o.left + POST + shelf.w + POST + o.right,
+    inH: o.top + (shelf.open ? 0.6 : BOARD) + shelf.h + BOARD,
+    pxW: 2 * PX.side,
+    pxH: PX.top + PX.ruler + (showDepth ? PX.stripGap + PX.stripCaption + PX.strip : 0) + PX.bottom,
+  };
+}
+
+/** Where everything is, in inches, at `scale` px per inch. */
+function stageGeo(shelf: Shelf, size: ReturnType<typeof stageSize>, scale: number, showDepth: boolean) {
+  const u = 1 / scale;
+  const x0 = PX.side * u + size.o.left + POST;
+  const W = size.inW + size.pxW * u;
+  const topY = PX.top * u + size.o.top + (shelf.open ? 0.6 : BOARD);
   const floorY = topY + shelf.h;
-  const H = floorY + BOARD + RULER + M * 0.6;
-  return { x0, W, H, planTop, planBottom, topY, floorY };
+  const rulerY = floorY + BOARD;
+  const stripTop = rulerY + (PX.ruler + PX.stripGap + PX.stripCaption) * u;
+  const stripBottom = stripTop + PX.strip * u;
+  const H = size.inH + size.pxH * u;
+  return { u, x0, W, H, topY, floorY, rulerY, stripTop, stripBottom, showDepth };
+}
+
+let scrollbar: number | null = null;
+/** Thickness of a scrollbar that takes up room (0 where scrollbars float over the content). */
+function scrollbarSize(): number {
+  if (scrollbar === null) {
+    const probe = document.createElement('div');
+    probe.className = 'stage-scroll';
+    probe.style.cssText = 'position:absolute;top:-999px;width:80px;height:80px;flex:none;overflow:scroll';
+    document.body.appendChild(probe);
+    scrollbar = probe.offsetHeight - probe.clientHeight;
+    probe.remove();
+  }
+  return scrollbar;
+}
+
+/** What can be picked on the stage. */
+type Picked = { kind: 'bin'; binId: string } | { kind: 'column'; columnId: string };
+
+const selector = (sel: Selection) =>
+  sel?.kind === 'bin' ? `[data-bin-id="${sel.binId}"]` : sel?.kind === 'column' ? `[data-col-id="${sel.columnId}"]` : null;
+
+/** What a press at this element means: a bin, a whole column (Shift, or an item), or nothing. */
+function targetOf(t: Element, whole: boolean): { sel: Picked; columnId: string } | null {
+  const columnId = t.closest('[data-col-id]')?.getAttribute('data-col-id');
+  if (!columnId) return null;
+  const binId = t.closest('[data-bin-id]')?.getAttribute('data-bin-id');
+  return { sel: binId && !whole ? { kind: 'bin', binId } : { kind: 'column', columnId }, columnId };
 }
 
 export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, ref) {
   const { layout, shelf, theme: th } = p;
+  const zoom = p.zoom ?? 1;
   const scrollRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
+  // The whole scrolling area, whether or not the inspector covers part of it and whether or not a
+  // scrollbar is showing: selecting something must never change the size of the drawing.
   const [box, setBox] = useState({ w: 900, h: 600 });
-  const g = useMemo(() => stageGeo(layout, shelf, p.showPlan), [layout, shelf, p.showPlan]);
-  // Read by hitTest during a drag, which must see the shelf as it is now.
-  const gRef = useLatest(g);
-  const shelfRef = useLatest(shelf);
-  const selectionRef = useLatest(p.selection);
+  const size = useMemo(() => stageSize(layout, shelf, p.showDepth), [layout, shelf, p.showDepth]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    const read = () => setBox((b) => (b.w === el.offsetWidth && b.h === el.offsetHeight ? b : { w: el.offsetWidth, h: el.offsetHeight }));
+    const ro = new ResizeObserver(read);
     ro.observe(el);
-    setBox({ w: el.clientWidth, h: el.clientHeight });
+    read();
     return () => ro.disconnect();
   }, []);
 
-  const pad = 32;
-  const fit = Math.max(4, Math.min(30, (box.w - pad) / g.W, (box.h - pad) / g.H));
-  const scale = Math.min(60, fit * (p.zoom ?? 1));
+  // Room is always kept for a horizontal scrollbar, so one appearing (the inspector opening) moves nothing.
+  const bar = scrollbarSize();
+  const fit = Math.max(4, Math.min(30, (box.w - 2 * PX.pad - size.pxW) / size.inW, (box.h - bar - 2 * PX.pad - size.pxH) / size.inH));
+  const scale = Math.min(60, fit * zoom);
+  const g = useMemo(() => stageGeo(shelf, size, scale, p.showDepth), [shelf, size, scale, p.showDepth]);
+  const u = g.u;
+  const hostW = Math.round(g.W * scale);
+  const hostH = Math.round(g.H * scale);
+  const left = Math.max(PX.pad, Math.floor((box.w - hostW) / 2));
+  const top = Math.max(PX.pad, Math.floor((box.h - bar - hostH) / 2));
+  // Read by hitTest during a drag, which must see the shelf as it is now.
+  const gRef = useLatest(g);
+  const shelfRef = useLatest(shelf);
 
-  // new shelf → start at the left; zoom change → keep the selection in view
+  // new shelf → start at the left
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTo({ left: 0, top: 0 });
   }, [shelf.id]);
+
+  // Whatever is selected stays in sight: scroll only if it is under the inspector or outside the
+  // window (after a zoom, a search hit, a drop near the edge). A click on something in plain view moves nothing.
+  const selKey = selector(p.selection);
+  const selX = p.selection && shelf.columns.find((c) => (p.selection?.kind === 'column' ? c.id === p.selection.columnId : c.kind === 'stack' && c.bins.some((b) => b.id === (p.selection as { binId?: string }).binId)))?.x;
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host || (p.zoom ?? 1) <= 1) return;
-    // Only a zoom change scrolls; selecting something must not move the view.
-    const sel = selectionRef.current;
-    const id = sel?.kind === 'bin' ? `[data-bin-id="${sel.binId}"]` : sel?.kind === 'column' ? `[data-col-id="${sel.columnId}"]` : null;
-    const el = id ? host.querySelector(id) : null;
-    el?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [p.zoom, selectionRef]);
+    const el = scrollRef.current;
+    const target = selKey ? hostRef.current?.querySelector(selKey) : null;
+    if (!el || !target) return;
+    const view = el.getBoundingClientRect();
+    const r = target.getBoundingClientRect();
+    const covered = parseFloat(getComputedStyle(el.firstElementChild!).paddingRight) || 0;
+    const delta = (lo: number, hi: number, a: number, b: number) => (b > hi ? Math.min(b - hi, a - lo) : a < lo ? Math.max(a - lo, b - hi) : 0);
+    const dx = delta(view.left + 8, view.left + el.clientWidth - covered - 12, r.left, r.right);
+    const dy = delta(view.top + 8, view.top + el.clientHeight - 8, r.top, r.bottom);
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollBy({ left: dx, top: dy, behavior: calm ? 'auto' : 'smooth' });
+  }, [selKey, selX, p.panel, zoom, shelf.id]);
 
   const toSvg = (clientX: number, clientY: number) => {
     const svg = hostRef.current?.querySelector('svg');
@@ -129,11 +215,11 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       const G = gRef.current;
       const s = shelfRef.current;
       if (pt.x < G.x0 - POST - 1 || pt.x > G.x0 + s.w + POST + 1) return null;
+      const rulerEnd = G.rulerY + PX.ruler * G.u;
       // front view
-      if (pt.y >= G.topY - BOARD - 1 && pt.y <= G.floorY + BOARD + RULER)
-        return { shelfId: s.id, x: pt.x - G.x0, y: Math.max(0, G.floorY - pt.y) };
-      // plan view → floor position (or top of an identical stack)
-      if (p.showPlan && pt.y >= G.planTop - 1 && pt.y <= G.planBottom + GAP) return { shelfId: s.id, x: pt.x - G.x0, y: 1e3 };
+      if (pt.y >= G.topY - BOARD - 1 && pt.y <= rulerEnd) return { shelfId: s.id, x: pt.x - G.x0, y: Math.max(0, G.floorY - pt.y) };
+      // depth strip → the floor at that x (or the top of an identical stack there)
+      if (G.showDepth && pt.y > rulerEnd && pt.y <= G.stripBottom + PX.bottom * G.u) return { shelfId: s.id, x: pt.x - G.x0, y: 1e3 };
       return null;
     },
     edgeScroll(clientX, clientY) {
@@ -153,38 +239,33 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     return c ? g.x0 + c.x : 0;
   };
 
+  // The last thing pressed. Selecting can scroll the drawing (out from under the inspector), so the
+  // second press of a double-click may land on a neighbour: it still means the thing pressed first.
+  const lastPress = useRef<{ sel: Picked; columnId: string; x: number; y: number; t: number } | null>(null);
+
   function onPointerDown(e: React.PointerEvent) {
     if (e.button !== 0) return;
     const t = e.target as Element;
-    const binEl = t.closest('[data-bin-id]');
-    const colEl = t.closest('[data-col-id]');
     const pt = toSvg(e.clientX, e.clientY);
     if (!pt) return;
-    if (binEl && colEl) {
-      const binId = binEl.getAttribute('data-bin-id')!;
-      const columnId = colEl.getAttribute('data-col-id')!;
-      const whole = e.shiftKey;
+    const prev = lastPress.current;
+    const again = prev && e.timeStamp - prev.t < 500 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 6;
+    const hit = again ? prev : targetOf(t, e.shiftKey);
+    if (hit) {
+      lastPress.current = { ...hit, x: e.clientX, y: e.clientY, t: e.timeStamp };
       e.preventDefault();
-      p.onStartDrag(e, whole ? { kind: 'column', columnId } : { kind: 'bin', binId }, pt.x - colLeft(columnId), () =>
-        p.onSelect(whole ? { kind: 'column', columnId } : { kind: 'bin', binId }),
-      );
+      p.onStartDrag(e, hit.sel, pt.x - colLeft(hit.columnId), () => p.onSelect(hit.sel));
       return;
     }
-    if (colEl) {
-      const columnId = colEl.getAttribute('data-col-id')!;
-      e.preventDefault();
-      p.onStartDrag(e, { kind: 'column', columnId }, pt.x - colLeft(columnId), () => p.onSelect({ kind: 'column', columnId }));
-      return;
-    }
-    p.onSelect(null);
+    lastPress.current = null;
+    // A bar in the depth strip selects its column; it is not something to drag.
+    const depthCol = t.closest('[data-depth-col]')?.getAttribute('data-depth-col');
+    p.onSelect(depthCol ? { kind: 'column', columnId: depthCol } : null);
   }
 
   function onDoubleClick(e: React.MouseEvent) {
-    const t = e.target as Element;
-    const binEl = t.closest('[data-bin-id]');
-    const colEl = t.closest('[data-col-id]');
-    if (binEl) p.onOpen({ kind: 'bin', binId: binEl.getAttribute('data-bin-id')! });
-    else if (colEl) p.onOpen({ kind: 'column', columnId: colEl.getAttribute('data-col-id')! });
+    const hit = lastPress.current ?? targetOf(e.target as Element, false);
+    if (hit) p.onOpen(hit.sel);
   }
 
   const usable = usableHeight(layout, shelf);
@@ -197,13 +278,17 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     return c ? [{ id: c.id, x: g.x0 + m.x, ...columnDims(layout, c) }] : [];
   });
   const fadedIds = pushed.length ? new Set([...p.fadedIds, ...pushed.map((m) => m.id)]) : p.fadedIds;
+  /** Text sizes: a fixed number of px, whatever the zoom. The tiny margin keeps rounding from landing under the floor. */
+  const text = (PX.text + 0.01) * u;
   const st: ColumnStyle = {
-    theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, minIn: 6 / scale, ids: showsIds(layout),
+    theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, ids: showsIds(layout),
+    minFont: text, maxFont: Math.max(text, Math.min(1.5, (PX.labelMax * zoom) * u)),
   };
 
   // ticks for the ruler
   const ticks: number[] = [];
   for (let i = 0; i <= Math.floor(shelf.w); i++) ticks.push(i);
+  const end = Math.floor(shelf.w);
 
   const selectedColId =
     p.selection?.kind === 'column'
@@ -212,110 +297,123 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
         ? shelf.columns.find((c) => c.kind === 'stack' && c.bins.some((b) => b.id === (p.selection as { binId: string }).binId))?.id
         : undefined;
 
+  const boardPx = BOARD * scale;
+  const headroomPx = (shelf.h - usable) * scale;
+  const stripH = g.stripBottom - g.stripTop;
+  /** Height of a bar in the depth strip for something `d` inches deep. */
+  const barH = (d: number) => Math.max(2 * u, Math.min(1, d / shelf.d) * stripH);
+
   return (
-    <div className="stage-scroll" ref={scrollRef} data-shortcut-scope="">
-      <div className="stage-host" ref={hostRef} style={{ width: Math.round(g.W * scale), height: Math.round(g.H * scale) }}
-        onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${g.W} ${g.H}`} width="100%" height="100%" style={{ display: 'block', fontFamily: FONT }}>
-          <defs><HatchDefs theme={th} /></defs>
+    <div className={'stage-scroll' + (p.panel ? ' with-panel' : '')} ref={scrollRef} data-shortcut-scope="">
+      {/* Presses are taken here, not on the drawing alone: empty space around it deselects too, and a
+          double-click whose second press lands beside the drawing (it slid) is still heard. */}
+      <div className="stage-canvas" style={{ width: left + hostW + PX.pad, height: top + hostH + PX.pad }} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>
+        <div className="stage-host" ref={hostRef} style={{ width: hostW, height: hostH, marginLeft: left, marginTop: top }}>
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${g.W} ${g.H}`} width="100%" height="100%" style={{ display: 'block', fontFamily: FONT }}>
+            <defs><HatchDefs theme={th} /></defs>
 
-          {/* ---------- top-down plan ---------- */}
-          {p.showPlan && (
-            <g>
-              <Txt x={g.x0} y={M + 0.9} s="TOP-DOWN" size={0.85} weight={700} fill={th.inkDim} />
-              <Txt x={g.x0 + 6.2} y={M + 0.9} s={`back of shelf ↑ · ${fmt(shelf.d)} in deep · front ↓`} size={0.8} fill={th.inkDim} />
-              <rect x={g.x0} y={g.planTop} width={shelf.w} height={shelf.d} rx={0.3} fill={th.plan} stroke={th.planGrid} strokeWidth={0.1} />
-              {Array.from({ length: Math.floor(shelf.d / 5) }, (_, i) => (i + 1) * 5).map((d) => (
-                <g key={d}>
-                  <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.planBottom - d} y2={g.planBottom - d} stroke={th.planGrid} strokeWidth={0.06} strokeDasharray="0.4 0.4" />
-                  <Txt x={g.x0 - 0.35} y={g.planBottom - d} s={`${d}`} size={0.6} anchor="end" fill={th.inkDim} minIn={st.minIn} />
-                </g>
-              ))}
-              {sortedColumns(shelf).map((c) => {
-                const d = columnDims(layout, c);
-                const color = c.kind === 'item' ? c.item.color : typeOf(layout, c).color;
-                const k = binColors(color, th);
-                const x = g.x0 + c.x;
-                const y = g.planBottom - d.d;
-                const label = c.kind === 'item' ? c.item.label : `${typeOf(layout, c).code}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}`;
-                const font = Math.min(1.1, Math.max(0.5, d.w * 0.12));
-                const sel = selectedColId === c.id;
-                const err = p.errorIds.has(c.id);
-                return (
-                  <g key={c.id} data-col-id={c.id} style={{ cursor: 'grab' }} opacity={fadedIds.has(c.id) ? 0.3 : 1}>
-                    <title>{`${label}: ${fmt(d.w)} wide × ${fmt(d.d)} deep — ${fmt(shelf.d - d.d)} in left behind it`}</title>
-                    <rect x={x} y={y} width={d.w} height={d.d} rx={0.35} fill={k.body} stroke={sel ? th.select : err ? th.error : k.stroke}
-                      strokeWidth={sel ? 0.3 : 0.1} strokeDasharray={err && !sel ? '0.8 0.4' : undefined} />
-                    {c.kind === 'item' && <rect x={x} y={y} width={d.w} height={d.d} rx={0.35} fill="url(#hatch)" />}
-                    <rect x={x} y={g.planBottom - 0.45} width={d.w} height={0.45} fill={color} opacity={0.9} />
-                    <Txt x={x + d.w / 2} y={y + d.d / 2 - font * 0.45} s={fitText(label, d.w - 0.6, font, true)} size={font} anchor="middle" weight={650} fill={k.text} minIn={st.minIn} />
-                    <Txt x={x + d.w / 2} y={y + d.d / 2 + font * 0.75} s={fitText(`${fmt(d.d)}″ deep`, d.w - 0.6, font * 0.72)} size={font * 0.72} anchor="middle" fill={k.textDim} minIn={st.minIn} />
-                  </g>
-                );
+            {/* ---------- front view ---------- */}
+            <rect x={frameL} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 1 : 2)} rx={0.3} fill={th.frame} />
+            <rect x={frameR} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 1 : 2)} rx={0.3} fill={th.frame} />
+            {!shelf.open && <rect x={frameL} y={g.topY - BOARD} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />}
+            <rect x={g.x0} y={g.topY} width={shelf.w} height={shelf.h}
+              fill={shelf.open ? th.shelfOpen : th.shelf} stroke={shelf.open ? th.shelfOpenStroke : 'none'} strokeWidth={0.12} strokeDasharray={shelf.open ? '0.8 0.5' : undefined} />
+            {shelf.open && <Txt x={g.x0 + 7 * u} y={g.topY + 10 * u} s="OPEN TOP" size={text} weight={700} fill={th.inkDim} />}
+            {layout.settings.headroom > 0 && (
+              <g style={{ pointerEvents: 'none' }} data-max-stack="">
+                <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.floorY - usable} y2={g.floorY - usable} stroke={th.guide} strokeWidth={1 * u} strokeDasharray={`${5 * u} ${4 * u}`} />
+                {/* Written once: on the board above when the line sits right under it, else just over the line. */}
+                {!shelf.open && headroomPx < 15 ? (
+                  boardPx >= 13 && <Txt x={g.x0 + shelf.w - 6 * u} y={g.topY - BOARD / 2} s={`max stack ${fmt(usable)}″`} size={text} anchor="end" fill={th.boardTextDim} />
+                ) : (
+                  <Txt x={g.x0 + shelf.w - 6 * u} y={g.floorY - usable - 8 * u} s={`max stack ${fmt(usable)}″`} size={text} anchor="end" fill={th.inkDim} />
+                )}
+              </g>
+            )}
+            {shelf.columns.length === 0 && !prev && (
+              <Txt x={g.x0 + shelf.w / 2} y={g.floorY - shelf.h / 2} s="Empty — drag a bin here" size={13 * u} anchor="middle" fill={th.inkDim} weight={500} />
+            )}
+            {shelf.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} />)}
+            <rect x={frameL} y={g.floorY} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />
+
+            {/* ruler */}
+            <g style={{ pointerEvents: 'none' }} data-ruler="">
+              {ticks.map((i) => {
+                const major = i % 10 === 0;
+                const mid = i % 5 === 0;
+                if (!major && !mid && scale < 7) return null;
+                const len = (major ? 8 : mid ? 6 : 3.5) * u;
+                return <line key={i} x1={g.x0 + i} x2={g.x0 + i} y1={g.rulerY + 2 * u} y2={g.rulerY + 2 * u + len} stroke={th.inkDim} strokeWidth={(major ? 1 : 0.75) * u} opacity={major ? 0.9 : 0.6} />;
               })}
-              {pushed.map((m) => (
-                <rect key={m.id} x={m.x} y={g.planBottom - m.d} width={m.w} height={m.d} rx={0.35}
-                  fill={th.ink} fillOpacity={0.05} stroke={th.ink} strokeWidth={0.14} strokeDasharray="0.5 0.35" style={{ pointerEvents: 'none' }} />
+              {ticks.filter((i) => i === end || (i % 10 === 0 && (end - i) * scale > 30)).map((i) => (
+                <Txt key={i} x={g.x0 + i} y={g.rulerY + 19 * u} s={`${i}″`} size={text} anchor="middle" fill={th.inkDim} />
               ))}
-              {prev?.result.previewW && (
-                <rect x={g.x0 + (prev.result.previewX ?? 0)} y={g.planBottom - prev.d} width={prev.result.previewW} height={prev.d} rx={0.35}
-                  fill={prev.result.ok ? th.ok : th.error} fillOpacity={0.18} stroke={prev.result.ok ? th.ok : th.error} strokeWidth={0.18} strokeDasharray="0.7 0.35" style={{ pointerEvents: 'none' }} />
-              )}
-              <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.planBottom} y2={g.planBottom} stroke={th.board} strokeWidth={0.3} />
             </g>
-          )}
 
-          {/* ---------- front view ---------- */}
-          <rect x={frameL} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 2 : 3)} rx={0.3} fill={th.frame} />
-          <rect x={frameR} y={g.topY - (shelf.open ? 0 : BOARD)} width={POST} height={g.floorY - g.topY + BOARD * (shelf.open ? 2 : 3)} rx={0.3} fill={th.frame} />
-          {!shelf.open && <rect x={frameL} y={g.topY - BOARD} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />}
-          <rect x={g.x0} y={g.topY} width={shelf.w} height={shelf.h}
-            fill={shelf.open ? th.shelfOpen : th.shelf} stroke={shelf.open ? th.shelfOpenStroke : 'none'} strokeWidth={0.12} strokeDasharray={shelf.open ? '0.8 0.5' : undefined} />
-          {shelf.open && <Txt x={g.x0 + 0.7} y={g.topY + 1.1} s="OPEN TOP" size={0.8} weight={700} fill={th.inkDim} />}
-          {layout.settings.headroom > 0 && (
-            <g style={{ pointerEvents: 'none' }}>
-              <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.floorY - usable} y2={g.floorY - usable} stroke={th.guide} strokeWidth={0.07} strokeDasharray="0.5 0.45" />
-              <Txt x={g.x0 + shelf.w - 0.5} y={g.floorY - usable - 0.75} s={`max stack ${fmt(usable)}″`} size={0.75} anchor="end" fill={th.inkDim} minIn={st.minIn} />
-            </g>
-          )}
-          {shelf.columns.length === 0 && !prev && (
-            <Txt x={g.x0 + shelf.w / 2} y={g.floorY - shelf.h / 2} s="Empty shelf — drag a bin here from the tray below" size={1.2} anchor="middle" fill={th.inkDim} weight={500} />
-          )}
-          {shelf.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} />)}
-          <rect x={frameL} y={g.floorY} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />
-
-          {/* ruler */}
-          <g style={{ pointerEvents: 'none' }}>
-            {ticks.map((i) => {
-              const major = i % 10 === 0;
-              const mid = i % 5 === 0;
-              if (!major && !mid && scale < 7) return null;
-              const len = major ? 0.9 : mid ? 0.6 : 0.3;
-              return <line key={i} x1={g.x0 + i} x2={g.x0 + i} y1={g.floorY + BOARD + 0.15} y2={g.floorY + BOARD + 0.15 + len} stroke={th.inkDim} strokeWidth={major ? 0.07 : 0.04} opacity={major ? 0.9 : 0.6} />;
-            })}
-            {ticks.filter((i) => i % 10 === 0 || i === Math.floor(shelf.w)).map((i) => (
-              <Txt key={i} x={g.x0 + i} y={g.floorY + BOARD + 1.7} s={`${i}″`} size={0.7} anchor="middle" fill={th.inkDim} minIn={st.minIn} />
+            {pushed.map((m) => (
+              <rect key={m.id} data-pushed={m.id} x={m.x} y={g.floorY - m.h} width={m.w} height={m.h} rx={0.4}
+                fill={th.ink} fillOpacity={0.05} stroke={th.ink} strokeWidth={0.16} strokeDasharray="0.5 0.35" style={{ pointerEvents: 'none' }} />
             ))}
-          </g>
+            {prev?.result.previewW && (
+              <g style={{ pointerEvents: 'none' }}>
+                <rect x={g.x0 + (prev.result.previewX ?? 0)} y={g.floorY - (prev.result.previewH ?? 1)} width={prev.result.previewW} height={prev.result.previewH} rx={0.4}
+                  fill={prev.result.ok ? th.ok : th.error} fillOpacity={0.16} stroke={prev.result.ok ? th.ok : th.error} strokeWidth={0.2} strokeDasharray="0.7 0.35" />
+                {/* position guide: how far from the left end it would land */}
+                {prev.result.ok && prev.result.mode === 'floor' && (
+                  <line x1={g.x0} x2={g.x0 + (prev.result.previewX ?? 0)} y1={g.rulerY + 1.5 * u} y2={g.rulerY + 1.5 * u} stroke={th.ok} strokeWidth={2.5 * u} />
+                )}
+              </g>
+            )}
 
-          {pushed.map((m) => (
-            <rect key={m.id} data-pushed={m.id} x={m.x} y={g.floorY - m.h} width={m.w} height={m.h} rx={0.4}
-              fill={th.ink} fillOpacity={0.05} stroke={th.ink} strokeWidth={0.16} strokeDasharray="0.5 0.35" style={{ pointerEvents: 'none' }} />
-          ))}
-          {prev?.result.previewW && (
-            <g style={{ pointerEvents: 'none' }}>
-              <rect x={g.x0 + (prev.result.previewX ?? 0)} y={g.floorY - (prev.result.previewH ?? 1)} width={prev.result.previewW} height={prev.result.previewH} rx={0.4}
-                fill={prev.result.ok ? th.ok : th.error} fillOpacity={0.16} stroke={prev.result.ok ? th.ok : th.error} strokeWidth={0.2} strokeDasharray="0.7 0.35" />
-              {/* position guides */}
-              {prev.result.ok && prev.result.mode === 'floor' && (
-                <>
-                  <line x1={g.x0} x2={g.x0 + (prev.result.previewX ?? 0)} y1={g.floorY + BOARD + 0.4} y2={g.floorY + BOARD + 0.4} stroke={th.ok} strokeWidth={0.14} />
-                  <Txt x={g.x0 + (prev.result.previewX ?? 0) / 2} y={g.floorY + BOARD / 2} s={(prev.result.previewX ?? 0) > 3 ? `${fmt(prev.result.previewX ?? 0)}″ from left` : ''} size={0.75} anchor="middle" weight={700} fill={th.boardText} />
-                </>
-              )}
-            </g>
-          )}
-        </svg>
+            {/* ---------- depth strip: the shelf seen from above, squeezed to a fixed height ---------- */}
+            {p.showDepth && (
+              <g data-depth-strip="">
+                <Txt x={g.x0} y={g.stripTop - (PX.stripCaption / 2 + 1) * u} s="DEPTH" size={text} weight={700} fill={th.inkDim} />
+                <Txt x={g.x0 + (emWidth('DEPTH') * PX.text + 7) * u} y={g.stripTop - (PX.stripCaption / 2 + 1) * u}
+                  s={`↑ back of the shelf, ${fmt(shelf.d)}″ deep`} size={text} fill={th.inkDim} />
+                <rect x={g.x0} y={g.stripTop} width={shelf.w} height={stripH} fill={th.plan} />
+                <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.stripTop} y2={g.stripTop} stroke={th.frame} strokeWidth={2 * u} />
+                {sortedColumns(shelf).map((c) => {
+                  const d = columnDims(layout, c);
+                  const k = binColors(c.kind === 'item' ? c.item.color : typeOf(layout, c).color, th);
+                  const x = g.x0 + c.x;
+                  const h = barH(d.d);
+                  const y = g.stripBottom - h;
+                  const deep = d.d > shelf.d + EPS;
+                  const sel = selectedColId === c.id;
+                  const name = c.kind === 'item' ? c.item.label || 'Custom item' : `${typeOf(layout, c).code}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}`;
+                  // The number sits above the bar, in the room left behind it, or inside when the bar reaches the back.
+                  const inside = (stripH - h) * scale < PX.text + 4;
+                  const full = `${fmt(d.d)}″`;
+                  const fits = (s: string) => emWidth(s) * text <= d.w - 4 * u;
+                  const number = fits(full) ? full : fits(fmt(d.d)) ? fmt(d.d) : '';
+                  return (
+                    <g key={c.id} data-depth-col={c.id} data-too-deep={deep ? '' : undefined} opacity={fadedIds.has(c.id) ? 0.3 : 1}>
+                      <title>{deep
+                        ? `${name}: ${fmt(d.d)}″ deep — ${fmt(d.d - shelf.d)}″ too deep for this shelf`
+                        : `${name}: ${fmt(d.d)}″ deep — ${fmt(shelf.d - d.d)}″ left behind it`}</title>
+                      <rect x={x} y={y} width={d.w} height={h} rx={Math.min(2 * u, h / 2)} fill={deep ? mix(th.error, th.plan, 0.72) : k.body}
+                        stroke={sel ? th.select : deep ? th.error : k.stroke} strokeWidth={(sel ? 2 : deep ? 1.5 : 1) * u} />
+                      {!deep && <rect x={x} y={g.stripBottom - 2.5 * u} width={d.w} height={2.5 * u} fill={k.mouth} opacity={0.9} />}
+                      <Txt x={x + d.w / 2} y={inside ? y + (PX.text / 2 + 3) * u : y - (PX.text / 2 + 2) * u} s={number} size={text} anchor="middle"
+                        weight={deep ? 700 : 550} fill={deep ? th.error : inside ? k.text : th.inkDim} />
+                    </g>
+                  );
+                })}
+                {pushed.map((m) => (
+                  <rect key={m.id} x={m.x} y={g.stripBottom - barH(m.d)} width={m.w} height={barH(m.d)}
+                    fill={th.ink} fillOpacity={0.05} stroke={th.ink} strokeWidth={1.2 * u} strokeDasharray={`${4 * u} ${3 * u}`} style={{ pointerEvents: 'none' }} />
+                ))}
+                {prev?.result.previewW && (
+                  <rect x={g.x0 + (prev.result.previewX ?? 0)} y={g.stripBottom - barH(prev.d)} width={prev.result.previewW} height={barH(prev.d)}
+                    fill={prev.result.ok ? th.ok : th.error} fillOpacity={0.18} stroke={prev.result.ok ? th.ok : th.error} strokeWidth={1.5 * u}
+                    strokeDasharray={`${5 * u} ${3 * u}`} style={{ pointerEvents: 'none' }} />
+                )}
+                <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.stripBottom} y2={g.stripBottom} stroke={th.board} strokeWidth={2 * u} />
+              </g>
+            )}
+          </svg>
+        </div>
       </div>
     </div>
   );
