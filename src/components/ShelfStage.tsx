@@ -12,6 +12,11 @@ export type StageHit = { shelfId: string; x: number; y: number } | null;
 export interface StageHandle {
   hitTest(clientX: number, clientY: number): StageHit;
   edgeScroll(clientX: number, clientY: number): void;
+  /**
+   * Call just before changing the zoom: notes which point of the shelf is at the centre of the
+   * visible stage, so that the zoom can keep it there.
+   */
+  holdCentre(): void;
 }
 
 export interface StagePreview {
@@ -130,6 +135,12 @@ function scrollbarSize(): number {
   return scrollbar;
 }
 
+/** The part of the scrolling area that can be seen: all of it, less the strip the inspector lies over. */
+function visible(el: HTMLElement) {
+  const covered = parseFloat(getComputedStyle(el.firstElementChild!).paddingRight) || 0;
+  return { w: el.clientWidth - covered, h: el.clientHeight };
+}
+
 /** What can be picked on the stage. */
 type Picked = { kind: 'bin'; binId: string } | { kind: 'column'; columnId: string };
 
@@ -184,9 +195,36 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     if (el) el.scrollTo({ left: 0, top: 0 });
   }, [shelf.id]);
 
+  const selKey = selector(p.selection);
+
+  // Zooming keeps its place. What stays put is the selected bin or item, brought to the middle of
+  // the visible stage, or with nothing selected on this shelf, whatever point of the shelf was in
+  // the middle before (noted by holdCentre, in inches from the shelf's left end and its floor).
+  const held = useRef<{ x: number; y: number } | null>(null);
+  const zoomed = useRef(zoom);
+  useLayoutEffect(() => {
+    if (zoomed.current === zoom) return;
+    zoomed.current = zoom;
+    const el = scrollRef.current;
+    const host = hostRef.current;
+    const anchor = held.current;
+    held.current = null;
+    if (!el || !host) return;
+    const view = el.getBoundingClientRect();
+    const drawing = host.getBoundingClientRect();
+    const selected = selKey ? host.querySelector(selKey)?.getBoundingClientRect() : null;
+    // The point to put in the middle, in px from the drawing's top-left corner.
+    const at = selected
+      ? { x: selected.left + selected.width / 2 - drawing.left, y: selected.top + selected.height / 2 - drawing.top }
+      : anchor && { x: (g.x0 + anchor.x) * scale, y: (g.floorY + anchor.y) * scale };
+    if (!at) return;
+    const { w, h } = visible(el);
+    // Where the drawing's corner is inside the scrolling content, whatever the scroll is now.
+    el.scrollTo({ left: drawing.left - view.left + el.scrollLeft + at.x - w / 2, top: drawing.top - view.top + el.scrollTop + at.y - h / 2, behavior: 'instant' });
+  }, [zoom, selKey, g, scale]);
+
   // Whatever is selected stays in sight: scroll only if it is under the inspector or outside the
   // window (after a zoom, a search hit, a drop near the edge). A click on something in plain view moves nothing.
-  const selKey = selector(p.selection);
   const selX = p.selection && shelf.columns.find((c) => (p.selection?.kind === 'column' ? c.id === p.selection.columnId : c.kind === 'stack' && c.bins.some((b) => b.id === (p.selection as { binId?: string }).binId)))?.x;
   useEffect(() => {
     const el = scrollRef.current;
@@ -194,10 +232,10 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     if (!el || !target) return;
     const view = el.getBoundingClientRect();
     const r = target.getBoundingClientRect();
-    const covered = parseFloat(getComputedStyle(el.firstElementChild!).paddingRight) || 0;
+    const { w, h } = visible(el);
     const delta = (lo: number, hi: number, a: number, b: number) => (b > hi ? Math.min(b - hi, a - lo) : a < lo ? Math.max(a - lo, b - hi) : 0);
-    const dx = delta(view.left + 8, view.left + el.clientWidth - covered - 12, r.left, r.right);
-    const dy = delta(view.top + 8, view.top + el.clientHeight - 8, r.top, r.bottom);
+    const dx = delta(view.left + 8, view.left + w - 12, r.left, r.right);
+    const dy = delta(view.top + 8, view.top + h - 8, r.top, r.bottom);
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollBy({ left: dx, top: dy, behavior: calm ? 'auto' : 'smooth' });
@@ -228,6 +266,15 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
       // front view, down to the end of the ruler
       if (pt.y > stripEnd && pt.y >= G.topY - BOARD - 1 && pt.y <= G.rulerY + PX.ruler * G.u) return { shelfId: s.id, x: pt.x - G.x0, y: Math.max(0, G.floorY - pt.y) };
       return null;
+    },
+    holdCentre() {
+      const el = scrollRef.current;
+      if (!el) return;
+      const view = el.getBoundingClientRect();
+      const { w, h } = visible(el);
+      const pt = toSvg(view.left + w / 2, view.top + h / 2);
+      const G = gRef.current;
+      held.current = pt && { x: pt.x - G.x0, y: pt.y - G.floorY };
     },
     edgeScroll(clientX, clientY) {
       const el = scrollRef.current;

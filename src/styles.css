@@ -632,7 +632,7 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
    (a drawer over the right edge of .stage-body) never rescales it: with the drawer open the
    canvas only grows a strip of padding to scroll things out from under it. */
 .stage-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.stage-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.stage-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; overflow-anchor: none; }
 .stage-canvas { display: flow-root; box-sizing: content-box; min-width: 100%; min-height: 100%; padding-right: 0; transition: padding-right 0.2s ease; }
 .stage-scroll.with-panel .stage-canvas { padding-right: var(--insp); transition: none; }
 .stage-host { touch-action: none; user-select: none; }

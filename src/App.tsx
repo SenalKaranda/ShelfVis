@@ -57,14 +57,20 @@ export default function App() {
     markHintSeen(hint);
   }, []);
   const [zoom, setZoom] = useState(1);
-  const zoomBy = (dir: -1 | 1) => setZoom((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
+  const stageRef = useRef<StageHandle>(null);
+  /** Every change of zoom goes through here: the stage first notes what is in the middle, to keep it there. */
+  const zoomTo = (next: (z: number) => number) => {
+    stageRef.current?.holdCentre();
+    setZoom(next);
+  };
+  const zoomBy = (dir: -1 | 1) => zoomTo((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
+  const zoomToFit = () => zoomTo(() => 1);
   const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) && !helpSeen() ? 'help' : null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
   const { toasts, toast, dismiss: dismissToast } = useToasts();
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const { printScope, print } = usePrint();
-  const stageRef = useRef<StageHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchBlur = useRef(0);
   const railRef = useRef<RailHandle>(null);
@@ -227,7 +233,7 @@ export default function App() {
     focusSearch: () => searchRef.current?.focus(),
     toggleView: () => setDepth((d) => !d),
     zoomBy,
-    zoomToFit: () => setZoom(1),
+    zoomToFit,
   });
 
   function downloadSkipped() {
@@ -414,7 +420,7 @@ export default function App() {
               </button>
               <div className="zoom" role="group" aria-label="Zoom">
                 <button className="btn-icon btn-sm" onClick={() => zoomBy(-1)} disabled={zoom === ZOOMS[0]} aria-label="Zoom out" title="Zoom out (−)"><ZoomOut size={15} /></button>
-                <button className="zoom-val" onClick={() => setZoom(1)} title="Fit the shelf to the window (0)">{zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}</button>
+                <button className="zoom-val" onClick={zoomToFit} title="Fit the shelf to the window (0)">{zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`}</button>
                 <button className="btn-icon btn-sm" onClick={() => zoomBy(1)} disabled={zoom === ZOOMS[ZOOMS.length - 1]} aria-label="Zoom in" title="Zoom in (+)"><ZoomIn size={15} /></button>
               </div>
             </div>

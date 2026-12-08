@@ -274,6 +274,119 @@ test.describe('the depth strip', () => {
   });
 });
 
+/**
+ * What is at the centre of the visible stage (the scrolling area less the strip the inspector covers):
+ * inches from the shelf's left end and up from its floor, with the scale and how far it can scroll.
+ */
+function stageCentre(page: Page) {
+  return page.evaluate(() => {
+    const el = document.querySelector('.stage-scroll')!;
+    const drawing = document.querySelector<SVGSVGElement>('.stage-host svg')!;
+    const view = el.getBoundingClientRect();
+    const covered = parseFloat(getComputedStyle(el.firstElementChild!).paddingRight) || 0;
+    const front = drawing.querySelector('[data-front]')!.getBoundingClientRect();
+    const scale = drawing.getScreenCTM()!.a;
+    return {
+      x: (view.left + (el.clientWidth - covered) / 2 - front.left) / scale,
+      y: (front.bottom - (view.top + el.clientHeight / 2)) / scale,
+      px: { x: view.left + (el.clientWidth - covered) / 2, y: view.top + el.clientHeight / 2 },
+      scale,
+      room: { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight },
+    };
+  });
+}
+
+const zoomIn = (page: Page) => page.getByRole('button', { name: 'Zoom in' }).click();
+const zoomOut = (page: Page) => page.getByRole('button', { name: 'Zoom out' }).click();
+const level = (page: Page) => page.locator('.zoom-val');
+/** Within a quarter of an inch of the shelf: 4 to 10 px, depending on the zoom. */
+const NEAR = 0.25;
+
+test.describe('zooming', () => {
+  // a low window, so that the shelf is taller than the stage from 200% up and there is something to hold up and down
+  test.use({ viewport: { width: 1280, height: 600 } });
+  test.beforeEach(async ({ page }) => {
+    await openWith(page);
+    await gotoShelf(page, SHELF.U1_T2);
+  });
+
+  test('every step keeps the point in the middle of the stage where it is, in and out and back to Fit', async ({ page }) => {
+    const fit = await stageCentre(page);
+    expect(Math.abs(fit.x - 35)).toBeLessThan(NEAR); // at Fit the 70" shelf is centred
+    for (const text of ['150%', '200%', '300%']) {
+      await zoomIn(page);
+      await expect(level(page)).toHaveText(text);
+      const now = await stageCentre(page);
+      expect(now.scale).toBeGreaterThan(fit.scale * 1.4);
+      expect(Math.abs(now.x - fit.x), `${text}: across`).toBeLessThan(NEAR);
+    }
+    // somewhere off-centre, both ways
+    await page.locator('.stage-scroll').evaluate((el) => el.scrollBy({ left: 430, top: -60, behavior: 'instant' }));
+    const off = await stageCentre(page);
+    expect(off.x).toBeGreaterThan(fit.x + 8);
+    expect(off.room.y).toBeGreaterThan(300);
+    let vertical = true;
+    for (const [step, text] of [[zoomOut, '200%'], [zoomIn, '300%'], [zoomOut, '200%'], [zoomOut, '150%'], [zoomIn, '200%']] as const) {
+      await step(page);
+      await expect(level(page)).toHaveText(text);
+      const now = await stageCentre(page);
+      expect(Math.abs(now.x - off.x), `${text}: across`).toBeLessThan(NEAR);
+      // Up and down it holds while there is room to scroll that far: at 150% nearly the whole
+      // height is in view, so from there on the drawing sits where its ends allow.
+      if (text === '150%') vertical = false;
+      if (vertical) expect(Math.abs(now.y - off.y), `${text}: up and down`).toBeLessThan(NEAR);
+    }
+    // the keyboard goes the same way (once focus is off the zoom buttons, which keep + and − for themselves)
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.keyboard.press('+');
+    await expect(level(page)).toHaveText('300%');
+    expect(Math.abs((await stageCentre(page)).x - off.x)).toBeLessThan(NEAR);
+    // Fit has nowhere to scroll: the whole shelf is in view again, centred
+    await page.keyboard.press('0');
+    await expect(level(page)).toHaveText('Fit');
+    const back = await stageCentre(page);
+    expect(back.room).toEqual({ x: 0, y: 0 });
+    expect(Math.abs(back.x - fit.x)).toBeLessThan(NEAR);
+    expect(back.scale).toBe(fit.scale);
+  });
+
+  test('with something selected on the shelf, zooming brings it to the middle of what the inspector leaves visible', async ({ page }) => {
+    await bin(page, 'HDMI').click();
+    await expect(inspector(page)).toBeVisible();
+    for (const [step, text] of [[zoomIn, '150%'], [zoomIn, '200%'], [zoomIn, '300%'], [zoomOut, '200%'], [zoomOut, '150%']] as const) {
+      await step(page);
+      await expect(level(page)).toHaveText(text);
+      await expect(async () => {
+        const mid = (await stageCentre(page)).px;
+        const at = await centre(bin(page, 'HDMI'));
+        const panel = (await inspector(page).boundingBox())!;
+        expect(mid.x).toBeLessThan(panel.x - 300); // the middle of the visible part, not of the whole stage
+        expect(Math.abs(at.x - mid.x), `${text}: across`).toBeLessThan(3);
+        // up and down as far as the drawing can scroll: at 300% it can, all the way
+        if (text === '300%') expect(Math.abs(at.y - mid.y)).toBeLessThan(3);
+      }).toPass();
+    }
+  });
+
+  test('with the inspector open on something in holding, the middle of the visible part is what stays put', async ({ page }) => {
+    await page.locator('.hold-card').first().click();
+    await expect(inspector(page)).toBeVisible();
+    await zoomIn(page);
+    await zoomIn(page);
+    await expect(level(page)).toHaveText('200%');
+    await page.locator('.stage-scroll').evaluate((el) => el.scrollBy({ left: 300, top: 0, behavior: 'instant' }));
+    const before = await stageCentre(page);
+    expect(before.px.x).toBeLessThan((await inspector(page).boundingBox())!.x - 300);
+    await zoomIn(page);
+    await expect(level(page)).toHaveText('300%');
+    expect(Math.abs((await stageCentre(page)).x - before.x)).toBeLessThan(NEAR);
+    await zoomOut(page);
+    await zoomOut(page);
+    await expect(level(page)).toHaveText('150%');
+    expect(Math.abs((await stageCentre(page)).x - before.x)).toBeLessThan(NEAR);
+  });
+});
+
 test.describe('this shelf’s settings', () => {
   test.beforeEach(({ page }) => openWith(page));
 
