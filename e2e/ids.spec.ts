@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import {
-  dialogs, expect, expectSaved, gotoShelf, inspector, openSetup, openWith, savedLayout, SHELF, stageBins, test, trayCard,
+  dialogs, expect, expectSaved, gotoShelf, inspector, openSetup, openWith, savedLayout, SHELF, stageBins, test, addCard,
 } from './helpers';
 import type { Layout } from '../src/model/types';
 import demoV1 from './fixtures/demo-v1.shelfvis.json' with { type: 'json' };
@@ -46,10 +46,10 @@ test.describe('permanent IDs', () => {
     await expect(locCode(page)).toHaveText('U4-T1-C1-L1');
 
     // the demo has issued B-001…B-048: the next bin is B-049, and deleting it retires that ID
-    await trayCard(page, 'L').click();
+    await addCard(page, 'L').click();
     await expect(binId(page)).toHaveText('B-049');
     await inspector(page).getByRole('button', { name: 'Delete' }).click();
-    await trayCard(page, 'L').click();
+    await addCard(page, 'L').click();
     await expect(binId(page)).toHaveText('B-050');
     await inspector(page).getByRole('button', { name: 'Duplicate' }).click();
     await expect(binId(page)).toHaveText('B-051');
@@ -129,7 +129,7 @@ test.describe('permanent IDs', () => {
     await expect(binId(page)).toHaveText('B-004');
 
     await gotoShelf(page, SHELF.U3_T2);
-    await trayCard(page, 'L').click();
+    await addCard(page, 'L').click();
     await expect(binId(page)).toHaveText('B-049');
     await expectSaved(page, (l) => {
       expect(l.version).toBe(2);

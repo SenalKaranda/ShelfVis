@@ -40,11 +40,13 @@ interface Deps {
   stageRef: RefObject<StageHandle | null>;
   /**
    * Commit a successful drop and settle the view. `target` is the shelf it landed on (null for the
-   * holding area); `isNew` says the thing came from the tray. Returns true if it went to a shelf that is not in view.
+   * holding area); `isNew` says the thing came from the ADD cards. Returns true if it went to a shelf that is not in view.
    */
   land: (r: OpResult, target: string | null, isNew: boolean) => boolean;
   toast: ShowToast;
   nav: Pick<Navigation, 'springOpen' | 'focusLabel'>;
+  /** Called once when something new is dragged out of the rail (a press that has become a drag). */
+  onLeaveRail: () => void;
 }
 
 /** The pointer has to travel this far (px) before a press becomes a drag (of a bin, or of the stage itself). */
@@ -54,8 +56,8 @@ const SPRING_OPEN_MS = 650;
 const WONT_FIT = 'That won’t fit there.';
 
 /**
- * Drag and drop for bins, stacks and items: from the tray, the stage or the
- * holding area, onto the stage, a room-map shelf or the holding area.
+ * Drag and drop for bins, stacks and items: from the ADD cards in the rail, the
+ * stage or the holding area, onto the stage, a room-map shelf or the holding area.
  *
  * One drag lives across many renders (every pointer move re-renders, and a
  * spring-open changes the shelf underneath it), so nothing inside it may use
@@ -72,7 +74,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
       const layoutNow = () => latest.current.layoutRef.current;
       const stage = () => latest.current.stageRef.current;
 
-      // The stage and the tray never take focus: clear it, so a field being edited commits now
+      // Dragging never leaves focus on what was pressed: clear it, so a field being edited commits now
       // (to what it belongs to) and keyboard shortcuts apply to the shelf again.
       blurActive();
       const info = payloadInfo(layoutNow(), payload);
@@ -88,6 +90,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
           if (Math.hypot(ev.clientX - s.sx, ev.clientY - s.sy) < DRAG_THRESHOLD) return;
           s.active = true;
           document.body.classList.add('is-dragging');
+          if (payload.kind === 'new-bin') now().onLeaveRail();
         }
         stage()?.edgeScroll(ev.clientX, ev.clientY);
         const L = layoutNow();

@@ -533,7 +533,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
       <ol className="help-steps">
         <li><b>Measure first.</b> Open <i>Setup → Bin sizes</i> and <i>Rack & shelves</i> and enter real outside dimensions. The checks are only as good as those numbers. A new layout has one shelving unit; add the rest of yours in <i>Rack & shelves</i>.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
-        <li><b>Add bins</b> from the tray at the bottom: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
+        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
       </ol>

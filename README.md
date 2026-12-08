@@ -3,7 +3,7 @@
 A planner for shelving units and front-opening stacking bins. You work on one shelf at a time:
 
 - See the shelf from the front, as large as the window allows. A depth strip above it shows how far back each thing reaches.
-- Add bins from the tray at the bottom.
+- Add bins from the **Add** cards in the left rail: click a size, or drag it onto a shelf.
 - Send things to other shelves by dropping them on the room map.
 - Label each bin and list what's inside.
 
@@ -25,9 +25,9 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 - **Depth strip:** press **Depth** or `V`. It sits above the shelf: one bar per stack or item, with its depth; red if it is deeper than the shelf. Click a bar to select its column, or drop a bin on the strip. It is off until you switch it on.
 - **Zoom:** `+`, `−` and `0` (Fit), or the buttons in the shelf's header. Zooming keeps the middle of what you see where it is, or brings the selected bin to the middle. While the shelf is larger than the window, a small overview in the header shows where you are: drag its frame, or click where you want to look. Dragging empty space on the shelf moves it too, and so do the wheel and the trackpad. There are no scrollbars.
 - **Line up a shelf:** four buttons in the shelf's header push everything left or right, centre it, or spread it evenly. The order along the shelf stays the same.
-- **Problems and totals:** listed under the room map. Click a problem to go to the stack it is about.
+- **Problems and counts:** problems are listed under the room map; click one to go to the stack it is about. Each **Add** card shows how many of that size the plan uses, and out of how many you own (`9/6` when you need more).
 - **Room map:** click a shelf to open it. Drag a bin onto the map to send it to that shelf, or hover there to open the shelf. Sending something away (by a drop or with "Move to…") keeps you where you are; the message that says where it went has a **Go there** button.
-- **Holding area:** things that are off the shelves while you rearrange.
+- **Holding area:** the bar along the bottom, for things that are off the shelves while you rearrange.
 - **Permanent IDs:** every bin is `B-001`, `B-002`… and every custom item `I-001`… The ID stays with it wherever it moves and is never used again, so it can be written on the bin. It shows next to the location code (`U2-T1-C3-L2`), which says where the thing is now. Setup › Placement rules can hide the IDs.
 - **Search:** find any label, contents or ID (`/` or Ctrl/⌘+K).
 - **Undo / redo:** up to 150 steps. Deleting says what went, with an **Undo** button. Undoing a change on another shelf takes you to that shelf.
@@ -42,7 +42,7 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 The layout is made for a laptop, 1280 to 1440 px wide, and has room to spare on anything larger.
 
 - The panel for the selected bin opens over the right edge of the shelf and closes when nothing is selected. Opening it never changes the size of the drawing: the shelf slides, if it has to, so that what you selected stays in view.
-- In a window narrower than 1280 px the room rail (map, problems, totals) folds away behind the button at the left of the top bar, and the shelf takes the full width. There is no phone layout.
+- In a window narrower than 1280 px the left rail (room map, problems, bins to add) folds away behind the button at the left of the top bar, and the shelf takes the full width. There is no phone layout.
 
 ## Develop
 

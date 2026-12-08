@@ -12,8 +12,8 @@ import { useToasts } from './app/useToasts';
 import { useUndoToast } from './app/useUndoToast';
 import { helpSeen, hintsSeen, markHelpSeen, markHintSeen, readView, saveView, type Hint } from './app/viewStore';
 import { AlignGroup } from './components/AlignGroup';
-import { Dock } from './components/Dock';
 import { DragGhost } from './components/DragGhost';
+import { HoldingBar } from './components/HoldingBar';
 import { Inspector, inspects, type Api } from './components/Inspector';
 import {
   BinTypesModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
@@ -49,7 +49,7 @@ export default function App() {
   const { shelfId, selection } = nav;
   /** The depth strip above the front view. Off until asked for. */
   const [depth, setDepth] = useState(() => readView().depth === true);
-  /** Below 1280 px the room rail is a drawer over the stage: this says whether it is out. */
+  /** Below 1280 px the rail (room map, problems, bins to add) is a drawer over the stage: this says whether it is out. */
   const [railOpen, setRailOpen] = useState(false);
   const [hints, setHints] = useState(hintsSeen);
   const learned = useCallback((hint: Hint) => {
@@ -193,7 +193,8 @@ export default function App() {
 
   const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast };
 
-  const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav });
+  // A drag out of the rail has to reach the stage: where the rail is a drawer over it, the drawer gets out of the way.
+  const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav, onLeaveRail: () => setRailOpen(false) });
 
   function addHere(typeId: string) {
     if (!shelfId) return;
@@ -275,7 +276,7 @@ export default function App() {
       <div className={'app' + (railOpen ? ' rail-open' : '')}>
         {/* ------------------------------------------------------ top bar */}
         <header className="topbar">
-          <button className={'btn-icon rail-toggle' + (railOpen ? ' on' : '')} onClick={() => setRailOpen((o) => !o)} aria-label="Room map" aria-expanded={railOpen} title="Room map, problems and totals">
+          <button className={'btn-icon rail-toggle' + (railOpen ? ' on' : '')} onClick={() => setRailOpen((o) => !o)} aria-label="Room map" aria-expanded={railOpen} title="Room map, problems, and bins to add">
             <PanelLeft size={18} />
           </button>
           <div className="brand">
@@ -388,7 +389,8 @@ export default function App() {
 
         {/* ------------------------------------------------------ room rail */}
         <Rail ref={railRef} layout={layout} theme={theme.draw} currentShelfId={shelfId} problems={problems} errorShelfIds={errorShelfIds} counts={counts}
-          drop={miniDrop} tip={!hints.map} onOpen={openFromMap} onSelect={nav.reveal} />
+          drop={miniDrop} tip={!hints.map} addHint={!hints.tray} onOpen={openFromMap} onSelect={nav.reveal}
+          onStartDrag={startDrag} onAdd={addHere} onAddItem={() => setModal('item')} />
 
         {/* ------------------------------------------------------ stage */}
         <main className="stage">
@@ -459,16 +461,7 @@ export default function App() {
             ) : (
               <div className="stage-empty">No shelves yet. Open <b>Setup → Rack & shelves</b> to add a unit.</div>
             )}
-            <Dock
-              layout={layout}
-              selection={selection}
-              hint={!hints.tray}
-              holdHot={dragUI ? dragUI.where === 'hold' : null}
-              onStartDrag={startDrag}
-              onAdd={addHere}
-              onAddItem={() => setModal('item')}
-              onSelect={nav.pick}
-            />
+            <HoldingBar layout={layout} selection={selection} holdHot={dragUI ? dragUI.where === 'hold' : null} onStartDrag={startDrag} onSelect={nav.pick} />
             {/* Always mounted (a request to focus the label must not be replayed each time it opens), shown only with a selection. */}
             <aside className="inspector-pane" aria-label="Selected" hidden={!panelOpen} ref={paneRef}>
               <Inspector api={api} selection={selection} focusLabel={nav.labelFocus} />

@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
-  centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
+  addCard, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
   SHELF, shelfSettings, stageBins, stageColumns, test, toastText, topBar,
 } from './helpers';
 
@@ -21,6 +21,8 @@ const MIN_TEXT = 10;
 const svg = (page: Page) => page.locator('.stage-host svg');
 const bin = (page: Page, label: string) => stageBins(page).filter({ hasText: label });
 const rail = (page: Page) => page.locator('.rail');
+/** The bin sizes under ADD in the rail, in order. */
+const addCards = (page: Page) => rail(page).getByRole('region', { name: 'Add bins' }).locator('.bin-card:not(.bin-card-item)');
 
 /** Every piece of text on the stage as it is drawn: its string and its height in CSS px. */
 function stageText(page: Page): Promise<Array<{ text: string; px: number }>> {
@@ -729,15 +731,70 @@ test.describe('the rail', () => {
     await expect(problems).toHaveClass(/flash/);
   });
 
-  test('says so when everything fits, and counts each kind of bin once', async ({ page }) => {
+  test('says so when everything fits, and each ADD card counts its kind of bin', async ({ page }) => {
     await openWith(page);
     await expect(rail(page).locator('.all-good')).toHaveText('Everything fits');
-    const totals = rail(page).getByRole('region', { name: 'Bins in the plan' }).locator('li');
-    await expect(totals).toHaveText(['XL9 / 6', 'L6', 'MW5', 'MT3', 'M6', 'S11 / 20', 'XS8']);
-    await expect(totals.first()).toHaveClass(/over/);
-    // one place for each fact: no count on the tray, no "buy" pill beside the sentence that says it
-    await expect(page.locator('.dock-bins')).not.toContainText(/\d\/\d/);
+    const cards = addCards(page);
+    await expect(cards.locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+    // planned, and out of how many owned where that is known; more planned than owned stands out
+    await expect(cards.locator('.bin-card-n')).toHaveText(['9/6', '6', '5', '3', '6', '11/20', '8']);
+    await expect(cards.first()).toHaveClass(/over/);
+    await expect(cards.nth(5)).not.toHaveClass(/over/);
+    const colours = await cards.locator('.bin-card-n').evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+    expect(colours[0]).not.toBe(colours[1]);
+    expect(colours[5]).toBe(colours[1]);
+    await expect(addCard(page, 'XL')).toHaveAccessibleName(/9 in the plan \(9 on shelves, 0 in holding\), 6 owned: 3 more needed/);
     await expect(rail(page)).not.toContainText(/buy/i);
+    // the count follows the plan
+    await gotoShelf(page, SHELF.U2_T2);
+    await addCard(page, 'L').click();
+    await expect(cards.nth(1).locator('.bin-card-n')).toHaveText('7');
+  });
+
+  for (const size of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+    test(`ADD is in the rail and holding has the whole bar below, at ${size.width}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await openWith(page);
+      const cards = addCards(page);
+      await expect(cards).toHaveCount(7);
+      // every card is whole, inside the rail, with nothing on it cut short
+      const r = (await rail(page).boundingBox())!;
+      for (const card of await cards.all()) {
+        const b = (await card.boundingBox())!;
+        expect(b.x).toBeGreaterThanOrEqual(r.x);
+        expect(b.x + b.width).toBeLessThanOrEqual(r.x + r.width);
+      }
+      const cut = await cards.locator('.bin-card-dims, .bin-card-code').evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+      );
+      expect(cut).toEqual([]);
+      // the rail in order: the map, what is wrong, then the cards
+      const tops = [];
+      for (const part of ['.rail-map', '.rail-problems', '.rail-add']) tops.push((await rail(page).locator(part).boundingBox())!.y);
+      expect(tops).toEqual([...tops].sort((a, b) => a - b));
+      // nothing to add from in the bar at the bottom: it is holding, from edge to edge
+      await expect(page.locator('.dock .bin-card')).toHaveCount(0);
+      const stage = (await page.locator('.stage-scroll').boundingBox())!;
+      const zone = (await page.locator('[data-hold-zone]').boundingBox())!;
+      expect(zone.width).toBeGreaterThan(stage.width - 40);
+    });
+  }
+
+  test('in a low window the cards scroll inside ADD: the rail never outgrows the window', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await openWith(page);
+    const fits = await rail(page).evaluate((el) => ({ inner: el.scrollHeight <= el.clientHeight, bottom: el.getBoundingClientRect().bottom <= innerHeight }));
+    expect(fits).toEqual({ inner: true, bottom: true });
+    const grid = rail(page).locator('.add-grid');
+    expect(await grid.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    // the title stays where it is, and the last card can still be reached and used
+    await expect(addCard(page, 'XS')).not.toBeInViewport();
+    await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+    await expect(addCard(page, 'XS')).toBeInViewport();
+    await expect(rail(page).locator('.rail-add .rail-title')).toBeInViewport();
+    await gotoShelf(page, SHELF.U2_T2);
+    await addCard(page, 'XS').click();
+    await expect(stageBins(page)).toHaveCount(1);
   });
 
   test('shelf codes on the map are drawn at a readable size', async ({ page }) => {
@@ -749,18 +806,18 @@ test.describe('the rail', () => {
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(MIN_TEXT);
   });
 
-  test('its tip and the tray’s go away for good once used', async ({ page }) => {
+  test('its tip and the one over the ADD cards go away for good once used', async ({ page }) => {
     await openWith(page);
     await expect(rail(page).locator('.rail-tip')).toBeVisible();
-    await expect(page.locator('.dock-bins .dock-title')).toContainText('click or drag a size');
+    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText('Add click or drag a size');
     await gotoShelf(page, SHELF.U2_T2);
     await expect(rail(page).locator('.rail-tip')).toHaveCount(0);
     await page.getByRole('button', { name: /^Add S bin/ }).click();
-    await expect(page.locator('.dock-bins .dock-title')).toHaveText('Add');
+    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText('Add planned / owned');
     await page.reload();
     await expect(svg(page)).toBeVisible();
     await expect(rail(page).locator('.rail-tip')).toHaveCount(0);
-    await expect(page.locator('.dock-bins .dock-title')).toHaveText('Add');
+    await expect(rail(page).locator('.rail-add .rail-title')).toHaveText('Add planned / owned');
   });
 
   test.describe('in a window narrower than a laptop', () => {
@@ -777,6 +834,33 @@ test.describe('the rail', () => {
       await expect(rail(page)).toBeHidden();
       expect((await stageText(page)).filter((t) => t.px < MIN_TEXT - 0.01)).toEqual([]);
       expect(await labelledBins(page)).toBe(20);
+    });
+
+    test('bins are added from the drawer: a click adds one, and a drag gets the drawer out of the way', async ({ page }) => {
+      await openWith(page);
+      await page.getByRole('button', { name: 'Room map' }).click();
+      await gotoShelf(page, SHELF.U2_T2);
+      await page.getByRole('button', { name: 'Room map' }).click();
+      await expect(rail(page)).toBeVisible();
+      // a click: the bin is on the shelf with the cursor in its label, and more can follow
+      await addCard(page, 'L').click();
+      await expect(stageBins(page)).toHaveCount(1);
+      await expect(inspector(page).locator('.title-input')).toBeFocused();
+      await expect(rail(page)).toBeVisible();
+      // a drag: once it is under way the drawer is gone, and the shelf under it can be dropped on
+      const from = await centre(addCard(page, 'MW'));
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 2, from.y, { steps: 2 });
+      await expect(rail(page)).toBeVisible();
+      await page.mouse.move(from.x + 12, from.y - 8, { steps: 3 });
+      await expect(page.locator('.drag-ghost')).toBeVisible();
+      await expect(rail(page)).toBeHidden();
+      const front = (await page.locator('.stage-host [data-front]').boundingBox())!;
+      await page.mouse.move(front.x + 60, front.y + front.height - 20, { steps: 8 });
+      await page.mouse.up();
+      await expect(stageBins(page)).toHaveCount(2);
+      await expectSaved(page, (l) => expect(l.units[1].shelves[2].columns.map((c) => c.x)[0]).toBeLessThan(8));
     });
   });
 });
@@ -852,14 +936,14 @@ test.describe('holding', () => {
     // folded: the dock keeps its height, and the drop target stays large
     expect(dock.height).toBeLessThanOrEqual(104);
     const folded = (await zone.boundingBox())!;
-    expect(folded.width).toBeGreaterThan(300);
+    expect(folded.width).toBeGreaterThan(1000);
     expect(folded.height).toBeGreaterThan(70);
     await expect(cards.last()).not.toBeInViewport();
 
     // pointing at it opens it upwards: the last card can be seen and picked
     await zone.hover();
     await expect(cards.last()).toBeInViewport();
-    expect((await zone.boundingBox())!.height).toBeGreaterThan(folded.height + 60);
+    expect((await zone.boundingBox())!.height).toBeGreaterThan(folded.height + 20);
     await cards.last().click();
     await expect(inspector(page).locator('.loc-code')).toHaveText('HOLD-19');
     expect((await page.locator('.dock').boundingBox())!.height).toBe(dock.height);

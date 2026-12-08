@@ -1,6 +1,6 @@
 import {
   centre, columnCount, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openFresh, openSetup, openWith, pxPerInch,
-  savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, topBar, trayCard,
+  savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, topBar, addCard,
 } from './helpers';
 
 test.describe('first run', () => {
@@ -166,7 +166,7 @@ test.describe('getting around', () => {
 test.describe('bin sizes', () => {
   test.beforeEach(({ page }) => openWith(page));
 
-  test('a new bin type appears in the tray', async ({ page }) => {
+  test('a new bin type appears among the ADD cards', async ({ page }) => {
     await openSetup(page, 'Bin sizes');
     await dialogs(page).getByRole('button', { name: 'Add bin type' }).click();
     await dialogs(page).getByRole('button', { name: 'Add bin type' }).click();
@@ -175,7 +175,7 @@ test.describe('bin sizes', () => {
     await expect(codes.nth(7)).toHaveValue('NEW');
     await expect(codes.nth(8)).toHaveValue('NEW2');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await expect(trayCard(page, 'NEW2')).toBeVisible();
+    await expect(addCard(page, 'NEW2')).toBeVisible();
   });
 
   test('deleting a type asks first, removes its bins everywhere, and can be undone', async ({ page }) => {
@@ -190,7 +190,7 @@ test.describe('bin sizes', () => {
     await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveCount(6);
     await page.keyboard.press('Escape');
 
-    await expect(trayCard(page, 'XL')).toHaveCount(0);
+    await expect(addCard(page, 'XL')).toHaveCount(0);
     await expect(stageBins(page)).toHaveCount(15); // the two XL bins on this shelf are gone
     await expectSaved(page, (l) => {
       expect(l.binTypes.map((t) => t.code)).toEqual(['L', 'MW', 'MT', 'M', 'S', 'XS']);
@@ -198,7 +198,7 @@ test.describe('bin sizes', () => {
     });
 
     await topBar(page).getByRole('button', { name: 'Undo' }).click();
-    await expect(trayCard(page, 'XL')).toBeVisible();
+    await expect(addCard(page, 'XL')).toBeVisible();
     await expect(stageBins(page)).toHaveCount(17);
     // bins came back on several shelves, so the message says what was undone rather than where
     await expect(toastText(page)).toHaveText(['Undone: bin sizes']);
@@ -215,8 +215,8 @@ test.describe('placement rules', () => {
     // nothing is reserved above a stack, so there is no "max stack" line on the shelf
     await expect(page.locator('.stage-host svg')).not.toContainText('max stack');
     // two different bins sit flush against each other
-    await trayCard(page, 'XL').click();
-    await trayCard(page, 'L').click();
+    await addCard(page, 'XL').click();
+    await addCard(page, 'L').click();
     await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.x)).toEqual([0, 16.5]));
 
     await openWith(page);
@@ -258,10 +258,10 @@ test.describe('working on a shelf', () => {
     });
   });
 
-  test('clicking a tray card adds a bin and puts the cursor in its label', async ({ page }) => {
+  test('clicking an ADD card adds a bin and puts the cursor in its label', async ({ page }) => {
     await gotoShelf(page, SHELF.U2_T3);
     await expect(stageBins(page)).toHaveCount(3);
-    await trayCard(page, 'XS').click();
+    await addCard(page, 'XS').click();
     await expect(stageBins(page)).toHaveCount(4);
     await expect(inspector(page).getByRole('textbox', { name: 'Label' })).toBeFocused();
     await page.keyboard.type('Spare screws');
@@ -276,7 +276,7 @@ test.describe('working on a shelf', () => {
   test('clicking a size six times builds one stack, and starts a second column only at the height limit', async ({ page }) => {
     await openEmpty(page); // Unit 1 › Tier 3: 17" clear, no headroom. S bins are 3" tall, so five fit.
     for (let n = 1; n <= 5; n++) {
-      await trayCard(page, 'S').click();
+      await addCard(page, 'S').click();
       await expect(stageBins(page)).toHaveCount(n);
       await expect(stageColumns(page)).toHaveCount(1);
       // the new bin is selected, on top, with the cursor in its label
@@ -285,17 +285,17 @@ test.describe('working on a shelf', () => {
     }
     await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5]]));
 
-    await trayCard(page, 'S').click();
+    await addCard(page, 'S').click();
     await expect(stageColumns(page)).toHaveCount(2);
     await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T3-C2-L1');
     await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4, 1]]));
 
     // with the full stack selected, the next one goes on the stack that still has room
     await stageBins(page).first().click();
-    await trayCard(page, 'S').click();
+    await addCard(page, 'S').click();
     await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T3-C2-L2');
     // a different size cannot stack on either: it gets its own column
-    await trayCard(page, 'XS').click();
+    await addCard(page, 'XS').click();
     await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4, 2], [8, 1]]));
   });
 
@@ -347,7 +347,7 @@ test.describe('working on a shelf', () => {
     await expect(stageBins(page)).toHaveCount(17);
     // a third MT (8" tall) on the stack of two would be 24" on a shelf that allows 16.5"
     const mice = page.locator('.stage-host [data-bin-id]', { hasText: 'Mice' });
-    await dragTo(page, await centre(trayCard(page, 'MT')), await centre(mice));
+    await dragTo(page, await centre(addCard(page, 'MT')), await centre(mice));
     const ghost = page.locator('.drag-ghost');
     await expect(ghost).toHaveClass(/bad/);
     await expect(ghost).toContainText('Too tall: 3 × MT = 24", this shelf allows 16.5"');
@@ -363,7 +363,7 @@ test.describe('working on a shelf', () => {
     const spot = await centre(paper);
     const inch = await pxPerInch(page);
     // an L bin (8" wide) aimed 2" left of the middle of "Paper": squarely on its spot
-    await dragTo(page, await centre(trayCard(page, 'L')), { x: spot.x - 2 * inch, y: spot.y });
+    await dragTo(page, await centre(addCard(page, 'L')), { x: spot.x - 2 * inch, y: spot.y });
     const ghost = page.locator('.drag-ghost');
     await expect(ghost).toHaveClass(/ok/);
     await expect(ghost).toContainText('16.75″ from the left · pushes its neighbour aside');
@@ -391,7 +391,7 @@ test.describe('working on a shelf', () => {
     await gotoShelf(page, SHELF.U1_T3); // seven stacks; 2.75" free
     const before = await savedLayout(page);
     const spot = await centre(page.locator('.stage-host [data-bin-id]', { hasText: 'Mice' }));
-    await dragTo(page, await centre(trayCard(page, 'L')), { x: spot.x - 2 * (await pxPerInch(page)), y: spot.y });
+    await dragTo(page, await centre(addCard(page, 'L')), { x: spot.x - 2 * (await pxPerInch(page)), y: spot.y });
     const ghost = page.locator('.drag-ghost');
     await expect(ghost).toHaveClass(/bad/);
     const reason = 'Bins only stack on identical bins: L can\'t go on MT. No room to push things aside: L bin needs 8", and only 2.75" is free on this shelf.';
@@ -453,7 +453,7 @@ test.describe('working on a shelf', () => {
     await depthToggle(page).click();
     await page.getByRole('button', { name: 'Theme' }).click();
     await page.getByRole('menuitem', { name: 'Dark' }).click();
-    await trayCard(page, 'S').click();
+    await addCard(page, 'S').click();
     await page.keyboard.type('Reload me');
     await page.keyboard.press('Escape');
     await expect(page.locator('.save-state')).toHaveText('Saved');

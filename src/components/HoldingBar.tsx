@@ -1,30 +1,27 @@
-import { ChevronsUp, Inbox, Plus } from 'lucide-react';
+import { ChevronsUp, Inbox } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { StartDrag } from '../app/useDragController';
-import { columnDims, fmt, showsIds, typeOf } from '../model/rules';
+import { columnDims, showsIds, typeOf } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
-import { BinGlyph } from './ui';
 
 interface Props {
   layout: Layout;
   selection: Selection;
-  /** Say how the tray works (until a bin has been added once). */
-  hint: boolean;
   holdHot: boolean | null;
   onStartDrag: StartDrag;
-  onAdd: (typeId: string) => void;
-  onAddItem: () => void;
   onSelect: (s: Selection) => void;
 }
 
-/** Clicks on tray cards are handled by onClick, not by the drag controller. */
+/** Clicks on holding cards are handled by onClick, not by the drag controller. */
 const NO_CLICK = () => {};
 
-export function Dock({ layout, selection, hint, holdHot, onStartDrag, onAdd, onAddItem, onSelect }: Props) {
-  const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
-  const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
+/**
+ * The bar under the stage: the holding area, across its whole width. Things that are off the
+ * shelves for now wait here; it is a place to drop things and to drag them back from.
+ */
+export function HoldingBar({ layout, selection, holdHot, onStartDrag, onSelect }: Props) {
   const ids = showsIds(layout);
-  // Holding shows as many cards as fit in the dock; with more, it opens upwards while the pointer (or a drag, or keyboard focus) is on it.
+  // Holding shows as many cards as fit in the bar; with more, it opens upwards while the pointer (or a drag, or keyboard focus) is on it.
   const slotRef = useRef<HTMLElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const [clipped, setClipped] = useState(false);
@@ -46,38 +43,6 @@ export function Dock({ layout, selection, hint, holdHot, onStartDrag, onAdd, onA
   }, [selKey, clipped]);
   return (
     <div className="dock">
-      <section className="dock-section dock-bins" aria-label="Add bins">
-        <div className="dock-title">Add{hint && <span className="muted"> · click or drag a size</span>}</div>
-        <div className="dock-row">
-          {layout.binTypes.map((t) => {
-            return (
-              <button
-                key={t.id}
-                className="bin-card"
-                onPointerDown={(e) => {
-                  if (e.button !== 0) return;
-                  e.preventDefault();
-                  onStartDrag(e, { kind: 'new-bin', typeId: t.id }, t.w / 2, NO_CLICK);
-                }}
-                // A real click handler, so mouse, Enter/Space and assistive tech all add the same way.
-                onClick={() => onAdd(t.id)}
-                aria-label={`Add ${t.code} bin, ${fmt(t.w)} by ${fmt(t.d)} by ${fmt(t.h)} inches`}
-                title={`${t.name}\n${fmt(t.w)}″ wide × ${fmt(t.d)}″ deep × ${fmt(t.h)}″ tall\nDrag onto the shelf, or click to add it to this shelf: on a matching stack while one has room, else in a new column.`}
-              >
-                <BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />
-                <span className="bin-card-code">{t.code}</span>
-                <span className="bin-card-dims">{fmt(t.w)}×{fmt(t.d)}×{fmt(t.h)}</span>
-              </button>
-            );
-          })}
-          <button className="bin-card bin-card-item" onClick={onAddItem} title="Add a laptop, monitor, bag or anything else with your own dimensions">
-            <span className="item-plus"><Plus size={18} /></span>
-            <span className="bin-card-code">Item</span>
-            <span className="bin-card-dims">custom size</span>
-          </button>
-        </div>
-      </section>
-
       <section className={'dock-hold' + (holdHot === true ? ' hot' : '') + (clipped ? ' clipped' : '')} aria-label="Holding area" ref={slotRef}>
         <div className="hold-pop dock-section" data-hold-zone="">
           <div className="dock-title" title="Things that are off the shelves for now. Drag them back onto a shelf, or drop things here.">

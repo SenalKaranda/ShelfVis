@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import {
   centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch, SHELF, shelfSettings, stageBins, stageColumns, test, toastButton,
-  toasts, toastText, topBar, trayCard,
+  toasts, toastText, topBar, addCard,
 } from './helpers';
 
 const selectedLabel = (page: Page) => inspector(page).locator('.title-input');
@@ -132,10 +132,10 @@ test('holding over a room-map shelf until it opens, then dropping right there, s
   await expect(toasts(page)).toHaveCount(0); // "Moved to …" is only for things sent out of view
 });
 
-test('dragging a new bin from the tray onto the stage selects it and puts the cursor in its label', async ({ page }) => {
+test('dragging a new bin from its ADD card onto the stage selects it and puts the cursor in its label', async ({ page }) => {
   await gotoShelf(page, SHELF.U2_T2);
   const stage = await centre(page.locator('.stage-host'));
-  await dragTo(page, await centre(trayCard(page, 'MW')), { x: stage.x, y: stage.y + 120 });
+  await dragTo(page, await centre(addCard(page, 'MW')), { x: stage.x, y: stage.y + 120 });
   await page.mouse.up();
   await expect(stageBins(page)).toHaveCount(1);
   await expect(inspector(page).getByRole('textbox', { name: 'Label' })).toBeFocused();
@@ -163,7 +163,7 @@ test('Duplicate selects the copy; Delete and Esc leave nothing selected', async 
 
 test('undoing the change that created the selected bin clears the selection', async ({ page }) => {
   await gotoShelf(page, SHELF.U2_T2);
-  await trayCard(page, 'L').click();
+  await addCard(page, 'L').click();
   await expect(stageBins(page)).toHaveCount(1);
   await expect(somethingSelected(page)).toHaveCount(1);
   await page.keyboard.press('Escape'); // leave the label field
@@ -192,7 +192,7 @@ test('deleting says what went, and its Undo button brings it back', async ({ pag
   await stageColumns(page).filter({ hasText: 'Work laptop' }).click();
   await inspector(page).getByRole('button', { name: 'Delete' }).click();
   await expect(toastText(page)).toHaveText('Deleted 1 item');
-  await trayCard(page, 'XS').click();
+  await addCard(page, 'XS').click();
   await expect(toastButton(page, 'Undo')).toHaveCount(0);
 });
 
@@ -210,7 +210,7 @@ test('"Clear to holding" can be taken back from its message', async ({ page }) =
 
 test('undo and redo go to the shelf the change was on, and say so', async ({ page }) => {
   await gotoShelf(page, SHELF.U2_T2);
-  await trayCard(page, 'L').click();
+  await addCard(page, 'L').click();
   await expect(stageBins(page)).toHaveCount(1);
   await page.keyboard.press('Escape'); // leave the label field
 

@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
   binCount, centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
-  savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, trayCard,
+  savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, addCard,
 } from './helpers';
 
 const banner = (page: Page) => page.locator('.banner');
@@ -18,7 +18,7 @@ async function closeTab(page: Page) {
 
 async function addBin(page: Page, code: string) {
   const n = await stageBins(page).count();
-  await trayCard(page, code).click();
+  await addCard(page, code).click();
   await expect(stageBins(page)).toHaveCount(n + 1);
 }
 

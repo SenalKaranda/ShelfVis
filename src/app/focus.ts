@@ -1,7 +1,7 @@
 /**
  * Where keyboard focus is, and moving it out of the way.
  *
- * The shelf drawing and the tray never take focus themselves, so "focus is on
+ * The shelf drawing never takes focus itself, so "focus is on
  * the page" means the shelf has the keyboard.
  */
 

@@ -130,7 +130,7 @@ describe('floor placement', () => {
   });
 });
 
-/** Click a tray card with `sel` selected, as the app does: the new bin goes on the selected stack if it can. */
+/** Click an ADD card with `sel` selected, as the app does: the new bin goes on the selected stack if it can. */
 function click(layout: Layout, typeId: string, shelfId: string, sel: Selection = null) {
   const prefer = sel?.kind === 'bin' ? findBin(layout, sel.binId)?.ref.column.id : sel?.kind === 'column' ? sel.columnId : null;
   return must(addBin(layout, typeId, shelfId, prefer));

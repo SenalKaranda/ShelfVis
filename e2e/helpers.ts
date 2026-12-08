@@ -84,7 +84,8 @@ export async function gotoShelf(page: Page, index: number) {
 export const stageBins = (page: Page): Locator => page.locator('.stage-host [data-bin-id]');
 /** Front-view columns (stacks and items), in document order. */
 export const stageColumns = (page: Page): Locator => page.locator('.stage-host svg > g[data-col-id]');
-export const trayCard = (page: Page, code: string): Locator => page.getByRole('button', { name: new RegExp(`^Add ${code} bin`) });
+/** The card for a bin size under ADD in the left rail. */
+export const addCard = (page: Page, code: string): Locator => page.getByRole('button', { name: new RegExp(`^Add ${code} bin`) });
 export const toasts = (page: Page): Locator => page.locator('.toast');
 /** The text of each message on screen, without its button. */
 export const toastText = (page: Page): Locator => page.locator('.toast-msg');

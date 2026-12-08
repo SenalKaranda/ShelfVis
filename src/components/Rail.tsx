@@ -1,8 +1,10 @@
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { forwardRef, useImperativeHandle, useRef } from 'react';
+import type { StartDrag } from '../app/useDragController';
 import type { Problem } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
 import type { DrawTheme } from '../render/theme';
+import { AddPanel } from './AddPanel';
 import { RoomMap, type MiniDrop } from './RoomMap';
 
 export interface RailHandle {
@@ -20,11 +22,20 @@ interface Props {
   drop: MiniDrop | null;
   /** Show the one-line tip under the map (until a shelf has been opened from it once). */
   tip: boolean;
+  /** Say how the ADD cards work (until a bin has been added once). */
+  addHint: boolean;
   onOpen: (shelfId: string) => void;
   onSelect: (s: Selection) => void;
+  onStartDrag: StartDrag;
+  onAdd: (typeId: string) => void;
+  onAddItem: () => void;
 }
 
-/** The left rail: the room map, then what is wrong, then how many bins the plan uses. */
+/**
+ * The left rail, top to bottom: the room map, what is wrong, then ADD (a card per bin size, with
+ * how many of each the plan uses). The rail is never taller than the window: a section that
+ * does not fit scrolls inside itself.
+ */
 export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
   const { layout, problems } = p;
   const problemsRef = useRef<HTMLElement>(null);
@@ -52,7 +63,9 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
           </button>
         )}
       </div>
-      <RoomMap layout={layout} theme={p.theme} currentShelfId={p.currentShelfId} errorShelfIds={p.errorShelfIds} drop={p.drop} onOpen={p.onOpen} />
+      <div className="rail-map">
+        <RoomMap layout={layout} theme={p.theme} currentShelfId={p.currentShelfId} errorShelfIds={p.errorShelfIds} drop={p.drop} onOpen={p.onOpen} />
+      </div>
       {p.tip && <p className="rail-tip">Click a shelf to open it, or drop a bin on it.</p>}
 
       <section className="rail-section rail-problems" ref={problemsRef} aria-label="Problems">
@@ -77,23 +90,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
         )}
       </section>
 
-      <section className="rail-section" aria-label="Bins in the plan">
-        <h2 className="rail-title">Bins <span className="muted">planned / owned</span></h2>
-        <ul className="totals">
-          {layout.binTypes.map((t) => {
-            const n = p.counts.get(t.id) ?? { placed: 0, holding: 0, total: 0 };
-            const over = t.owned !== null && n.total > t.owned;
-            return (
-              <li key={t.id} className={over ? 'over' : n.total === 0 ? 'none' : ''}
-                title={`${t.name}: ${n.placed} on shelves, ${n.holding} in holding${t.owned === null ? '' : `, ${t.owned} owned`}`}>
-                <span className="dot" style={{ background: t.color }} />
-                <span className="totals-code">{t.code}</span>
-                <span className="totals-n">{n.total}{t.owned !== null && <span className="totals-owned"> / {t.owned}</span>}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      <AddPanel layout={layout} counts={p.counts} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} onAddItem={p.onAddItem} />
     </aside>
   );
 });
