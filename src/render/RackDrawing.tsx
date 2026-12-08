@@ -213,8 +213,8 @@ export function ColumnFront({ layout, c, x, floorY, st, back }: { layout: SizedL
    * that face, a line that says how far back it is. (Half hidden, the line would be cut in two.)
    */
   const topBox = boxes[boxes.length - 1];
-  const topClear = behind && !back!.screens.some((k) => k.x < c.x + topBox.dx + topBox.w - 1e-6 && c.x + topBox.dx < k.x + k.w - 1e-6 && topBox.y < k.h - 1e-6);
-  const depthLine = (top: boolean): string | null => (topClear && top ? `↑ ${back!.note}` : null);
+  const topClear = behind && !back.screens.some((k) => k.x < c.x + topBox.dx + topBox.w - 1e-6 && c.x + topBox.dx < k.x + k.w - 1e-6 && topBox.y < k.h - 1e-6);
+  const depthLine = (top: boolean): string | null => (topClear && top ? `↑ ${back.note}` : null);
 
   const face = ({ thing, type: t, w, d, h, y: up, dx }: Box, i: number) => {
     const bx = x + dx;

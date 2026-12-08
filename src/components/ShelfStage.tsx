@@ -331,11 +331,11 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     const planCol = planId ? shelf.columns.find((c) => c.id === planId) : undefined;
     if (planCol) {
       const thingId = e.shiftKey ? null : t.closest('[data-plan-thing]')?.getAttribute('data-plan-thing');
-      const top = thingId ? columnBoxes(layout, planCol).find((b) => b.thing.id === thingId) : undefined;
-      const sel: Picked = !top ? { kind: 'column', columnId: planCol.id } : top.thing.kind === 'bin' ? { kind: 'bin', binId: top.thing.id } : { kind: 'item', itemId: top.thing.id };
+      const upper = thingId ? columnBoxes(layout, planCol).find((b) => b.thing.id === thingId) : undefined;
+      const sel: Picked = !upper ? { kind: 'column', columnId: planCol.id } : upper.thing.kind === 'bin' ? { kind: 'bin', binId: upper.thing.id } : { kind: 'item', itemId: upper.thing.id };
       lastPress.current = { sel, columnId: planCol.id, x: e.clientX, y: e.clientY, t: e.timeStamp };
       e.preventDefault();
-      p.onStartDrag(e, sel, pt.x - (g.x0 + planCol.x + (top?.dx ?? 0)), () => p.onSelect(sel), g.stripBottom - pt.y - planCol.z);
+      p.onStartDrag(e, sel, pt.x - (g.x0 + planCol.x + (upper?.dx ?? 0)), () => p.onSelect(sel), g.stripBottom - pt.y - planCol.z);
       return;
     }
     lastPress.current = null;

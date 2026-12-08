@@ -451,3 +451,65 @@ describe('opening what version 3 saved: each bin takes the size its stack named'
     expect(data).toEqual(before);
   });
 });
+
+/** A shelf, a bin and an item as version 5 wrote them. */
+const shelf5 = (id: string, columns: unknown[]) => ({ id, name: 'Tier 3', code: 'T3', w: 70, d: 22, h: 17, open: false, columns });
+const bin5 = (id: string, ref: string, typeId: string, label = '') => ({ id, ref, typeId, label, contents: label ? 'odds and ends' : '', notes: '', color: null });
+const item5 = (id: string, ref: string, extra = {}) => ({ id, ref, label: 'Crate', w: 15, d: 11, h: 6, contents: '', notes: 'by the door', color: '#475569', ...extra });
+describe('opening what version 5 saved: columns become lists of things, standing at the front', () => {
+  /** A version-5 layout as the browser held it: a turned stack, a stack of copies, a lid-mixed stack, and something in holding. */
+  const v5 = {
+    schema: 'shelfvis',
+    version: 5,
+    id: 'l-five',
+    name: 'Garage',
+    settings: { gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position', stacking: 'lid' },
+    units: [{ id: 'u-1', name: 'Unit 1', shelves: [shelf5('s-1', [
+      { id: 'c-xl', kind: 'stack', x: 0, turned: true, bins: [bin5('b-1', 'B-001', 'rs-xl', 'Cables'), bin5('b-2', 'B-002', 'rs-xl')] },
+      { id: 'c-lids', kind: 'stack', x: 16, bins: [bin5('b-3', 'B-003', 'sterilite-4244'), bin5('b-4', 'B-004', 'sterilite-4243', 'Paint')] },
+      { id: 'c-crates', kind: 'item', x: 40, items: [item5('i-1', 'I-001', { link: 'lib-crate', stacks: true }), item5('i-2', 'I-002', { link: 'lib-crate', stacks: true })] },
+    ])] }],
+    holding: [{ id: 'c-hold', kind: 'stack', x: 0, bins: [bin5('b-5', 'B-005', 'samla-22l', 'Winter')] }],
+    lastRef: { bin: 5, item: 2 },
+    updatedAt: '2026-10-01T00:00:00.000Z',
+  };
+  let data: Map<string, string>;
+  beforeEach(() => {
+    data = fakeStorage();
+    data.set(STORE_KEY, JSON.stringify({ activeId: v5.id, layouts: [v5] }));
+    data.set(BINS_KEY, JSON.stringify(emptyBins()));
+    data.set(LIBRARY_KEY, JSON.stringify([{ id: 'lib-crate', label: 'Crate', w: 15, d: 11, h: 6, color: '#475569', stacks: true }]));
+  });
+
+  it('nothing is lost: the same columns, places, things, IDs, labels and order, each turned as its column was, all at the front', () => {
+    const r = loadEverything();
+    expect(r.skipped).toEqual([]);
+    expect(r.warning).toBeUndefined();
+    const [now] = r.store.layouts;
+    expect(now).toMatchObject({ id: v5.id, name: v5.name, version: 6, lastRef: v5.lastRef, updatedAt: v5.updatedAt });
+    expect(columnsOf(now).map((c) => [c.id, c.x, c.z, c.things.map((t) => [t.kind, t.id, t.ref, t.label, !!t.turned])])).toEqual([
+      ['c-xl', 0, 0, [['bin', 'b-1', 'B-001', 'Cables', true], ['bin', 'b-2', 'B-002', '', true]]],
+      ['c-lids', 16, 0, [['bin', 'b-3', 'B-003', '', false], ['bin', 'b-4', 'B-004', 'Paint', false]]],
+      ['c-crates', 40, 0, [['item', 'i-1', 'I-001', 'Crate', false], ['item', 'i-2', 'I-002', 'Crate', false]]],
+      ['c-hold', 0, 0, [['bin', 'b-5', 'B-005', 'Winter', false]]],
+    ]);
+    expect(columnsOf(now)[2].things.map((t) => t.kind === 'item' && [t.link, t.stacks, t.notes])).toEqual([['lib-crate', true, 'by the door'], ['lib-crate', true, 'by the door']]);
+    // its rules are as they were, and smaller things may now go on larger ones
+    expect(now.settings).toEqual({ ...v5.settings, freeStack: true });
+    // everything still stands, and nothing is said
+    expect(validateLayout(sized(now, binTypes(r.bins))).filter((p) => p.level === 'error')).toEqual([]);
+    expect(readNotice()).toBeNull();
+  });
+
+  it('keeps the text saved before under the version it was brought up to, once', () => {
+    const original = data.get(STORE_KEY)!;
+    loadEverything();
+    expect(data.get(STORE_KEY + '.before-v6')).toBe(original);
+    expect([...data.keys()].filter((k) => k.startsWith(STORE_KEY + '.before-'))).toEqual([STORE_KEY + '.before-v6']);
+    expect(stored(data).layouts[0].version).toBe(6);
+    // the next visit has nothing to do, and the copy stays as it was
+    const after = new Map(data);
+    loadEverything();
+    expect(data).toEqual(after);
+  });
+});
