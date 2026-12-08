@@ -5,6 +5,7 @@ import { localeUnits, parseUnits, type Units } from '../model/units';
 
 const VIEW_KEY = 'shelfvis.view';
 const HINTS_KEY = 'shelfvis.hints';
+const RAIL_KEY = 'shelfvis.rail';
 
 export interface SavedView {
   shelfId?: string | null;
@@ -63,4 +64,17 @@ export function hintsSeen(): Partial<Record<Hint, boolean>> {
 
 export function markHintSeen(hint: Hint): void {
   write(HINTS_KEY, { ...hintsSeen(), [hint]: true });
+}
+
+/** The parts of the rail that fold under their heading. */
+export type RailSection = 'problems' | 'add' | 'custom';
+
+/** Which parts of the rail are folded away. None until one is folded. */
+export function railFolds(): RailSection[] {
+  const v = read<{ folded?: unknown }>(RAIL_KEY, {});
+  return Array.isArray(v.folded) ? v.folded.filter((x): x is RailSection => x === 'problems' || x === 'add' || x === 'custom') : [];
+}
+
+export function saveRailFolds(folded: RailSection[]): void {
+  write(RAIL_KEY, { folded });
 }

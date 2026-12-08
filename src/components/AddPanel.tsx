@@ -1,10 +1,13 @@
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import type { AddGroups } from '../model/backup';
 import { CATALOG, type CatalogLine } from '../model/catalog';
+import { matchesTerms } from '../model/find';
 import type { BinType } from '../model/types';
+import { fmt, unitWord } from '../model/units';
 import { binCard, type BinCount } from './binCard';
+import { RailTitle } from './RailTitle';
 import { BinGlyph } from './ui';
 
 type LineId = CatalogLine['id'];
@@ -24,6 +27,17 @@ interface Props {
   hint: boolean;
   onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
+  /** The whole of ADD is folded under its heading. */
+  folded: boolean;
+  onFoldAll: (folded: boolean) => void;
+  /** What is typed in the search box, and its words (see model/find). The box narrows ADD and CUSTOM together. */
+  query: string;
+  terms: ReadonlyArray<string>;
+  onQuery: (text: string) => void;
+  searchRef: RefObject<HTMLInputElement | null>;
+  /** Sizes found in lines that are not ticked are listed too, for this search. */
+  reveal: boolean;
+  onReveal: (on: boolean) => void;
 }
 
 /** A line's sizes in the runs they are listed in: one run per series, or a single run without a name. */
@@ -50,10 +64,18 @@ function bySeries(line: CatalogLine, types: ReadonlyArray<BinType>): Array<{ ser
  * and out of how many owned when that is known ("9/6", in the warning colour when the plan needs
  * more than there are).
  */
-export function AddPanel({ types, counts, shown, onShow, collapsed, onFold, hint, onStartDrag, onAdd }: Props) {
-  const groups = CATALOG.map((line) => ({ id: line.id, label: line.label, line, types: types.filter((t) => t.group === line.id) }));
-  const listed = groups.filter((g) => shown[g.id]);
-  const open = listed.filter((g) => !collapsed.includes(g.id));
+export function AddPanel({ types, counts, shown, onShow, collapsed, onFold, hint, onStartDrag, onAdd, folded: allFolded, onFoldAll, query, terms, onQuery, searchRef, reveal, onReveal }: Props) {
+  const searching = terms.length > 0;
+  const groups = CATALOG.map((line) => {
+    const all = types.filter((t) => t.group === line.id);
+    const said = (t: BinType) => [t.code, t.name, line.label, line.bins.find((b) => b.id === t.id)?.series, `${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)}`];
+    return { id: line.id, label: line.label, line, all, types: searching ? all.filter((t) => matchesTerms(terms, said(t))) : all };
+  });
+  // While searching, a line is listed for what was found in it, folded or not; a line that is not ticked only when asked.
+  const listed = groups.filter((g) => (searching ? g.types.length > 0 && (shown[g.id] || reveal) : shown[g.id]));
+  const hidden = searching ? groups.filter((g) => !shown[g.id] && g.types.length > 0) : [];
+  const hiddenCount = hidden.reduce((n, g) => n + g.types.length, 0);
+  const open = listed.filter((g) => searching || !collapsed.includes(g.id));
   // One scale for every card on show, so their pictures compare.
   const maxW = Math.max(...open.flatMap((g) => g.types.map((t) => t.w)), 1);
   const maxH = Math.max(...open.flatMap((g) => g.types.map((t) => t.h)), 1);
@@ -76,44 +98,96 @@ export function AddPanel({ types, counts, shown, onShow, collapsed, onFold, hint
     </div>
   );
   return (
-    <section className="rail-section rail-add" aria-label="Add bins">
-      <h2 className="rail-title">Add <span className="muted">{hint ? 'click or drag a size' : 'planned / owned'}</span></h2>
-      <GroupChecklist groups={groups.map((g) => ({ id: g.id, label: g.label, count: g.types.length }))} shown={shown} onShow={onShow} />
-      <div className="add-groups">
-        {listed.length === 0 && (
-          <p className="custom-empty">
-            No built-in line is ticked. Show{' '}
-            {groups.map((g, i) => (
-              <span key={g.id}>{i > 0 && (i === groups.length - 1 ? ' or ' : ', ')}<button className="linkish" onClick={() => onShow(g.id, true)}>{g.label}</button></span>
-            ))}
-            .
-          </p>
+    <section className={'rail-section rail-add' + (allFolded ? ' folded' : '')} aria-label="Add bins">
+      {/* The heading and the search box stay at the top of the rail together while the cards scroll under them. */}
+      <div className="rail-sticky">
+        <RailTitle label="Add" folded={allFolded} onFold={onFoldAll}>
+          <span className="muted">{hint ? 'click or drag a size' : 'planned / owned'}</span>
+        </RailTitle>
+        {!allFolded && (
+          <div className="rail-search">
+            <Search size={13} aria-hidden />
+            <input ref={searchRef} type="search" value={query} placeholder="Find a size…" aria-label="Find a size under Add and Custom" aria-keyshortcuts="A"
+              title={`Narrows Add and Custom together: by code, by name, or by size in ${unitWord()} (11x5.5). Press A to come here, Esc to clear.`}
+              onChange={(e) => onQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Esc empties the box first; with nothing in it, it leaves the box (as Esc does in any field).
+                if (e.key !== 'Escape' || !query) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onQuery('');
+              }} />
+            {query && (
+              <button className="btn-icon rail-search-clear" aria-label="Clear the search" title="Clear the search (Esc)" onClick={() => {
+                onQuery('');
+                searchRef.current?.focus();
+              }}>
+                <X size={13} />
+              </button>
+            )}
+          </div>
         )}
-        {listed.map((g) => {
-          const folded = collapsed.includes(g.id);
-          const planned = g.types.reduce((n, t) => n + (counts.get(t.id)?.total ?? 0), 0);
-          return (
-            <div className={'add-group' + (folded ? ' folded' : '')} key={g.id} role="group" aria-label={g.label}>
-              <h3 className="add-group-title">
-                <button className="add-group-toggle" aria-expanded={!folded} onClick={() => onFold(g.id, !folded)}
-                  title={folded ? `Show the ${g.types.length} ${g.label} sizes` : `Fold the ${g.label} sizes away. They stay ticked, and bins on your shelves stay.`}>
-                  {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                  <span className="add-group-name">{g.label}</span>
-                  <span className="add-group-count">{folded ? `${g.types.length} sizes${planned ? ` · ${planned} planned` : ''}` : g.types.length}</span>
-                </button>
-              </h3>
-              {!folded && bySeries(g.line, g.types).map((run) => (
-                run.series === null ? <div key="all">{cards(run.types)}</div> : (
-                  <div className="add-series" key={run.series} role="group" aria-label={`${g.label} ${run.series}`}>
-                    <h4 className="add-series-title">{run.series}</h4>
-                    {cards(run.types)}
-                  </div>
-                )
-              ))}
-            </div>
-          );
-        })}
       </div>
+      {!allFolded && (
+        <>
+          <GroupChecklist groups={groups.map((g) => ({ id: g.id, label: g.label, count: g.all.length }))} shown={shown} onShow={onShow} />
+          <div className="add-groups">
+            {!searching && listed.length === 0 && (
+              <p className="custom-empty">
+                No built-in line is ticked. Show{' '}
+                {groups.map((g, i) => (
+                  <span key={g.id}>{i > 0 && (i === groups.length - 1 ? ' or ' : ', ')}<button className="linkish" onClick={() => onShow(g.id, true)}>{g.label}</button></span>
+                ))}
+                .
+              </p>
+            )}
+            {searching && listed.length === 0 && hiddenCount === 0 && <p className="custom-empty" role="status">No built-in size matches “{query.trim()}”.</p>}
+            {listed.map((g) => {
+              const folded = !searching && collapsed.includes(g.id);
+              const planned = g.types.reduce((n, t) => n + (counts.get(t.id)?.total ?? 0), 0);
+              return (
+                <div className={'add-group' + (folded ? ' folded' : '')} key={g.id} role="group" aria-label={g.label}>
+                  <h3 className="add-group-title">
+                    {searching ? (
+                      // What was found is listed whether or not the line is folded: there is nothing to fold while searching.
+                      <span className="add-group-toggle found">
+                        <span className="add-group-name">{g.label}</span>
+                        {!shown[g.id] && <span className="add-group-off" title="This line is not ticked in the list above: it is shown for this search only.">not ticked</span>}
+                        <span className="add-group-count">{g.types.length} of {g.all.length}</span>
+                      </span>
+                    ) : (
+                      <button className="add-group-toggle" aria-expanded={!folded} onClick={() => onFold(g.id, !folded)}
+                        title={folded ? `Show the ${g.types.length} ${g.label} sizes` : `Fold the ${g.label} sizes away. They stay ticked, and bins on your shelves stay.`}>
+                        {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                        <span className="add-group-name">{g.label}</span>
+                        <span className="add-group-count">{folded ? `${g.types.length} sizes${planned ? ` · ${planned} planned` : ''}` : g.types.length}</span>
+                      </button>
+                    )}
+                  </h3>
+                  {!folded && bySeries(g.line, g.types).map((run) => (
+                    run.series === null ? <div key="all">{cards(run.types)}</div> : (
+                      <div className="add-series" key={run.series} role="group" aria-label={`${g.label} ${run.series}`}>
+                        <h4 className="add-series-title">{run.series}</h4>
+                        {cards(run.types)}
+                      </div>
+                    )
+                  ))}
+                </div>
+              );
+            })}
+            {/* Never hidden without a word: what the search found in lines that are not ticked. */}
+            {hiddenCount > 0 && (
+              <p className="add-hidden" role="status">
+                {reveal ? (
+                  <>Showing {hiddenCount} from lines that are not ticked. <button className="linkish" onClick={() => onReveal(false)}>Hide {hiddenCount === 1 ? 'it' : 'them'}</button></>
+                ) : (
+                  <>{hiddenCount} more in hidden lines ({hidden.map((g) => g.label).join(', ')}). <button className="linkish" onClick={() => onReveal(true)}>Show {hiddenCount === 1 ? 'it' : 'them'}</button></>
+                )}
+              </p>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }

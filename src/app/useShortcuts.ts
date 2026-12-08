@@ -23,6 +23,8 @@ interface Shortcuts {
   undo: () => void;
   redo: () => void;
   focusSearch: () => void;
+  /** Put the cursor in the search box over ADD and CUSTOM, in the rail. */
+  focusAdd: () => void;
   toggleView: () => void;
   zoomBy: (dir: -1 | 1) => void;
   zoomToFit: () => void;
@@ -90,6 +92,10 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
   if (e.key === '/') {
     e.preventDefault();
     s.focusSearch();
+  } else if (key === 'a') {
+    // Find a size to add: the search box over ADD and CUSTOM.
+    e.preventDefault();
+    s.focusAdd();
   } else if (e.key === 'Escape') s.nav.clear();
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'shelf') {
     e.preventDefault();

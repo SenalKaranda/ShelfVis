@@ -2,9 +2,11 @@ import { Layers, Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import type { LibraryEntry } from '../model/library';
+import { matchesTerms } from '../model/find';
 import { fmt, len, unitWord } from '../model/units';
 import type { BinType } from '../model/types';
 import { binCard, type BinCount } from './binCard';
+import { RailTitle } from './RailTitle';
 import { BinGlyph } from './ui';
 
 interface Props {
@@ -30,6 +32,13 @@ interface Props {
   onNewItem: () => void;
   onEdit: (entry: LibraryEntry) => void;
   onDelete: (entry: LibraryEntry) => void;
+  /** The whole of CUSTOM is folded under its heading. */
+  folded: boolean;
+  onFold: (folded: boolean) => void;
+  /** What is typed in the search box at the top of ADD, and its words: it narrows this list too. */
+  query: string;
+  terms: ReadonlyArray<string>;
+  onClear: () => void;
 }
 
 /** Clicks on the entries are handled by onClick, not by the drag controller. */
@@ -39,25 +48,11 @@ const COPIES = 'Each one you place is a copy with its own ID, contents and notes
 const BINS = 'Bin sizes of your own. Bins of one size stack on each other and are counted. A size is the same in every layout.';
 const ITEMS = `Things you saved that are not bins. Nothing is stacked on them, except copies of the same item where its "Copies stack" is on. ${COPIES}`;
 
+/** A size as the rows show it, which is what the search looks in. */
+const size = (x: { w: number; d: number; h: number }) => `${fmt(x.w)}×${fmt(x.d)}×${fmt(x.h)}`;
+
 /** "3 copies in this layout". */
 const copyTally = (n: number) => `${n === 1 ? '1 copy' : `${n} copies`} in this layout`;
-
-/** Heights the stylesheet gives the parts of the section (styles.css, CUSTOM), for working out how low it may get. */
-const ROW = 46;
-const SUBHEAD = 18;
-const TITLE = 38;
-/** The least the section is given while there is more in it: a row and part of the next, which also says there is more to scroll to. */
-const LEAST = 108;
-
-/**
- * How low CUSTOM may get in the rail, in px, for what it lists: never taller than what is in it
- * (a list of one row is one row high). Undefined while it lists nothing.
- */
-export function customLeast(bins: number, entries: number): number | undefined {
-  if (bins + entries === 0) return undefined;
-  const natural = TITLE + (bins + entries) * ROW - 4 + (bins && entries ? 2 * SUBHEAD : 0);
-  return Math.min(natural, LEAST);
-}
 
 /**
  * CUSTOM, in the rail under ADD: everything of the owner's own, whichever layout is open. One
@@ -69,21 +64,32 @@ export function customLeast(bins: number, entries: number): number | undefined {
  * on the room map, or holding. "New" adds either kind.
  */
 export function CustomPanel(p: Props) {
-  const { bins, entries, counts, onStartDrag } = p;
-  const both = bins.length > 0 && entries.length > 0;
-  const any = bins.length > 0 || entries.length > 0;
+  const { counts, onStartDrag, terms } = p;
+  const searching = terms.length > 0;
+  const bins = searching ? p.bins.filter((t) => matchesTerms(terms, [t.code, t.name, size(t)])) : p.bins;
+  const entries = searching ? p.entries.filter((e) => matchesTerms(terms, [e.label, size(e)])) : p.entries;
+  /** Whether there are both kinds at all: the two small headings do not come and go with the search. */
+  const both = p.bins.length > 0 && p.entries.length > 0;
+  const any = p.bins.length > 0 || p.entries.length > 0;
   const maxW = Math.max(...bins.map((t) => t.w), 1);
   const maxH = Math.max(...bins.map((t) => t.h), 1);
   return (
-    <section className={'rail-section rail-custom' + (any ? ' has-list' : '')} aria-label="Custom">
-      <h2 className="rail-title" title="Your own bin sizes and the custom items you saved, in every layout.">
-        Custom
+    <section className={'rail-section rail-custom' + (p.folded ? ' folded' : '')} aria-label="Custom">
+      <RailTitle label={<span title="Your own bin sizes and the custom items you saved, in every layout.">Custom</span>} folded={p.folded} onFold={p.onFold}>
+        {p.folded && any && <span className="muted">{p.bins.length + p.entries.length}</span>}
         <NewMenu onBin={p.onNewBin} onItem={p.onNewItem} />
-      </h2>
-      {!any ? (
+      </RailTitle>
+      {p.folded ? null : !any ? (
         <p className="custom-empty">Your own bins and saved items.</p>
       ) : (
         <div className="custom-list">
+          {/* The search box is at the top of ADD, which may have scrolled away: say that this list is narrowed, and by what. */}
+          {searching && (
+            <p className="custom-found" role="status">
+              {bins.length + entries.length === 0 ? 'Nothing here matches' : `${bins.length + entries.length} of ${p.bins.length + p.entries.length} match`} “{p.query.trim()}”.{' '}
+              <button className="linkish" onClick={p.onClear}>Clear</button>
+            </p>
+          )}
           {bins.length > 0 && (
             <div className="custom-group" role="group" aria-label="Custom bins">
               {both && <h3 className="custom-sub" title={BINS}>Bins <span>stack · counted</span></h3>}
@@ -193,11 +199,16 @@ function NewMenu({ onBin, onItem }: { onBin: () => void; onItem: () => void }) {
         items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
       }
     };
+    // The rail scrolling moves the button away from under a list that stays where it is.
+    const was = trigger.current?.getBoundingClientRect().top ?? 0;
+    const onScroll = () => Math.abs((trigger.current?.getBoundingClientRect().top ?? was) - was) > 2 && close();
     window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
     window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', close);
       window.removeEventListener('keydown', onKey, true);
     };

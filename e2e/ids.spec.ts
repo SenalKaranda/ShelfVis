@@ -14,7 +14,7 @@ const refs = (l: Layout) =>
   [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].flatMap((c) => (c.kind === 'item' ? [c.items[0].ref] : c.bins.map((b) => b.ref)));
 
 async function find(page: Page, query: string) {
-  await page.getByRole('searchbox').fill(query);
+  await page.getByRole('searchbox', { name: 'Search bins and items' }).fill(query);
   return page.locator('.search-hit');
 }
 
@@ -85,7 +85,7 @@ test.describe('permanent IDs', () => {
     const hits = await find(page, 'network');
     await expect(hits.first()).toContainText('U1-T3-C1-L1');
     await expect(hits.first()).not.toContainText('B-004');
-    await page.getByRole('searchbox').fill('');
+    await page.getByRole('searchbox', { name: 'Search bins and items' }).fill('');
 
     // exports: text, and the printed table
     await page.getByRole('button', { name: 'Export' }).click();
@@ -123,7 +123,7 @@ test.describe('permanent IDs', () => {
     await expect(binId(page)).toHaveText('B-004');
     // its bin sizes moved out of it when it was opened, so it was saved again at once, in today's shape and with its IDs
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(4);
+      expect(l.version).toBe(5);
       expect(l.lastRef).toEqual({ bin: 48, item: 6 });
     });
     const opened = await savedLayout(page);
@@ -138,7 +138,7 @@ test.describe('permanent IDs', () => {
     await addCard(page, 'L').click();
     await expect(binId(page)).toHaveText('B-049');
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(4);
+      expect(l.version).toBe(5);
       expect(l.lastRef).toEqual({ bin: 49, item: 6 });
       expect(l.settings.codes).toBe('id+position');
       expect(l.settings.gap).toBe(0.25); // an existing layout keeps its own rules

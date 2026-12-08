@@ -61,15 +61,20 @@ function unlinked(item: CustomItem): CustomItem {
 
 /**
  * Make every copy say what its saved item says: label, size, colour and whether copies stack. A
- * copy whose saved item is gone stops being one (it keeps what it last had, and stands alone).
+ * copy whose saved item is gone stops being one (it keeps what it last had, and is an item of its own).
  * Nothing moves. The same layout comes back when everything agreed already.
  */
 export function syncLinks<L extends Layout>(layout: L, library: ReadonlyArray<LibraryEntry>): L {
   const byId = new Map(library.map((e) => [e.id, e]));
-  return mapItems(layout, (item) => {
-    if (item.link === undefined) return item.stacks === undefined ? item : unlinked(item);
-    const entry = byId.get(item.link);
-    if (!entry) return unlinked(item);
+  return mapItems(layout, (item, col) => {
+    const entry = item.link === undefined ? undefined : byId.get(item.link);
+    if (!entry) {
+      // In a stack, what was a copy keeps the mark that it was stacked as one: the stack stands (rules, itemStackStands).
+      const stacked = col.items.length > 1 && item.stacks === true;
+      if (item.link === undefined && (item.stacks === undefined || stacked)) return item;
+      const { link: _link, stacks: _stacks, ...rest } = item;
+      return stacked ? { ...rest, stacks: true } : rest;
+    }
     const stacks = entry.stacks === true;
     if (FOLLOWED.every((k) => item[k] === entry[k]) && (item.stacks === true) === stacks) return item;
     const { stacks: _was, ...rest } = item;

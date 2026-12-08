@@ -56,6 +56,9 @@ export const DRAG_THRESHOLD = 4;
 /** Hovering a shelf on the room map for this long (ms) opens it. */
 const SPRING_OPEN_MS = 650;
 const WONT_FIT = 'That won’t fit there.';
+/** While dragging: how near the top or bottom of the rail (px) the pointer scrolls it, and by how much a frame. */
+const RAIL_EDGE = 44;
+const RAIL_STEP = 14;
 
 /**
  * Drag and drop for bins, stacks and items: from the rail (ADD and CUSTOM), the
@@ -89,6 +92,24 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         /** What would be dropped: the payload, or (something new, over a shelf it is too deep for) the payload turned to fit. */
         payload,
         sx: e.clientX, sy: e.clientY,
+        /** Where the pointer was last, and the loop that scrolls the rail while it is held at the rail's top or bottom. */
+        last: null as PointerEvent | null, raf: 0,
+      };
+
+      // The rail is one long scrolling column: something picked up at the bottom of it (a CUSTOM row) can
+      // still be taken to the room map at the top, by holding it at the rail's edge.
+      const railScroll = () => {
+        s.raf = requestAnimationFrame(railScroll);
+        const ev = s.last;
+        const rail = document.querySelector<HTMLElement>('.rail');
+        if (!ev || !rail) return;
+        const r = rail.getBoundingClientRect();
+        if (ev.clientX < r.left || ev.clientX > r.right) return;
+        const dir = ev.clientY < r.top + RAIL_EDGE ? -1 : ev.clientY > r.bottom - RAIL_EDGE ? 1 : 0;
+        const was = rail.scrollTop;
+        if (dir) rail.scrollTop += dir * RAIL_STEP;
+        // What is under the pointer has changed without the pointer moving.
+        if (rail.scrollTop !== was) move(ev);
       };
 
       const move = (ev: PointerEvent) => {
@@ -97,7 +118,9 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
           s.active = true;
           document.body.classList.add('is-dragging');
           if (isNew) now().onLeaveRail();
+          s.raf = requestAnimationFrame(railScroll);
         }
+        s.last = ev;
         stage()?.edgeScroll(ev.clientX, ev.clientY);
         const L = layoutNow();
         let mini: string | null = null;
@@ -138,6 +161,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         window.removeEventListener('pointercancel', cancel);
         window.removeEventListener('keydown', key, true);
         clearTimeout(s.springTimer);
+        cancelAnimationFrame(s.raf);
         document.body.classList.remove('is-dragging');
         setDrag(null);
         if (!s.active) {

@@ -52,6 +52,7 @@ import { useLatest } from './state/useLatest';
 import { useLibrary } from './state/useLibrary';
 import { usePhone } from './state/usePhone';
 import { useStore } from './state/useStore';
+import { flushSync } from 'react-dom';
 import { useTheme } from './state/useTheme';
 import { useUnits } from './state/useUnits';
 
@@ -550,7 +551,7 @@ export default function App() {
         <>
           <p>It has {copyWord(copies)} on your shelves:</p>
           {copiesList(usage)}
-          <p>{copies === 1 ? 'The copy stays where it is, with its size, contents and ID. It stops' : 'The copies stay where they are, with their sizes, contents and IDs. They stop'} following a saved item: each becomes an item of its own, and no more of them can be stacked.</p>
+          <p>{copies === 1 ? 'The copy stays where it is, with its size, contents and ID. It stops' : 'The copies stay where they are, with their sizes, contents and IDs. They stop'} following a saved item: each becomes an item of its own. A stack of them stays a stack, but nothing more can go on it.</p>
         </>
       ),
       confirm: 'Delete',
@@ -589,6 +590,11 @@ export default function App() {
     undo,
     redo,
     focusSearch: () => searchRef.current?.focus(),
+    focusAdd: () => {
+      // Where the rail is a drawer, it is opened first.
+      flushSync(() => setRailOpen(true));
+      railRef.current?.focusSearch();
+    },
     toggleView: () => setDepth((d) => !d),
     zoomBy,
     zoomToFit,

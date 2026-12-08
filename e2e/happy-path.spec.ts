@@ -95,7 +95,7 @@ test.describe('getting around', () => {
 
   test('search finds a label and jumps to it', async ({ page }) => {
     await page.keyboard.press('/');
-    await expect(page.getByRole('searchbox')).toBeFocused();
+    await expect(page.getByRole('searchbox', { name: 'Search bins and items' })).toBeFocused();
     await page.keyboard.type('laptop');
     await expect(page.locator('.search-hit-title')).toHaveText(['Work laptop', 'Spare laptop']);
     await page.keyboard.press('Enter');
@@ -106,7 +106,7 @@ test.describe('getting around', () => {
 
   test('search also looks inside contents, and a hit can be clicked', async ({ page }) => {
     await page.keyboard.press('Control+k');
-    await expect(page.getByRole('searchbox')).toBeFocused();
+    await expect(page.getByRole('searchbox', { name: 'Search bins and items' })).toBeFocused();
     await page.keyboard.type('hdmi 2m');
     await expect(page.locator('.search-hit')).toHaveCount(1);
     await page.locator('.search-hit').click();

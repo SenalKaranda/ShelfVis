@@ -971,7 +971,7 @@ test.describe('holding', () => {
 
 test('the search results stay open when the box is clicked again straight after leaving it', async ({ page }) => {
   await openWith(page);
-  const box = page.getByRole('searchbox');
+  const box = page.getByRole('searchbox', { name: 'Search bins and items' });
   await box.fill('laptop');
   await expect(page.locator('.search-pop')).toBeVisible();
   // leave and come straight back, faster than the list takes to close

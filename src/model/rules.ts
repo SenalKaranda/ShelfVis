@@ -174,6 +174,17 @@ export function copiesStack(items: ReadonlyArray<Pick<CustomItem, 'link' | 'stac
   return link !== undefined && items.every((it) => it.stacks === true && it.link === link);
 }
 
+/**
+ * May this stack of items stay as it is? As `copiesStack`, and also a stack whose saved item has
+ * been deleted: the copies stopped following it, but they are still the same thing, stacked while
+ * that was allowed. Nothing more goes on such a stack (that is `copiesStack`, which says no).
+ */
+export function itemStackStands(items: ReadonlyArray<CustomItem>): boolean {
+  if (copiesStack(items)) return true;
+  const [first] = items;
+  return items.every((it) => it.link === undefined && it.stacks === true && it.label === first.label && it.w === first.w && it.d === first.d && it.h === first.h && it.color === first.color);
+}
+
 /** A column as it stands on the shelf: a turned stack, of bins or of items, has its width and depth swapped. */
 export function columnDims(layout: SizedLayout, col: Column): Dims {
   if (col.kind === 'item') return itemDims(col.items, col.turned);
@@ -834,7 +845,7 @@ export function structuralProblems(layout: SizedLayout): string[] {
  */
 function mixedProblem(layout: SizedLayout, c: Column): string | null {
   if (c.kind === 'item')
-    return copiesStack(c.items)
+    return itemStackStands(c.items)
       ? null
       : 'these items are stacked, but only copies of one saved item whose "Copies stack" is on may be. Take the stack apart, or switch "Copies stack" on for the saved item.';
   if (!isMixed(c)) return null;
