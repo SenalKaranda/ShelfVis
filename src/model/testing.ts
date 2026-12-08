@@ -2,8 +2,9 @@
 import { defaultLayout } from './defaults';
 import { parseLayout } from './io';
 import { addUnit } from './ops';
+import { buildRoom } from './setup';
 import { sized } from './sized';
-import type { BinType, SizedLayout } from './types';
+import type { BinType, Layout, SizedLayout } from './types';
 
 /**
  * Seven bin sizes in round numbers (w, d, h), so the sums in the rule tests can be done in your
@@ -34,6 +35,14 @@ export function fourUnits(): SizedLayout {
   let layout = testRoom();
   while (layout.units.length < 4) layout = addUnit(layout);
   return layout;
+}
+
+/**
+ * A room as the setup makes it, for tests that want more than one unit: four units of 70 × 22,
+ * each an open top (24") over three 17" tiers, nothing placed, no sizes beside it.
+ */
+export function garageRoom(name = 'Garage'): Layout {
+  return buildRoom(name, { units: 4, w: 70, d: 22, tiers: 3, clearH: 17, perTier: false, tierH: [17, 17, 17], openTop: true, topH: 24 });
 }
 
 /**

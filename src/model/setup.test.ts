@@ -5,10 +5,11 @@ import { parseLayout } from './io';
 import { addBin, addItem, newItem } from './ops';
 import { validateLayout } from './rules';
 import {
-  binProblems, binRowNote, blankDraft, buildRoom, catalogCodeNote, emptyCopy, freeName, isNewSize, ownerRoom, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
+  binProblems, binRowNote, blankDraft, buildRoom, catalogCodeNote, emptyCopy, freeName, isNewSize, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
   type RoomDraft,
 } from './setup';
 import { sized } from './sized';
+import { garageRoom } from './testing';
 
 const wire: RoomDraft = { ...blankDraft(), w: 48, d: 24, clearH: 15, topH: 20 };
 const shape = (l: ReturnType<typeof buildRoom>) => l.units.map((u) => u.shelves.map((s) => [s.code, s.w, s.d, s.h, s.open]));
@@ -179,22 +180,9 @@ describe('the bins step: only sizes of one’s own', () => {
   });
 });
 
-describe('the developer’s room', () => {
-  it('is four units of 70 × 22, each an open top (24") over three 17" tiers, with nothing placed', () => {
-    const room = ownerRoom();
-    const unit = [['TOP', 70, 22, 24, true], ['T3', 70, 22, 17, false], ['T2', 70, 22, 17, false], ['T1', 70, 22, 17, false]];
-    expect(shape(room)).toEqual([unit, unit, unit, unit]);
-    expect(room.units.map((u) => u.name)).toEqual(['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4']);
-    expect(room.settings).toEqual(DEFAULT_SETTINGS);
-    expect(room.name).toBe('Default');
-    expect(room.units.every((u) => u.shelves.every((s) => s.columns.length === 0))).toBe(true);
-    expect(room.holding).toEqual([]);
-  });
-});
-
 /** A room in use: its own rules and names, a unit without an open top, things on a shelf and in holding. */
 function busy() {
-  let l = sized(ownerRoom('Garage'), CATALOG_SIZES);
+  let l = sized(garageRoom(), CATALOG_SIZES);
   l = { ...l, settings: { gap: 0.5, headroom: 1, snap: 0.5, codes: 'position' } };
   l.units[1].name = 'Back wall';
   l.units[1].shelves[2] = { ...l.units[1].shelves[2], name: 'Paint', code: 'P', h: 12 };

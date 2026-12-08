@@ -1,11 +1,11 @@
 import type { Page } from '@playwright/test';
 import { ALL_GROUPS, exportBackup } from '../src/model/backup';
 import type { BinRegistry } from '../src/model/bins';
-import { ownerRoom } from '../src/model/setup';
+import { garageRoom } from '../src/model/testing';
 import type { Layout } from '../src/model/types';
 import {
   addBinButton, addCard, addCards, addFilter, addGroup, BACKUP_KEY, BINS_KEY, chooseFile, DEMO, DEMO_BINS, DEMO_BINS_TOTE, customBins, customPanel, dialogs, expect, expectSaved, expectShelf, inspector, LIBRARY_KEY, openFresh, openSetup, openWith, savedBins, savedLayout,
-  savedStore, setup, stageBins, STORE_KEY, test, toastButton, toastText, TOTE, VIEW_KEY,
+  savedStore, setup, stageBins, STORE_KEY, test, toastButton, toastText, TOTE,
 } from './helpers';
 
 const next = (page: Page) => setup(page).getByRole('button', { name: 'Next' });
@@ -17,7 +17,6 @@ const shape = (l: Layout) => l.units.map((u) => u.shelves.map((s) => [s.code, s.
 const mine = (reg: BinRegistry | null) => (reg?.mine ?? []).map((t) => [t.code, t.name, t.w, t.d, t.h, t.overlap]);
 const empty = (l: Layout) => l.holding.length === 0 && l.units.every((u) => u.shelves.every((s) => s.columns.length === 0));
 
-const OWNER_UNIT = [['TOP', 70, 22, 24, true], ['T3', 70, 22, 17, false], ['T2', 70, 22, 17, false], ['T1', 70, 22, 17, false]];
 const BUILT_IN = 'Bins: the built-in ReadySpace and AkroBins sizes';
 
 /** Type into a size field and leave it, as a person would. */
@@ -64,14 +63,8 @@ test.describe('first visit', () => {
     expect(await page.evaluate((key) => localStorage.getItem(key), STORE_KEY)).toBeNull();
     await page.reload();
     await expect(setup(page)).toBeVisible();
-    // the developer's way past it is on every step, small and in the corner
-    const skip = setup(page).getByRole('button', { name: 'dev: load defaults' });
-    await expect(skip).toBeVisible();
-    const box = (await skip.boundingBox())!;
-    const view = page.viewportSize()!;
-    expect(box.x + box.width).toBeGreaterThan(view.width - 40);
-    expect(box.y + box.height).toBeGreaterThan(view.height - 40);
-    expect(await skip.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(11);
+    // and there is no way past it but through it or a backup file
+    await expect(setup(page).getByRole('button', { name: /dev|defaults/i })).toHaveCount(0);
   });
 
   test('nothing is invented: Next asks for every measurement that is missing, of the shelving and of a bin', async ({ page }) => {
@@ -274,46 +267,6 @@ test.describe('first visit', () => {
     await expect(page.getByRole('button', { name: /^Add XL bin \(ReadySpace\), 16\.5 by 14\.75 by 7 inches/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Add XL bin \(Custom bins\), 20 by 20 by 10 inches/ })).toBeVisible();
   });
-
-  test('the developer’s shortcut loads the owner’s room: 4 units of 70 × 22, open top 24 over three tiers of 17, only ReadySpace under Add', async ({ page }) => {
-    await openFresh(page);
-    await setup(page).getByRole('button', { name: 'Wire shelving 36 × 14' }).click();
-    await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
-    await expect(setup(page)).toHaveCount(0);
-    await expect(page.locator('.layout-switch-name')).toHaveText('Default');
-    await expect(page.locator('.room-unit')).toHaveCount(4);
-    await expect(dialogs(page)).toHaveCount(0);
-    await expectSaved(page, (l) => {
-      expect(shape(l)).toEqual([OWNER_UNIT, OWNER_UNIT, OWNER_UNIT, OWNER_UNIT]);
-      expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position' });
-      expect(empty(l)).toBe(true);
-      expect(l.lastRef).toEqual({ bin: 0, item: 0 });
-    });
-    // Add shows the ReadySpace sizes; AkroBins are a tick away
-    const add = async () => {
-      await expect(addGroup(page, 'ReadySpace').locator('.bin-card')).toHaveCount(7);
-      await expect(addGroup(page, 'AkroBins')).toHaveCount(0);
-      await expect(addFilter(page)).toHaveText('ReadySpace');
-    };
-    await add();
-    await expect(async () => {
-      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false });
-    }).toPass();
-    await page.reload();
-    await expect(page.locator('.room-unit')).toHaveCount(4);
-    await expect(setup(page)).toHaveCount(0);
-    await add();
-  });
-
-  test('the link is there on the later steps too', async ({ page }) => {
-    await openFresh(page);
-    await shelving(page, 'Wire shelving 36 × 14', '12', '12');
-    await expect(setup(page).getByRole('button', { name: 'dev: load defaults' })).toBeVisible();
-    await expect(setup(page).getByRole('button', { name: 'dev: load defaults' })).toBeVisible();
-    await setup(page).getByRole('button', { name: 'Skip for now' }).click();
-    await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
-    await expect(page.locator('.room-unit')).toHaveCount(4);
-  });
 });
 
 test.describe('your bins', () => {
@@ -447,7 +400,7 @@ const fileInput = (page: Page) => setup(page).locator('input[type=file]');
 
 test.describe('first visit, with a backup file', () => {
   const LIBRARY = [{ id: 't-monitor', label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#475569' }];
-  const garage = { ...ownerRoom('Garage'), id: 'l-garage', updatedAt: '2026-11-20T09:00:00.000Z' };
+  const garage = { ...garageRoom(), id: 'l-garage', updatedAt: '2026-11-20T09:00:00.000Z' };
   /** The demo room's owned counts, and a size of one's own. */
   const BINS = DEMO_BINS_TOTE;
 
@@ -586,17 +539,6 @@ test.describe('later', () => {
     expect(mine(bins)).toEqual([['TOTE', 'Grey tote', 15, 21.25, 12.5, 0], ['CRATE', 'Parts crate', 12, 12, 8, 0]]);
     expect(bins.owned).toEqual(DEMO_BINS.owned);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE', 'CRATE']);
-
-    // the developer's shortcut, there, also makes a new layout: with a name of its own
-    await openSetup(page, 'Run setup again…');
-    await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
-    await expect(page.locator('.layout-switch-name')).toHaveText('Default 2');
-    await expect(async () => {
-      const store = await savedStore(page);
-      expect(store.layouts.map((l) => l.name)).toEqual(['Demo storage room', 'Default', 'Default 2']);
-      expect(shape(store.layouts[2])).toEqual([OWNER_UNIT, OWNER_UNIT, OWNER_UNIT, OWNER_UNIT]);
-    }).toPass();
-    expect(mine(await savedBins(page))).toHaveLength(2);
   });
 
   test('"New layout" copies the shelves and rules of the current one, and nothing that is on them; the bin sizes are the same ones', async ({ page }) => {

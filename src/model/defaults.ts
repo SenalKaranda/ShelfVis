@@ -62,7 +62,7 @@ export function makeUnit(name: string, shape: UnitShape): Unit {
 }
 
 /** The unit a layout gets when nobody said what theirs is like: 70 × 22, three 17" tiers under an open top. */
-export const DEFAULT_UNIT: UnitShape = { w: 70, d: 22, tiers: [17, 17, 17], top: 24 };
+const DEFAULT_UNIT: UnitShape = { w: 70, d: 22, tiers: [17, 17, 17], top: 24 };
 
 /**
  * A layout nobody set up: one unit of three tiers under an open top, and nothing placed. It is what the app falls back on (saved data that cannot be read, the last

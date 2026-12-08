@@ -1172,9 +1172,6 @@ textarea.soft { background: var(--surface-2); }
 .setup-foot .field-err { font-size: 12.5px; }
 .setup-foot-hint { font-size: 12.5px; }
 
-/* The developer's way past the setup: always there, in a corner, easy to overlook. */
-.dev-skip { position: fixed; right: 10px; bottom: 6px; z-index: 2; padding: 2px 4px; border: none; background: none; color: var(--ink-4); font-size: 11px; opacity: 0.55; }
-.dev-skip:hover, .dev-skip:focus-visible { opacity: 1; text-decoration: underline; }
 
 /* a whole number with − and + */
 .stepper { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 2px; border: 1px solid var(--field-line); border-radius: 8px; background: var(--surface); width: max-content; }

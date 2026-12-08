@@ -30,7 +30,7 @@ import { Toasts } from './components/Toasts';
 import { Menu } from './components/ui';
 import { addFromBackup, exportBackup, replaceWithBackup, takeLayout, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
 import { addSize, adoptTypes, binTypes, binUsage, usedTypes, type BinRegistry, type MyBin } from './model/bins';
-import { DEFAULT_LAYOUT_NAME, layoutName } from './model/defaults';
+import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import type { LibraryEntry } from './model/library';
 import { addBin, addItem, moveToShelf, newItem, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
@@ -39,7 +39,6 @@ import {
   type DragPayload,
 } from './model/rules';
 import type { CatalogLine } from './model/catalog';
-import { freeName, ownerRoom } from './model/setup';
 import { sized } from './model/sized';
 import { clearNotice, loadEverything, originalAsBackup, readNotice, readSkipped, type BinsNotice } from './model/storage';
 import type { Layout, Selection, SizedLayout } from './model/types';
@@ -453,7 +452,7 @@ export default function App() {
     void requestPersistence();
   }
 
-  /** A room was made: by the setup, or by the developer's shortcut. On a first visit it is the room; later it is one more layout. */
+  /** The setup made a room. On a first visit it is the room; later it is one more layout. */
   function roomMade(room: Layout, rows: MyBin[] = []) {
     // The sizes typed in the setup join the owner's own (listed under Custom): they are for every layout. One that is there already (or is a built-in size) is not added again.
     if (rows.length) changeBins((reg) => adoptTypes(reg, rows.map((r) => ({ ...r, owned: null }))).registry);
@@ -468,12 +467,6 @@ export default function App() {
     setSetup(null);
     void requestPersistence();
     toast(`Now editing "${layoutName(room)}". "${layoutName(layout)}" is still there, under its name in the top bar.`);
-  }
-
-  /** The developer's shortcut: the owner's room, with only ReadySpace under Add. */
-  function devRoom(name?: string) {
-    setAddGroups({ readyspace: true, akrobins: false });
-    roomMade(ownerRoom(name));
   }
 
   /** A first visit that starts from a file instead of the setup: a full backup puts everything back, a single layout becomes the room. */
@@ -523,7 +516,7 @@ export default function App() {
   if (setup === 'first') {
     return (
       <>
-        <SetupScreen mode="first" layouts={[]} mine={bins.registry.mine} onFinish={roomMade} onDevSkip={() => devRoom()} onRestore={restoreFirst} />
+        <SetupScreen mode="first" layouts={[]} mine={bins.registry.mine} onFinish={roomMade} onRestore={restoreFirst} />
         <Toasts toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -818,8 +811,7 @@ export default function App() {
       {confirmSpec && <ConfirmModal spec={confirmSpec} onClose={() => setConfirmSpec(null)} />}
 
       {setup === 'again' && (
-        <SetupScreen mode="again" layouts={st.layouts} current={layout} mine={bins.registry.mine} onFinish={roomMade} onClose={() => setSetup(null)}
-          onDevSkip={() => devRoom(freeName(DEFAULT_LAYOUT_NAME, st.layouts))} />
+        <SetupScreen mode="again" layouts={st.layouts} current={layout} mine={bins.registry.mine} onFinish={roomMade} onClose={() => setSetup(null)} />
       )}
 
       {printScope && <PrintView layout={layout} scope={printScope} />}

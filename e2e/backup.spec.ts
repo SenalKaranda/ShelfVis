@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { ALL_GROUPS, buildBackup, exportBackup, type BackupFile } from '../src/model/backup';
 import { emptyBins } from '../src/model/bins';
 import { defaultLayout } from '../src/model/defaults';
-import { ownerRoom } from '../src/model/setup';
+import { garageRoom } from '../src/model/testing';
 import {
   addCard, backedUp, BACKUP_KEY, chooseFile, DEMO, DEMO_BINS, customNew, dialogs, downloadFrom, expect, LIBRARY_KEY, openBackupTab, openFresh, openWith, savedBins, savedStore, setup, stageBins, STORE_KEY, test, toastText,
 } from './helpers';
@@ -10,7 +10,7 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const MONITOR = { id: 't-monitor', label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#475569' };
 const LAPTOP = { id: 't-laptop', label: 'Work laptop', w: 14, d: 10, h: 1, color: '#2563eb' };
-const garage = { ...ownerRoom('Garage'), id: 'l-garage', updatedAt: '2026-11-20T09:00:00.000Z' };
+const garage = { ...garageRoom(), id: 'l-garage', updatedAt: '2026-11-20T09:00:00.000Z' };
 
 const nudge = (page: Page) => page.getByRole('status', { name: 'Backup reminder' });
 const pane = (page: Page) => dialogs(page).locator('.export-pane');
@@ -366,7 +366,14 @@ test.describe('the backup reminder', () => {
 
   test('is not shown in the visit in which the setup was completed; on the next visit it is', async ({ page }) => {
     await openFresh(page);
-    await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
+    // through the real setup: a preset, the two heights, no bins of one's own, the default name
+    await setup(page).getByRole('button', { name: 'Wire shelving 48 × 24' }).click();
+    await setup(page).getByLabel('Clear height between tiers').fill('15');
+    await setup(page).getByLabel('Max stack height on top').fill('20');
+    await setup(page).getByRole('button', { name: 'Next' }).click();
+    await setup(page).getByRole('button', { name: 'Skip for now' }).click();
+    await setup(page).getByRole('button', { name: 'Create my room' }).click();
+    await expect(setup(page)).toHaveCount(0);
     await addCard(page, 'XL').click();
     await expect(async () => expect((await savedBackupState(page)).changes).toBe(true)).toPass();
     await expect(nudge(page)).toHaveCount(0);

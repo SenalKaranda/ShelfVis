@@ -13,8 +13,8 @@ import { mergeLibrary, type LibraryEntry } from './library';
 import { ImportError } from './migrate';
 import { addBin, addItem, newItem } from './ops';
 import { problemKey, validateLayout } from './rules';
-import { ownerRoom } from './setup';
 import { bare, sized } from './sized';
+import { garageRoom } from './testing';
 import type { Store } from './storage';
 import type { Layout } from './types';
 
@@ -33,7 +33,7 @@ const WHEN = new Date('2026-12-08T10:30:00Z');
 
 /** Two layouts, the second one open: a garage with things in it (two XL, a tote, a laptop in holding), and the demo room. */
 function twoLayouts(): Store {
-  let garage = sized(ownerRoom('Garage'), binTypes(BINS));
+  let garage = sized(garageRoom(), binTypes(BINS));
   const tier = garage.units[0].shelves[1].id;
   garage = addBin(garage, 'rs-xl', tier).layout;
   garage = addBin(garage, 'rs-xl', tier).layout;

@@ -1,14 +1,14 @@
 /**
  * Making a layout from scratch: what the first-run setup asks for, the checks on it, and the
- * layouts that come out. Also the two shortcuts beside it: the developer's own room, and a new
- * layout with the same shelves as an existing one.
+ * layouts that come out. Also the shortcut beside it: a new layout with the same shelves as
+ * an existing one.
  *
  * The setup also asks for the owner's own bin sizes. Those do not go into the layout: they are
  * added to Custom bins (bins.ts), where every layout finds them.
  */
 import { catalogTwin, codeKey, sameSize, type MyBin } from './bins';
 import { catalogLinesWithCode, groupLabel } from './catalog';
-import { DEFAULT_LAYOUT_NAME, DEFAULT_SETTINGS, DEFAULT_UNIT, layoutName, makeShelf, makeUnit, uid } from './defaults';
+import { DEFAULT_LAYOUT_NAME, DEFAULT_SETTINGS, layoutName, makeShelf, makeUnit, uid } from './defaults';
 import { fmt } from './rules';
 import type { Layout } from './types';
 
@@ -162,17 +162,6 @@ export function buildRoom(name: string, draft: RoomDraft): Layout {
     lastRef: { bin: 0, item: 0 },
     updatedAt: new Date().toISOString(),
   };
-}
-
-/**
- * The room this app was first made for, for the developer's shortcut past the setup: four units,
- * each 70 × 22 with three 17" tiers under an open top (24").
- */
-export function ownerRoom(name = DEFAULT_LAYOUT_NAME): Layout {
-  const draft: RoomDraft = {
-    units: 4, w: DEFAULT_UNIT.w, d: DEFAULT_UNIT.d, tiers: 3, clearH: 17, perTier: false, tierH: [17, 17, 17], openTop: true, topH: 24,
-  };
-  return buildRoom(name, draft);
 }
 
 /**

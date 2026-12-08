@@ -28,8 +28,6 @@ A browser with nothing saved opens on the setup, not on an example room. It has 
 
 Later, **Setup → Run setup again…** goes through the same steps to make another layout; the ones you have stay as they are. In the layout list, **New layout (same shelves)** makes an empty copy of the room you are in. Bin sizes need no copying: they are the same in every layout.
 
-The small "dev: load defaults" link on the setup is for development: it loads four 70 × 22 in units (three 17 in tiers under a 24 in open top) and sets **Add** to show ReadySpace only.
-
 ## Features
 
 - **Bin sizes are built in:** the seven ReadySpace stacking bins (XS to XL) and the twelve AkroBins (30210 to 30270, coded by their model number), with the makers' published outside sizes. AkroBins saved under the short codes of earlier versions (210, 239…) are recognised as these. They are under **Add** in every layout and cannot be edited.

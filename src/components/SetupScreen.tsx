@@ -24,7 +24,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
  * owner's own, which the built-in lists do not have) and say where the data lives, and end in a layout.
  *
  *  - `first`: a first visit. It is the whole page and cannot be put aside: the ways out are to
- *    finish it, to restore a backup instead, or the developer's shortcut.
+ *    finish it, or to restore a backup instead.
  *  - `again`: asked for later, from the Setup menu. It can be closed, and what it makes is a new
  *    layout beside the ones that exist.
  */
@@ -38,8 +38,6 @@ export function SetupScreen(p: {
   mine: ReadonlyArray<MyBin>;
   /** The layout that was described, and the sizes typed on the bins step: those are for Custom bins, not for the layout. */
   onFinish: (layout: Layout, bins: MyBin[]) => void;
-  /** The developer's shortcut: skip the questions and load the room this app was first made for. */
-  onDevSkip: () => void;
   /** A backup file (or a single layout) to start from instead (`first` only). */
   onRestore?: (file: ImportFile) => void;
   onClose?: () => void;
@@ -404,7 +402,6 @@ export function SetupScreen(p: {
           </>
         )}
       </div>
-      <button className="dev-skip" onClick={p.onDevSkip} title="Skip the setup: 4 units of 70 × 22 (open top 24, three tiers of 17), with only ReadySpace shown under Add">dev: load defaults</button>
     </div>
   );
 }
