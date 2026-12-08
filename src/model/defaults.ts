@@ -1,3 +1,4 @@
+import { presetBinTypes } from './presets';
 import type { BinType, Layout, Settings, Shelf, Unit } from './types';
 
 export function uid(prefix = ''): string {
@@ -37,30 +38,8 @@ export const DEFAULT_SETTINGS: Settings = { gap: 0, headroom: 0, snap: 0.25, cod
 export const binRef = (n: number) => `B-${String(n).padStart(3, '0')}`;
 export const itemRef = (n: number) => `I-${String(n).padStart(3, '0')}`;
 
-const t = (code: string, name: string, w: number, d: number, h: number, color: string): BinType => ({
-  id: 'bt-' + code.toLowerCase(),
-  code,
-  name,
-  w,
-  d,
-  h,
-  overlap: 0,
-  owned: null,
-  color,
-});
-
-/** The owner's bins, as measured (W × L(depth) × H). Editable in the app. */
-function defaultBinTypes(): BinType[] {
-  return [
-    t('XL', 'XL Stacking Bin', 16.5, 14.75, 7, '#2563eb'),
-    t('L', 'L Stacking Bin', 8, 14, 7, '#0891b2'),
-    t('MW', 'MW Stacking Bin', 11, 11, 5, '#7c3aed'),
-    t('MT', 'MT Stacking Bin', 11, 7, 8, '#db2777'),
-    t('M', 'M Stacking Bin', 5.5, 11, 5, '#16a34a'),
-    t('S', 'S Stacking Bin', 4, 7, 3, '#ea580c'),
-    t('XS', 'XS Stacking Bin', 4, 5, 3, '#ca8a04'),
-  ];
-}
+/** What a layout starts with unless its owner picks something else: the ReadySpace sizes. Editable in the app. */
+const defaultBinTypes = (): BinType[] => presetBinTypes('readyspace');
 
 export function makeShelf(name: string, code: string, w: number, d: number, h: number, open = false): Shelf {
   return { id: uid('s-'), name, code, w, d, h, open, columns: [] };

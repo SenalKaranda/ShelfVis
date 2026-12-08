@@ -288,7 +288,7 @@ test.describe('working on a shelf', () => {
     await addCard(page, 'S').click();
     await expect(stageColumns(page)).toHaveCount(2);
     await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T3-C2-L1');
-    await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4, 1]]));
+    await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4.125, 1]]));
 
     // with the full stack selected, the next one goes on the stack that still has room
     await stageBins(page).first().click();
@@ -296,7 +296,7 @@ test.describe('working on a shelf', () => {
     await expect(inspector(page).locator('.loc-code')).toHaveText('U1-T3-C2-L2');
     // a different size cannot stack on either: it gets its own column
     await addCard(page, 'XS').click();
-    await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4, 2], [8, 1]]));
+    await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5], [4.125, 2], [8.25, 1]]));
   });
 
   test('the keyboard works on the selection: arrows nudge, Ctrl+D copies, Delete removes, undo and redo step through it', async ({ page }) => {

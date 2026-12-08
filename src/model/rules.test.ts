@@ -6,7 +6,7 @@ import {
   autoPlace, columnDims, errorColumnIds, findBin, freeIntervals, freeWidth, locationCode, resolveDrop, stackHeight, structuralProblems, usableHeight, validateLayout,
   type DragPayload, type DropTarget,
 } from './rules';
-import { fourUnits } from './testing';
+import { fourUnits, testRoom } from './testing';
 import type { Layout, Selection, Settings, StackColumn } from './types';
 
 /** Resolve a drop at a target and apply it, as the drag controller does. */
@@ -18,7 +18,7 @@ const T = { XL: 'bt-xl', L: 'bt-l', MW: 'bt-mw', MT: 'bt-mt', M: 'bt-m', S: 'bt-
 const SPACED: Settings = { ...DEFAULT_SETTINGS, gap: 0.25, headroom: 0.5 };
 
 function setup(settings = SPACED) {
-  const layout = { ...defaultLayout(), settings: { ...settings } };
+  const layout = { ...testRoom(), settings: { ...settings } };
   const unit = layout.units[0];
   const top = unit.shelves[0]; // open top, 24" clear
   const tier = unit.shelves[1]; // 70 x 22 x 17

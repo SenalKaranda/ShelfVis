@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLayout } from './defaults';
 import { parseLayout } from './io';
 import {
   addBin, addBinType, addItem, addShelf, addUnit, alignShelf, applyDrop, isTopShelf, moveShelf, newItem, removalSummary, removeBinType, removeSelection, removeShelf, updateBinType,
   updateShelf,
 } from './ops';
 import { countBins, resolveDrop, validateLayout } from './rules';
-import { fourUnits } from './testing';
+import { fourUnits, testRoom } from './testing';
 import type { Layout } from './types';
 
 const T = { XL: 'bt-xl', L: 'bt-l', S: 'bt-s' };
@@ -33,7 +32,7 @@ const shelfKinds = (l: Layout, unit: number) => l.units[unit].shelves[1].columns
 
 describe('addBinType', () => {
   it('appends a placeholder type and leaves the input alone', () => {
-    const before = defaultLayout();
+    const before = testRoom();
     const snapshot = structuredClone(before);
     const after = addBinType(before);
     expect(before).toEqual(snapshot);
@@ -44,7 +43,7 @@ describe('addBinType', () => {
   });
 
   it('gives each new type its own id and its own code', () => {
-    let l = defaultLayout();
+    let l = testRoom();
     for (let i = 0; i < 3; i++) l = addBinType(l);
     const added = l.binTypes.slice(7);
     expect(added.map((t) => t.code)).toEqual(['NEW', 'NEW2', 'NEW3']);
@@ -52,7 +51,7 @@ describe('addBinType', () => {
   });
 
   it('skips a code the owner already uses', () => {
-    let l = defaultLayout();
+    let l = testRoom();
     l = updateBinType(l, T.S, { code: 'NEW2' });
     l = addBinType(l); // NEW
     l = addBinType(l); // NEW2 is taken → NEW3
@@ -62,7 +61,7 @@ describe('addBinType', () => {
 
 describe('updateBinType', () => {
   it('changes only the named type', () => {
-    const before = defaultLayout();
+    const before = testRoom();
     const after = updateBinType(before, T.L, { w: 9, name: 'Large' });
     expect(after.binTypes.find((t) => t.id === T.L)).toMatchObject({ id: T.L, code: 'L', w: 9, name: 'Large', d: 14 });
     expect(after.binTypes.filter((t) => t.id !== T.L)).toEqual(before.binTypes.filter((t) => t.id !== T.L));
@@ -70,7 +69,7 @@ describe('updateBinType', () => {
   });
 
   it('returns the same layout for a type that does not exist', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     expect(updateBinType(l, 'bt-nope', { w: 1 })).toBe(l);
   });
 
@@ -129,7 +128,7 @@ const smallBins = (l: Layout) => countBins(l).get(T.S)?.total ?? 0;
 
 describe('removalSummary (what a delete says it deleted)', () => {
   it('counts what removeSelection takes away: one bin, a whole stack, or one item', () => {
-    let l = defaultLayout();
+    let l = testRoom();
     const shelf = l.units[0].shelves[1].id;
     for (let i = 0; i < 3; i++) l = must(addBin(l, T.S, shelf)).layout;
     const item = must(addItem(l, newItem({ label: 'Bag' }), shelf));
@@ -154,7 +153,7 @@ const opens = (l: Layout, unit = 0) => l.units[unit].shelves.map((s) => s.open);
 
 describe('open top: only the top shelf of a unit', () => {
   it('a new unit has an open top and closed tiers', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     expect(opens(l)).toEqual([true, false, false, false]);
     expect(isTopShelf(l, l.units[0].shelves[0].id)).toBe(true);
     expect(isTopShelf(l, l.units[0].shelves[1].id)).toBe(false);
@@ -162,7 +161,7 @@ describe('open top: only the top shelf of a unit', () => {
   });
 
   it('updateShelf refuses to open a shelf that has one above it, and changes nothing', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     const tier = l.units[0].shelves[2];
     expect(updateShelf(l, tier.id, { open: true })).toBe(l);
     // the rest of the same change still applies; only the impossible part is dropped
@@ -173,7 +172,7 @@ describe('open top: only the top shelf of a unit', () => {
   });
 
   it('updateShelf opens and closes the top shelf', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     const top = l.units[0].shelves[0].id;
     const closed = updateShelf(l, top, { open: false });
     expect(opens(closed)).toEqual([false, false, false, false]);
@@ -181,7 +180,7 @@ describe('open top: only the top shelf of a unit', () => {
   });
 
   it('moving the open top down closes it; the shelf that takes its place stays closed', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     const top = l.units[0].shelves[0].id;
     const moved = moveShelf(l, top, 1);
     expect(moved.units[0].shelves.map((s) => s.code)).toEqual(['T3', 'TOP', 'T2', 'T1']);
@@ -192,19 +191,19 @@ describe('open top: only the top shelf of a unit', () => {
   });
 
   it('moving a lower shelf above the open top closes the old top', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     const moved = moveShelf(l, l.units[0].shelves[1].id, -1);
     expect(moved.units[0].shelves.map((s) => s.code)).toEqual(['T3', 'TOP', 'T2', 'T1']);
     expect(opens(moved)).toEqual([false, false, false, false]);
   });
 
   it('moving shelves below the top leaves the open top alone', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     expect(opens(moveShelf(l, l.units[0].shelves[2].id, 1))).toEqual([true, false, false, false]);
   });
 
   it('removing a shelf never leaves an open shelf under another', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     // remove the top: the next one becomes the top and stays closed
     expect(opens(removeShelf(l, l.units[0].shelves[0].id))).toEqual([false, false, false]);
     // remove a tier: the top stays open
@@ -217,7 +216,7 @@ describe('open top: only the top shelf of a unit', () => {
   });
 
   it('a shelf added at the bottom is closed, and a copied unit has one open top at most', () => {
-    const l = defaultLayout();
+    const l = testRoom();
     const last = l.units.length - 1;
     const more = addShelf(l, l.units[last].id);
     expect(opens(more, last)).toEqual([true, false, false, false, false]);
@@ -226,7 +225,7 @@ describe('open top: only the top shelf of a unit', () => {
   });
 
   it('a saved or imported layout with an open shelf below the top is read as closed there', () => {
-    const file = structuredClone(defaultLayout());
+    const file = structuredClone(testRoom());
     file.units[0].shelves[2].open = true;
     file.units[0].shelves[3].open = true;
     for (const lenient of [false, true]) {
@@ -241,7 +240,7 @@ describe('open top: only the top shelf of a unit', () => {
 
 /** M (5.5"), L (8") and XL (16.5") on Unit 1 › Tier 3 (70" wide), at 10", 30" and 50", with this gap rule. */
 function scattered(gap = 0) {
-  let layout = defaultLayout();
+  let layout = testRoom();
   layout.settings.gap = gap;
   const tier = layout.units[0].shelves[1].id;
   for (const [typeId, x] of [['bt-m', 10], [T.L, 30], [T.XL, 50]] as const)
@@ -296,7 +295,7 @@ describe('alignShelf (push left / center / push right / spread)', () => {
   });
 
   it('one thing alone: spread and center both put it in the middle', () => {
-    let layout = defaultLayout();
+    let layout = testRoom();
     const tier = layout.units[0].shelves[1].id;
     layout = must(addBin(layout, T.L, tier)).layout;
     for (const how of ['spread', 'center'] as const) expect(lefts(must(alignShelf(layout, tier, how)).layout)).toEqual([['bt-l', 31]]);
@@ -320,7 +319,7 @@ describe('alignShelf (push left / center / push right / spread)', () => {
   });
 
   it('is refused, with the reason, when the things and their gaps are wider than the shelf', () => {
-    let layout = defaultLayout();
+    let layout = testRoom();
     const tier = layout.units[0].shelves[1].id;
     for (let i = 0; i < 4; i++)
       layout = must(applyDrop(layout, { kind: 'new-bin', typeId: T.XL }, resolveDrop(layout, { kind: 'new-bin', typeId: T.XL }, { area: 'shelf', shelfId: tier, x: i * 16.5, y: 0 }))).layout;
@@ -334,7 +333,7 @@ describe('alignShelf (push left / center / push right / spread)', () => {
   });
 
   it('with nothing to move the same layout comes back: an empty shelf, or one already lined up', () => {
-    const empty = defaultLayout();
+    const empty = testRoom();
     const tier = empty.units[0].shelves[1].id;
     for (const how of ['left', 'center', 'right', 'spread'] as const) expect(must(alignShelf(empty, tier, how)).layout).toBe(empty);
     const { layout } = scattered();
