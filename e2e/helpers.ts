@@ -129,7 +129,7 @@ export async function openSetup(page: Page, item: 'Bin sizes' | 'Rack & shelves'
 export const addBinButton = (page: Page): Locator => page.getByRole('button', { name: 'Add a bin' });
 /** The menu that button opens. */
 export const binMenu = (page: Page): Locator => page.getByRole('menu', { name: 'Add a bin' });
-/** A known size in that menu, by its name ("XL Stacking Bin", "AkroBin 30239"). Its row starts with its code. */
+/** A known size in that menu, by its name ("ReadySpace Extra-Large", "AkroBin 30239"). Its row starts with its code. */
 export const knownSize = (page: Page, name: string): Locator => binMenu(page).getByRole('menuitem', { name: new RegExp(`^\\S+ ${name} `) });
 
 /** Everything the app has saved, as storage holds it right now. */

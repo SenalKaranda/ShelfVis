@@ -45,13 +45,13 @@ const READYSPACE: BinPresetSet = {
   id: 'readyspace',
   label: 'ReadySpace',
   bins: [
-    { code: 'XL', name: 'XL Stacking Bin', w: 16.5, d: 14.75, h: 7, color: '#2563eb' },
-    { code: 'L', name: 'L Stacking Bin', w: 8.25, d: 14.75, h: 7, color: '#0891b2' },
-    { code: 'MW', name: 'MW Stacking Bin', w: 11, d: 11, h: 5, color: '#7c3aed' },
-    { code: 'MT', name: 'MT Stacking Bin', w: 8.25, d: 11, h: 7, color: '#db2777' },
-    { code: 'M', name: 'M Stacking Bin', w: 5.5, d: 11, h: 5, color: '#16a34a' },
-    { code: 'S', name: 'S Stacking Bin', w: 4.125, d: 7.375, h: 3, color: '#ea580c' },
-    { code: 'XS', name: 'XS Stacking Bin', w: 4.125, d: 5.375, h: 3, color: '#ca8a04' },
+    { code: 'XL', name: 'ReadySpace Extra-Large', w: 16.5, d: 14.75, h: 7, color: '#2563eb' },
+    { code: 'L', name: 'ReadySpace Large', w: 8.25, d: 14.75, h: 7, color: '#0891b2' },
+    { code: 'MW', name: 'ReadySpace Medium-Wide', w: 11, d: 11, h: 5, color: '#7c3aed' },
+    { code: 'MT', name: 'ReadySpace Medium-Tall', w: 8.25, d: 11, h: 7, color: '#db2777' },
+    { code: 'M', name: 'ReadySpace Medium', w: 5.5, d: 11, h: 5, color: '#16a34a' },
+    { code: 'S', name: 'ReadySpace Small', w: 4.125, d: 7.375, h: 3, color: '#ea580c' },
+    { code: 'XS', name: 'ReadySpace Extra-Small', w: 4.125, d: 5.375, h: 3, color: '#ca8a04' },
   ],
 };
 

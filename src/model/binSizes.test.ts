@@ -18,7 +18,7 @@ const own = (patch: Partial<BinType>): BinType => ({ ...blankBinType([]), ...pat
 
 describe('a row from a preset', () => {
   it('is the preset: its code, name and sizes, nothing owned, no overlap', () => {
-    expect(presetRows([], [rs('XL')])).toEqual([{ id: 'bt-xl', code: 'XL', name: 'XL Stacking Bin', w: 16.5, d: 14.75, h: 7, overlap: 0, owned: null, color: '#2563eb' }]);
+    expect(presetRows([], [rs('XL')])).toEqual([{ id: 'bt-xl', code: 'XL', name: 'ReadySpace Extra-Large', w: 16.5, d: 14.75, h: 7, overlap: 0, owned: null, color: '#2563eb' }]);
     expect(presetRows([], [akro('239')])).toEqual([{ id: 'bt-239', code: '239', name: 'AkroBin 30239', w: 8.25, d: 10.875, h: 7, overlap: 0, owned: null, color: '#db2777' }]);
   });
 
@@ -72,7 +72,7 @@ describe('a code that is taken', () => {
   it('is made unique when a preset is added: XL, then XL-2, XL-3', () => {
     const mine = [own({ id: 'mine', code: 'xl', w: 20 })];
     const [added] = presetRows(mine, [rs('XL')]);
-    expect(added).toMatchObject({ id: 'bt-xl', code: 'XL-2', name: 'XL Stacking Bin', w: 16.5 });
+    expect(added).toMatchObject({ id: 'bt-xl', code: 'XL-2', name: 'ReadySpace Extra-Large', w: 16.5 });
     expect(binProblems(add(mine, [added]))).toEqual(new Map());
     expect(freeCode('XL', [...mine, own({ code: ' XL-2 ' })])).toBe('XL-3');
     expect(freeCode('L', mine)).toBe('L');
