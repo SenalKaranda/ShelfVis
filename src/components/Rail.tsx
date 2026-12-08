@@ -159,7 +159,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
                 </ul>
                 {all.length > FIRST && (
                   <button className="linkish problems-more" aria-expanded={allProblems} onClick={() => setAllProblems(!allProblems)}>
-                    {allProblems ? `Show the first ${FIRST} only` : `Show all ${all.length}`}
+                    {allProblems ? `Show the first ${FIRST} only` : `Show all ${errors.length}${warnings.length ? ` (and ${warnings.length} warning${warnings.length === 1 ? '' : 's'})` : ''}`}
                   </button>
                 )}
               </>

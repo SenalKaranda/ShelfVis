@@ -157,7 +157,7 @@ test.describe('Problems', () => {
     const title = problems(page).locator('.rail-title');
     await expect(title).toHaveText('18 problems');
     await expect(problems(page).locator('.problems li')).toHaveCount(5);
-    const more = problems(page).getByRole('button', { name: 'Show all 19' });
+    const more = problems(page).getByRole('button', { name: 'Show all 18 (and 1 warning)' });
     await more.click();
     // 18 things that do not fit, and one thing to know (more XL planned than owned)
     await expect(problems(page).locator('li.error')).toHaveCount(18);

@@ -718,7 +718,7 @@ test.describe('the rail', () => {
     // the heading says how many; the first five are listed, the rest after "Show all"
     await expect(problems.locator('.rail-title')).toHaveText('7 problems');
     await expect(problems.locator('li.error')).toHaveCount(5);
-    await problems.getByRole('button', { name: 'Show all 8' }).click();
+    await problems.getByRole('button', { name: 'Show all 7 (and 1 warning)' }).click();
     await expect(problems.locator('li.error')).toHaveCount(7);
     await expect(problems.locator('li.warning')).toHaveText(['XL: plan uses 9 but you own 6 (need 3 more).']);
     await expect(rail(page).locator('.all-good')).toHaveCount(0);
