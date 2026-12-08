@@ -379,7 +379,8 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   if (ticks[ticks.length - 1] !== end) ticks.push(end);
   /** Half-way marks, where half a step is a whole number of small marks (5 in 10, 25 in 50; not in 5 or 25). */
   const half = ruler.label % 2 === 0 && (ruler.label / 2) % ruler.tick === 0 ? ruler.label / 2 : 0;
-  const rulerLabel = (i: number) => (one === 1 ? `${i}″` : `${i} cm`);
+  // "0 cm" would be wide enough to be cut off at the left edge of the drawing: there the number is enough.
+  const rulerLabel = (i: number) => (one === 1 ? `${i}″` : i === 0 ? '0' : `${i} cm`);
 
   const selectedColId =
     p.selection?.kind === 'column'

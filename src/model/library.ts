@@ -22,13 +22,14 @@ export interface LibraryEntry extends Template {
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
-const tidy = (t: Template): Template => ({ label: t.label.trim() || 'Custom item', w: round(t.w), d: round(t.d), h: round(t.h), color: t.color.toLowerCase() });
+/** An item as it is saved: a label, and the colour in lower case. Its sizes are kept exactly as they are (42 cm is 42 / 2.54 in, not 16.535). */
+const tidy = (t: Template): Template => ({ label: t.label.trim() || 'Custom item', w: t.w, d: t.d, h: t.h, color: t.color.toLowerCase() });
 
-/** Two saved items are the same when label, size and colour all match. */
+/** Two saved items are the same when label, size (to a thousandth of an inch) and colour all match. */
 export function sameTemplate(a: Template, b: Template): boolean {
   const x = tidy(a);
   const y = tidy(b);
-  return x.label === y.label && x.w === y.w && x.d === y.d && x.h === y.h && x.color === y.color;
+  return x.label === y.label && round(x.w) === round(y.w) && round(x.d) === round(y.d) && round(x.h) === round(y.h) && x.color === y.color;
 }
 
 export const findEntry = (library: LibraryEntry[], t: Template): LibraryEntry | null => library.find((e) => sameTemplate(e, t)) ?? null;

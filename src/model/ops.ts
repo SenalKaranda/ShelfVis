@@ -237,7 +237,8 @@ function checkColumnAt(layout: SizedLayout, shelf: Shelf, col: Column, x: number
 export function nudge(layout: SizedLayout, columnId: string, dx: number): OpResult {
   const ref = findColumn(layout, columnId);
   if (!ref || !ref.shelf) return { ok: false, layout };
-  const x = Math.round((ref.column.x + dx) * 1000) / 1000;
+  // Kept to a millionth of an inch: fine enough that a run of 1 cm steps (0.3937… in each) stays on its centimetres.
+  const x = Math.round((ref.column.x + dx) * 1e6) / 1e6;
   const chk = checkColumnAt(layout, ref.shelf, ref.column, x);
   if (!chk.ok) return { ok: false, layout, reason: chk.reason };
   const draft = draftOf(layout);
