@@ -538,8 +538,8 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .problems li.error .linkish { color: inherit; }
 .problems li.warning { background: var(--warn-soft); color: var(--warn); }
 /* ADD: the checklist of groups, then a card per bin size under a small heading per group, two
-   cards to a row (the widest size's "16.5×14.75×6.5" has to fit). The title and the checklist
-   stay put; the groups scroll. */
+   cards to a row (the longest built-in size, "4.125×10.875×4", has to fit). The title and the
+   checklist stay put; the groups scroll. */
 .rail-add { grid-template-rows: auto auto minmax(0, 1fr); }
 .add-filter { min-width: 0; }
 .add-filter-btn {
@@ -577,7 +577,7 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
   gap: 2px;
   min-width: 0;
   height: 44px;
-  padding: 3px 7px 3px 6px;
+  padding: 3px 5px;
   border-radius: 9px;
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -596,7 +596,7 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .bin-card-n { flex: none; margin-left: auto; font-size: 11.5px; line-height: 18px; font-weight: 650; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bin-card.none .bin-card-n { color: var(--ink-4); font-weight: 450; }
 .bin-card.over .bin-card-n { color: var(--warn); font-weight: 750; }
-.bin-card-dims { min-width: 0; font-size: 10.5px; line-height: 1.25; letter-spacing: -0.01em; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bin-card-dims { min-width: 0; font-size: 10px; line-height: 1.3; letter-spacing: -0.02em; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* CUSTOM: the saved custom items, one to a row. The title (with "New item") stays put; the rows scroll. */
 .rail-custom { grid-template-rows: auto minmax(0, 1fr); }
