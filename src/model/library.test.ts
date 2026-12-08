@@ -170,13 +170,13 @@ describe('the Custom library', () => {
       expect(libraryFromFile(text)).toEqual(lib);
     });
 
-    it('does not get in the way of the layout: the file still reads as the same v3 layout, without the library in it', () => {
+    it('does not get in the way of the layout: the file still reads as the same layout, without the library in it', () => {
       const text = exportJSON(layout, libraryOf(MONITOR));
       const back = parseLayout(text).layout;
       // (reading a file stamps it with the time it was read)
       expect({ ...back, updatedAt: '' }).toEqual({ ...parseLayout(exportJSON(layout)).layout, updatedAt: '' });
       expect(back.units).toEqual(layout.units);
-      expect(back.version).toBe(3);
+      expect(back.version).toBe(4);
       expect(LIBRARY_FIELD in back).toBe(false);
     });
 

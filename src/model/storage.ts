@@ -27,6 +27,9 @@ const SKIPPED_KEY = STORE_KEY + '.skipped';
  */
 const BEFORE_V3_KEY = STORE_KEY + '.before-v3';
 
+/** The layout version from which bin sizes are shared (migrate.ts): a layout older than this brought its own. */
+const SHARED_SIZES = 3;
+
 export interface Store {
   activeId: string;
   layouts: Layout[];
@@ -242,7 +245,7 @@ function readStore(registry: BinRegistry): Read {
           const layout = remapTypes(read.layout, taken.ids);
           layouts.push(layout);
           if (read.from < LAYOUT_VERSION || read.types.length) upgraded = true;
-          if (read.from < LAYOUT_VERSION) {
+          if (read.from < SHARED_SIZES) {
             older.push({ layout, types: read.types, ids: taken.ids });
             for (const t of read.types) {
               const here = bins.mine.find((m) => m.id === taken.ids.get(t.id));

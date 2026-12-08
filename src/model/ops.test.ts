@@ -138,7 +138,7 @@ function scattered(gap = 0) {
   return { layout, tier };
 }
 /** Left edges, left to right, with what is there. */
-const lefts = (l: SizedLayout) => [...l.units[0].shelves[1].columns].sort((a, b) => a.x - b.x).map((c) => [c.kind === 'stack' ? c.typeId : 'item', c.x]);
+const lefts = (l: SizedLayout) => [...l.units[0].shelves[1].columns].sort((a, b) => a.x - b.x).map((c) => [c.kind === 'stack' ? c.bins[0].typeId : 'item', c.x]);
 
 describe('alignShelf (push left / center / push right / spread)', () => {
   it('left: packed against the left end, in order, with the gap', () => {
@@ -180,7 +180,7 @@ describe('alignShelf (push left / center / push right / spread)', () => {
     const cols = [...after.units[0].shelves[1].columns].sort((a, b) => a.x - b.x);
     expect(cols[0].x).toBe(0);
     const last = cols[cols.length - 1];
-    expect(last.x + (last.kind === 'stack' ? after.binTypes.find((t) => t.id === last.typeId)!.w : 0)).toBeCloseTo(70, 3);
+    expect(last.x + (last.kind === 'stack' ? after.binTypes.find((t) => t.id === last.bins[0].typeId)!.w : 0)).toBeCloseTo(70, 3);
     expect(validateLayout(after)).toEqual([]);
   });
 

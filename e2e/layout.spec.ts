@@ -260,7 +260,7 @@ test.describe('the depth strip', () => {
     await expect(page.locator('.drag-ghost')).toContainText('from the left');
     await page.mouse.up();
     await expectSaved(page, (l) => {
-      const added = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'rs-l');
+      const added = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.bins[0].typeId === 'rs-l');
       expect(added?.x).toBeGreaterThan(40);
       expect(added?.x).toBeLessThan(52);
     });
@@ -270,7 +270,7 @@ test.describe('the depth strip', () => {
     await expect(page.locator('.drag-ghost')).toContainText('Stack it here');
     await page.mouse.up();
     await expectSaved(page, (l) => {
-      const stack = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'rs-mt');
+      const stack = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.bins[0].typeId === 'rs-mt');
       expect(stack?.kind === 'stack' && stack.bins.length).toBe(2);
     });
   });

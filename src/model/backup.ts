@@ -32,8 +32,12 @@ const BINS_FIELD = 'bins';
  *     while ADD also listed the owner's own sizes have a `mine` flag there too; it is ignored.
  *     Later files of this version also have `preferences.units` ("in" or "cm"): how lengths are shown.
  *     The lengths in the file are in inches whatever it says; a file without it changes no unit.
+ *  3  The layouts are of layout version 4 (each bin names its own size; stacks can be turned or
+ *     mixed), a Custom bin can have a lid group (`bins.mine[].lid`), `preferences.add` covers the
+ *     lines added to the catalog since, and `preferences.collapsed` lists the lines whose heading
+ *     under ADD is folded.
  */
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -43,16 +47,33 @@ export type ThemeMode = 'system' | 'light' | 'dark';
  */
 export type AddGroups = Record<CatalogLine['id'], boolean>;
 
-export const ALL_GROUPS: AddGroups = { readyspace: true, akrobins: true };
+const lineIds = (): Array<CatalogLine['id']> => CATALOG.map((line) => line.id);
+
+/** Every line shown: what a visitor who never touched the checklist has. */
+export const ALL_GROUPS = Object.fromEntries(lineIds().map((id) => [id, true])) as AddGroups;
 
 /**
- * Read which lines ADD shows from anything saved; whatever is not a clear "no" is shown.
+ * Read which lines ADD shows from anything saved.
+ *
+ *  - A line that is mentioned is shown unless it says a clear "no".
+ *  - A line that is not mentioned was added to the catalog after this was saved. It is shown to
+ *    someone who never unticked anything (so a visitor who left the checklist alone sees every
+ *    line), and left unticked for someone who did: they chose what ADD lists, and it does not
+ *    grow by itself.
+ *
  * Anything else in there is left out: what was saved while ADD also listed the owner's own
  * sizes has a `mine` flag, which means nothing any more.
  */
 export function parseAddGroups(v: unknown): AddGroups {
   const o = isObj(v) ? v : {};
-  return Object.fromEntries(CATALOG.map((line) => [line.id, o[line.id] !== false])) as AddGroups;
+  const chose = lineIds().some((id) => o[id] === false);
+  return Object.fromEntries(lineIds().map((id) => [id, id in o ? o[id] !== false : !chose])) as AddGroups;
+}
+
+/** The lines whose heading under ADD is folded away, from anything saved: ids of lines there are, each once. */
+export function parseCollapsed(v: unknown): Array<CatalogLine['id']> {
+  const said = new Set(Array.isArray(v) ? v : []);
+  return lineIds().filter((id) => said.has(id));
 }
 
 /** What a backup carries besides the data: how the app was set, and where you were. */
@@ -61,6 +82,8 @@ export interface Preferences {
   view: { shelfId: string | null; depth: boolean };
   /** Null for a backup from before ADD had groups to choose from. */
   add: AddGroups | null;
+  /** The lines folded away under ADD. Absent in a backup from before headings could be folded. */
+  collapsed?: Array<CatalogLine['id']>;
   /** The unit lengths are shown in. Absent in a backup from before there was a choice: importing it leaves the unit as it is. */
   units?: Units;
 }
@@ -130,6 +153,7 @@ function parsePreferences(v: unknown): Preferences | null {
     theme: v.theme === 'light' || v.theme === 'dark' ? v.theme : 'system',
     view: { shelfId: typeof view.shelfId === 'string' && view.shelfId.length < 100 ? view.shelfId : null, depth: view.depth === true },
     add: isObj(v.add) ? parseAddGroups(v.add) : null,
+    ...(Array.isArray(v.collapsed) ? { collapsed: parseCollapsed(v.collapsed) } : {}),
     ...(parseUnits(v.units) ? { units: parseUnits(v.units) } : {}),
   };
 }
@@ -139,7 +163,7 @@ const resizedCodes = (types: ReadonlyArray<FileBinType>) => types.filter((t) => 
 
 function parseBackup(file: Record<string, unknown>): ParsedBackup {
   const v = file.version;
-  if (v !== 1 && v !== BACKUP_VERSION) {
+  if (v !== 1 && v !== 2 && v !== BACKUP_VERSION) {
     throw new ImportError(
       typeof v === 'number' && v > BACKUP_VERSION
         ? `This backup was made by a newer version of ShelfVis (backup version ${v}; this one reads up to version ${BACKUP_VERSION}). Reload the page to update, then try again.`

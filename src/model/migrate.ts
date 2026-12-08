@@ -11,6 +11,11 @@
  *     and the sizes are in the bin registry (bins.ts). A layout in a file still has `binTypes`,
  *     with the sizes it uses, so that the file opens anywhere; whoever opens it takes them into
  *     the registry (adoptTypes).
+ *  4  Every bin names its own size (`typeId` on the bin, no longer on its stack), so that a stack
+ *     can hold sizes that share a lid. A stack may be `turned` a quarter on its shelf, and
+ *     `settings.stacking` says what may be stacked on what: 'identical' (all there was before) or
+ *     'lid'. Nothing else changes: every bin keeps its id, its permanent ID, its place and its
+ *     order, and a layout from before this version stacks only identical bins, as it always did.
  *
  * migrate() takes the parsed JSON of any version this build knows and returns
  * it in the newest shape. It runs before the file has been checked, so it
@@ -20,7 +25,7 @@ import { catalogEntry, LEGACY_READYSPACE } from './catalog';
 import { binRef, itemRef } from './defaults';
 
 /** The version this build writes. */
-export const LAYOUT_VERSION = 3;
+export const LAYOUT_VERSION = 4;
 
 /** A layout file that cannot be read. The message is written for the person importing it. */
 export class ImportError extends Error {}
@@ -101,6 +106,27 @@ function v2to3(raw: Json): Json {
 }
 
 /**
+ * 3 → 4. The size a stack named becomes the size each of its bins names. No stack is turned, and
+ * the layout stacks only identical bins: what it did before there was a choice.
+ */
+function v3to4(raw: Json): Json {
+  const perBin = (cols: unknown): unknown =>
+    !Array.isArray(cols)
+      ? cols
+      : cols.map((c) => {
+          if (!isObj(c) || c.kind !== 'stack' || !Array.isArray(c.bins)) return c;
+          const { typeId, ...rest } = c;
+          return { ...rest, bins: c.bins.map((b) => ({ ...(isObj(b) ? b : {}), typeId })) };
+        });
+  const units = !Array.isArray(raw.units)
+    ? raw.units
+    : raw.units.map((u) =>
+        !isObj(u) || !Array.isArray(u.shelves) ? u : { ...u, shelves: u.shelves.map((s) => (isObj(s) ? { ...s, columns: perBin(s.columns) } : s)) },
+      );
+  return { ...raw, version: 4, settings: { ...(isObj(raw.settings) ? raw.settings : {}), stacking: 'identical' }, units, holding: perBin(raw.holding) };
+}
+
+/**
  * Bring a parsed layout file up to LAYOUT_VERSION, one version at a time.
  * The input is not changed. Throws ImportError for a version this build does not know.
  */
@@ -108,6 +134,7 @@ export function migrate(raw: Json): Json {
   let out = raw;
   if (out.version === 1) out = v1to2(out);
   if (out.version === 2) out = v2to3(out);
+  if (out.version === 3) out = v3to4(out);
   if (out.version === LAYOUT_VERSION) return out;
   const v = raw.version;
   throw new ImportError(

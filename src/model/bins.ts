@@ -12,7 +12,7 @@
  * browser that has never seen these sizes, so it carries the ones it uses (io.ts, backup.ts), and
  * `adoptTypes` takes them into the registry when the file is opened.
  */
-import { CATALOG, catalogEntry, isCatalogId } from './catalog';
+import { CATALOG, catalogEntry, isCatalogId, LID_GROUPS } from './catalog';
 import { layoutName, PALETTE, uid } from './defaults';
 import type { BinType, Column, Layout } from './types';
 
@@ -20,8 +20,8 @@ export const BINS_KEY = 'shelfvis.bins.v1';
 const MAX_MINE = 500;
 const DEFAULT_COLOR = '#64748b';
 
-/** One of the owner's own sizes. */
-export type MyBin = Omit<BinType, 'group' | 'owned'>;
+/** One of the owner's own sizes. It may be in a lid group (`lid`): a catalog one, or one made of the owner's own sizes. */
+export type MyBin = Omit<BinType, 'group' | 'owned' | 'frontOpening' | 'lidded'>;
 
 export interface BinRegistry {
   /** Custom bins, in the order they were added. Their codes differ from each other (not necessarily from the catalog's). */
@@ -47,6 +47,9 @@ export function binTypes(reg: BinRegistry): BinType[] {
       line.bins.map((b) => ({
         id: b.id, group: line.id, code: b.code, name: b.name, w: b.w, d: b.d, h: b.h, overlap: 0, owned: owned(b.id),
         color: has(reg.colors, b.id) ? reg.colors[b.id] : b.color,
+        ...(b.lid ? { lid: b.lid } : {}),
+        ...(line.frontOpening ? { frontOpening: true } : {}),
+        ...(line.lidded ? { lidded: true } : {}),
       })),
     ),
     ...reg.mine.map((m) => ({ ...m, group: 'mine' as const, owned: owned(m.id) })),
@@ -167,6 +170,60 @@ export function updateMine(reg: BinRegistry, id: string, patch: Partial<Omit<MyB
   return { ...reg, mine: reg.mine.map((m, i) => (i === at ? next : m)) };
 }
 
+// ---------------------------------------------------------------------------
+// "Stacks with": the lid group of one of the Custom bins
+// ---------------------------------------------------------------------------
+
+/** What one of the Custom bins can be said to stack with: nothing but its own size, a lid group of the catalog, or another of the Custom bins. */
+export interface LidChoice {
+  /** '' for none; a catalog lid group id; or `bin:<id>` for another of the Custom bins. */
+  value: string;
+  label: string;
+}
+
+const NO_LID: LidChoice = { value: '', label: 'Only its own size' };
+
+/** The choices for one of the Custom bins, in the order they are listed. */
+export function lidChoices(reg: BinRegistry, id: string): LidChoice[] {
+  return [
+    NO_LID,
+    ...LID_GROUPS.map((g) => ({ value: g.id, label: g.label })),
+    ...reg.mine.filter((m) => m.id !== id).map((m) => ({ value: `bin:${m.id}`, label: `Custom ${m.code}` })),
+  ];
+}
+
+/** The choice in force for one of the Custom bins: its catalog group, or the first other Custom bin in its own group. */
+export function lidChoice(reg: BinRegistry, id: string): string {
+  const lid = reg.mine.find((m) => m.id === id)?.lid;
+  if (!lid) return '';
+  if (LID_GROUPS.some((g) => g.id === lid)) return lid;
+  const other = reg.mine.find((m) => m.id !== id && m.lid === lid);
+  return other ? `bin:${other.id}` : '';
+}
+
+/**
+ * Set what one of the Custom bins stacks with (a value of lidChoices). Choosing another of the
+ * Custom bins joins that bin's group; if it has none yet, the two start one. Choosing nothing
+ * takes the bin out of its group, and the others stay in it.
+ */
+export function setLid(reg: BinRegistry, id: string, value: string): BinRegistry {
+  if (!reg.mine.some((m) => m.id === id)) return reg;
+  const put = (pairs: Record<string, string | undefined>): BinRegistry => ({
+    ...reg,
+    mine: reg.mine.map((m) => {
+      if (!has(pairs, m.id)) return m;
+      const { lid: _was, ...rest } = m;
+      return pairs[m.id] ? { ...rest, lid: pairs[m.id] } : rest;
+    }),
+  });
+  if (!value) return put({ [id]: undefined });
+  if (!value.startsWith('bin:')) return LID_GROUPS.some((g) => g.id === value) ? put({ [id]: value }) : reg;
+  const other = reg.mine.find((m) => m.id === value.slice(4) && m.id !== id);
+  if (!other) return reg;
+  const lid = other.lid ?? uid('own-');
+  return put({ [id]: lid, [other.id]: lid });
+}
+
 /** Take one of the Custom bins out, with its owned count. Whether anything still uses it is for the caller to check (binUsage). */
 export function removeMine(reg: BinRegistry, id: string): BinRegistry {
   if (!reg.mine.some((m) => m.id === id)) return reg;
@@ -218,7 +275,7 @@ function* stacks(layout: Pick<Layout, 'units' | 'holding'>): Generator<Extract<C
 /** How many bins of each size a layout has (on shelves and in holding), by size id. Sizes it does not use are not in the map. */
 export function usedTypes(layout: Pick<Layout, 'units' | 'holding'>): Map<string, number> {
   const out = new Map<string, number>();
-  for (const c of stacks(layout)) out.set(c.typeId, (out.get(c.typeId) ?? 0) + c.bins.length);
+  for (const c of stacks(layout)) for (const b of c.bins) out.set(b.typeId, (out.get(b.typeId) ?? 0) + 1);
   return out;
 }
 
@@ -281,14 +338,23 @@ export function adoptTypes(reg: BinRegistry, incoming: ReadonlyArray<FileBinType
     if (id && !taken(id)) return id;
     for (let i = 2; ; i++) if (!taken(`${id || 'mb'}-${i}`)) return `${id || 'mb'}-${i}`;
   };
+  /** Lid groups of the owner's own making: what an incoming group is called here, once one of its sizes turned out to be in a group already. */
+  const lids = new Map<string, string>();
+  const lidHere = (lid: string | undefined) => (lid ? (lids.get(lid) ?? lid) : undefined);
   for (const t of incoming) {
     if (ids.has(t.id)) continue;
     let target = isCatalogId(t.id) ? t.id : (catalogTwin(t)?.id ?? mine.find((m) => sameSize(m, t))?.id);
+    // A size that is here already keeps the lid group it has here; one without a group joins the incoming one, so stacks that came with it still hold.
+    const here = target ? mine.find((m) => m.id === target) : undefined;
+    if (here && t.lid) {
+      if (here.lid) lids.set(t.lid, lids.get(t.lid) ?? here.lid);
+      else mine = mine.map((m) => (m.id === here.id ? { ...m, lid: lidHere(t.lid) } : m));
+    }
     if (!target) {
       if (mine.length >= MAX_MINE) continue;
       const code = freeCode(codeKey(t.code), mine);
       if (code !== codeKey(t.code)) renamed.push({ from: codeKey(t.code), to: code });
-      const bin: MyBin = { id: freeId(t.id), code, name: t.name.trim() || code, w: t.w, d: t.d, h: t.h, overlap: t.overlap || 0, color: t.color };
+      const bin: MyBin = { id: freeId(t.id), code, name: t.name.trim() || code, w: t.w, d: t.d, h: t.h, overlap: t.overlap || 0, color: t.color, ...(t.lid ? { lid: lidHere(t.lid) } : {}) };
       mine = [...mine, bin];
       added.push(bin);
       target = bin.id;
@@ -306,17 +372,19 @@ export function adoptTypes(reg: BinRegistry, incoming: ReadonlyArray<FileBinType
 export function asFileTypes(reg: BinRegistry): FileBinType[] {
   return binTypes(reg)
     .filter((t) => t.group === 'mine' || t.owned !== null)
-    .map(({ group: _group, ...t }) => t);
+    .map(asFileType);
 }
+
+/** A size as a file carries it: without what the catalog says about its line. */
+export const asFileType = ({ group: _group, frontOpening: _front, lidded: _lidded, ...t }: BinType): FileBinType => t;
 
 /** The layout with its stacks pointing at the ids `adoptTypes` gave. The same object comes back if none of them changes. */
 export function remapTypes<L extends Pick<Layout, 'units' | 'holding'>>(layout: L, ids: ReadonlyMap<string, string>): L {
   let changed = false;
   const col = (c: Column): Column => {
-    const to = c.kind === 'stack' ? ids.get(c.typeId) : undefined;
-    if (c.kind !== 'stack' || to === undefined || to === c.typeId) return c;
+    if (c.kind !== 'stack' || !c.bins.some((b) => (ids.get(b.typeId) ?? b.typeId) !== b.typeId)) return c;
     changed = true;
-    return { ...c, typeId: to };
+    return { ...c, bins: c.bins.map((b) => ({ ...b, typeId: ids.get(b.typeId) ?? b.typeId })) };
   };
   const units = layout.units.map((u) => ({ ...u, shelves: u.shelves.map((s) => ({ ...s, columns: s.columns.map(col) })) }));
   const holding = layout.holding.map(col);
@@ -350,7 +418,8 @@ export function parseRegistry(value: unknown): BinRegistry {
     if (w === null || d === null || h === null || !id || !code) continue;
     if (isCatalogId(id) || out.mine.some((m) => m.id === id || codeKey(m.code) === code)) continue;
     const overlap = typeof v.overlap === 'number' && Number.isFinite(v.overlap) && v.overlap >= 0 && v.overlap <= 10000 ? v.overlap : 0;
-    out.mine.push({ id, code, name: typeof v.name === 'string' && v.name.trim() ? v.name.slice(0, 200) : code, w, d, h, overlap, color: hex(v.color) ? v.color : DEFAULT_COLOR });
+    const lid = typeof v.lid === 'string' && v.lid.length > 0 && v.lid.length < 100 ? { lid: v.lid } : {};
+    out.mine.push({ id, code, name: typeof v.name === 'string' && v.name.trim() ? v.name.slice(0, 200) : code, w, d, h, overlap, color: hex(v.color) ? v.color : DEFAULT_COLOR, ...lid });
   }
   const known = (id: string) => isCatalogId(id) || out.mine.some((m) => m.id === id);
   for (const [id, n] of Object.entries(isObj(value.owned) ? value.owned : {})) {

@@ -166,4 +166,4 @@ The app has no client-side routes, so no `vercel.json` rewrite is needed.
 
 ## Not affiliated
 
-ShelfVis is an independent tool, not affiliated with or endorsed by any of the makers named in it. Brand and product names (ReadySpace, AkroBins) belong to their owners. Sizes come from the makers’ published specifications; measure before you buy.
+ShelfVis is an independent tool, not affiliated with or endorsed by any of the makers named in it. Brand and product names (ReadySpace, AkroBins, IKEA SAMLA, Sterilite) belong to their owners. Sizes come from the makers’ published specifications; measure before you buy.

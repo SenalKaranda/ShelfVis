@@ -33,8 +33,8 @@ function layoutWith(reg: BinRegistry, typeId: string, n: number, name = 'Garage'
 describe('the bin sizes: the catalog, then Custom bins', () => {
   it('Custom bins come after the catalog lines, in the order they were added, as their own group', () => {
     const types = binTypes(withMine(TOTE, CRATE));
-    expect(types).toHaveLength(21);
-    expect(types.slice(19)).toEqual([{ ...TOTE, group: 'mine', owned: null }, { ...CRATE, group: 'mine', owned: null }]);
+    expect(types).toHaveLength(45);
+    expect(types.slice(43)).toEqual([{ ...TOTE, group: 'mine', owned: null }, { ...CRATE, group: 'mine', owned: null }]);
   });
 
   it('one owned count per size, for catalog sizes and Custom bins alike', () => {
@@ -261,7 +261,7 @@ describe('who uses a size: the guard on deleting one', () => {
 });
 
 /** The stacks on the first tier: which, where, and the bins in each. */
-const bins = (l: Layout) => l.units[0].shelves[1].columns.map((c) => c.kind === 'stack' && [c.id, c.x, c.bins]);
+const bins = (l: Layout) => l.units[0].shelves[1].columns.map((c) => c.kind === 'stack' && [c.id, c.x, c.bins.map(({ typeId: _size, ...b }) => b)]);
 
 describe('taking sizes in from a file or an older layout', () => {
   it('a catalog id is that catalog size, whatever numbers came with it', () => {

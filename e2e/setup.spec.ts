@@ -328,7 +328,7 @@ test.describe('bins of your own', () => {
     await expect(inspector(page)).toContainText('TOTE bin · Custom');
     await expect(stageBins(page)).toHaveCount(3);
     await expectSaved(page, (l) => {
-      expect(l.units[0].shelves[1].columns.map((c) => (c.kind === 'stack' ? [c.typeId, c.x] : null))).toEqual([['akro-30239', 0], ['rs-xl', 8.25], [tote.id, 24.75]]);
+      expect(l.units[0].shelves[1].columns.map((c) => (c.kind === 'stack' ? [c.bins[0].typeId, c.x] : null))).toEqual([['akro-30239', 0], ['rs-xl', 8.25], [tote.id, 24.75]]);
       expect(l.lastRef.bin).toBe(3);
     });
     // nothing is wrong with any of them

@@ -36,7 +36,7 @@ function room() {
 
 describe('issuing IDs', () => {
   it('a new layout has issued none; bins count B-001…, items I-001…, each on its own counter', () => {
-    expect(defaultLayout()).toMatchObject({ version: 3, lastRef: { bin: 0, item: 0 } });
+    expect(defaultLayout()).toMatchObject({ version: 4, lastRef: { bin: 0, item: 0 } });
     const { layout } = room();
     expect(refs(layout)).toEqual(['B-001', 'B-002', 'B-003', 'I-001', 'B-004']);
     expect(layout.lastRef).toEqual({ bin: 4, item: 1 });
@@ -116,7 +116,7 @@ describe('IDs are permanent', () => {
     expect(refs(next)).toContain('B-005');
     expect(refs(next)).not.toContain('B-003');
     // the same when a whole stack goes, and for items
-    const xl = [...allColumns(next)].find((c) => c.kind === 'stack' && c.typeId === XL)!;
+    const xl = [...allColumns(next)].find((c) => c.kind === 'stack' && c.bins[0].typeId === XL)!;
     const noXl = must(removeSelection(next, { kind: 'column', columnId: xl.id })).layout;
     expect(refs(must(addBin(noXl, S, a)).layout)).toContain('B-006');
     const laptop = layout.units[0].shelves[1].columns.find((c) => c.kind === 'item')!;
@@ -129,10 +129,10 @@ describe('files', () => {
   const v1 = JSON.stringify(demoV1);
   const v2 = JSON.stringify(demoV2);
 
-  it('export writes version 3 with the IDs and the counter, and importing it back keeps them', () => {
+  it('export writes version 4 with the IDs and the counter, and importing it back keeps them', () => {
     const { layout } = room();
     const file = JSON.parse(exportJSON(layout));
-    expect(file.version).toBe(3);
+    expect(file.version).toBe(4);
     expect(file.lastRef).toEqual({ bin: 4, item: 1 });
     expect(file.settings.codes).toBe('id+position');
     const back = reopen(exportJSON(layout));
@@ -151,8 +151,8 @@ describe('files', () => {
 
   it('a version-1 file is migrated on the way in: the demo room gets its IDs in reading order', () => {
     const l = reopen(v1);
-    expect(l.version).toBe(3);
-    expect(l.settings).toEqual({ gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position' });
+    expect(l.version).toBe(4);
+    expect(l.settings).toEqual({ gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position', stacking: 'identical' });
     expect(l.lastRef).toEqual({ bin: 48, item: 6 });
     const label = (ref: string) => binByRef(l, ref).label;
     expect([label('B-001'), label('B-004'), label('B-010'), label('B-047'), label('B-048')]).toEqual(['Holiday decor', 'Network gear', 'Mice', 'Paper', 'Misc']);
@@ -188,8 +188,8 @@ describe('files', () => {
   });
 
   it('refuses a file from a newer version, saying so', () => {
-    const file = { ...JSON.parse(exportJSON(room().layout)), version: 4 };
-    expect(() => parseLayout(JSON.stringify(file))).toThrow(/saved by a newer version of ShelfVis \(layout version 4; this one reads up to version 3\)/);
+    const file = { ...JSON.parse(exportJSON(room().layout)), version: 5 };
+    expect(() => parseLayout(JSON.stringify(file))).toThrow(/saved by a newer version of ShelfVis \(layout version 5; this one reads up to version 4\)/);
   });
 });
 

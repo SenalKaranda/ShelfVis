@@ -1,7 +1,7 @@
 /** What the model says and writes when the unit shown is centimetres. The numbers it stores stay inches throughout. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import readme from '../../README.md?raw';
-import { buildBackup, readImportFile, type Preferences } from './backup';
+import { ALL_GROUPS, buildBackup, readImportFile, type Preferences } from './backup';
 import { emptyBins } from './bins';
 import { AFFILIATION, CATALOG } from './catalog';
 import { exportCSV, exportText } from './io';
@@ -98,12 +98,12 @@ describe('messages and exports, in centimetres', () => {
   it('the CSV names the unit in its headings and gives centimetres to a tenth; in inches it gives the stored numbers', () => {
     const { l } = room();
     const [head, first] = exportCSV(l).replace('﻿', '').split('\r\n');
-    expect(head).toContain('Width (cm),Depth (cm),Height (cm),From left (cm)');
-    expect(first.endsWith(',41.9,37.5,17.8,0')).toBe(true);
+    expect(head).toContain('Width (cm),Depth (cm),Height (cm),From left (cm),Turned');
+    expect(first.endsWith(',41.9,37.5,17.8,0,')).toBe(true);
     setUnits('in');
     const [inHead, inFirst] = exportCSV(l).replace('﻿', '').split('\r\n');
     expect(inHead).toContain('Width (in),Depth (in),Height (in),From left (in)');
-    expect(inFirst.endsWith(',16.5,14.75,7,0')).toBe(true);
+    expect(inFirst.endsWith(',16.5,14.75,7,0,')).toBe(true);
   });
 
   it('showing a layout in centimetres writes nothing to it', () => {
@@ -122,7 +122,7 @@ const store = () => {
   const l = bare(testRoom('Keller'));
   return { activeId: l.id, layouts: [l] };
 };
-const prefs = (extra: Partial<Preferences> = {}): Preferences => ({ theme: 'system', view: { shelfId: null, depth: false }, add: { readyspace: true, akrobins: true }, ...extra });
+const prefs = (extra: Partial<Preferences> = {}): Preferences => ({ theme: 'system', view: { shelfId: null, depth: false }, add: ALL_GROUPS, ...extra });
 const read = (file: object) => {
   const got = readImportFile(JSON.stringify(file));
   if (got.kind !== 'backup') throw new Error('not a backup');
@@ -151,7 +151,7 @@ describe('the affiliation line', () => {
   it('names every line of the catalog, and claims nothing about who owns a name', () => {
     for (const line of CATALOG) expect(AFFILIATION).toContain(line.label);
     expect(AFFILIATION).toBe(
-      'ShelfVis is an independent tool, not affiliated with or endorsed by any of the makers named in it. Brand and product names (ReadySpace, AkroBins) belong to their owners. Sizes come from the makers’ published specifications; measure before you buy.',
+      'ShelfVis is an independent tool, not affiliated with or endorsed by any of the makers named in it. Brand and product names (ReadySpace, AkroBins, IKEA SAMLA, Sterilite) belong to their owners. Sizes come from the makers’ published specifications; measure before you buy.',
     );
     expect(AFFILIATION).not.toMatch(/trademark|registered|®|™|Akro-Mils/i);
   });

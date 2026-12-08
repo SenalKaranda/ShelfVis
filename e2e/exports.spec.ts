@@ -64,7 +64,7 @@ test.describe('exports', () => {
     const saved = JSON.parse(json.text);
     expect(saved.units).toEqual(DEMO.units);
     // a layout has no bin sizes of its own, so its file carries the ones it uses, with how many are owned
-    const used = new Set([...DEMO.units.flatMap((u) => u.shelves.flatMap((sh) => sh.columns)), ...DEMO.holding].flatMap((c) => (c.kind === 'stack' ? [c.typeId] : [])));
+    const used = new Set([...DEMO.units.flatMap((u) => u.shelves.flatMap((sh) => sh.columns)), ...DEMO.holding].flatMap((c) => (c.kind === 'stack' ? [c.bins[0].typeId] : [])));
     expect(saved.binTypes).toEqual(JSON.parse(DEMO_FILE).binTypes.filter((t: { id: string }) => used.has(t.id)));
     expect(saved.binTypes.find((t: { code: string }) => t.code === 'XL')).toMatchObject({ id: 'rs-xl', w: 16.5, d: 14.75, h: 7, owned: 6 });
     expect(saved.holding).toEqual(DEMO.holding);

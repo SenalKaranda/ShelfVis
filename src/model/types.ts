@@ -13,7 +13,7 @@
  * Where a bin size comes from: one of the built-in lines (catalog.ts), which nobody edits, or the
  * owner's own sizes ("Custom bins"). Every layout sees all of them.
  */
-export type BinGroup = 'readyspace' | 'akrobins' | 'mine';
+export type BinGroup = 'readyspace' | 'akrobins' | 'samla' | 'sterilite' | 'mine';
 
 /**
  * A bin size as the rules, the drawing and the exports see it. It is made by bins.ts from the
@@ -37,6 +37,16 @@ export interface BinType {
   /** How many of this bin you own, in all: one count shared by every layout. null = not tracked. */
   owned: number | null;
   color: string;
+  /**
+   * The lid group it is in, if any: sizes of one group take the same lid, so they stack on each
+   * other where the layout allows that (Settings.stacking). From the catalog for a built-in size;
+   * chosen by the owner ("Stacks with") for one of their own.
+   */
+  lid?: string;
+  /** A bin that opens at the front (the catalog says so for a whole line). Turned, its opening faces the side. */
+  frontOpening?: boolean;
+  /** A box with a lid on top, drawn as one. */
+  lidded?: boolean;
 }
 
 export interface Bin {
@@ -47,6 +57,8 @@ export interface Bin {
    * Issued once, kept wherever the bin moves, and never given to another bin in the same layout.
    */
   ref: string;
+  /** The id of its bin size (see BinType). The size itself is not kept here. */
+  typeId: string;
   label: string;
   contents: string;
   notes: string;
@@ -67,15 +79,21 @@ export interface CustomItem {
   color: string;
 }
 
-/** A stack of identical bins, bottom → top. Never empty. */
+/**
+ * A stack of bins, bottom → top. Never empty. Each bin names its own size: the bins of a stack
+ * are of one size, or (where the layout allows it) of sizes that share a lid.
+ */
 export interface StackColumn {
   id: string;
   kind: 'stack';
   /** Left edge, inches from the shelf's left side. Ignored in the holding area. */
   x: number;
-  /** The id of its bin size (see BinType). The size itself is not kept here. */
-  typeId: string;
   bins: Bin[];
+  /**
+   * Turned 90° on the shelf: every bin of the stack has its depth across the front and its width
+   * front to back. Absent for a stack that stands as its size is listed.
+   */
+  turned?: boolean;
 }
 
 /** A custom item sits directly on a shelf; nothing stacks on it. */
@@ -117,7 +135,15 @@ export interface Settings {
   snap: number;
   /** What identifies a bin or item on screen and in exports. */
   codes: CodeStyle;
+  /** What may be stacked on what. */
+  stacking: StackingRule;
 }
+
+/**
+ * 'identical': a bin goes only on bins of its own size.
+ * 'lid': it may also go on bins of another size that takes the same lid (BinType.lid).
+ */
+export type StackingRule = 'identical' | 'lid';
 
 /**
  * 'id+position': the permanent ID (B-012) next to the position code (U2-T1-C3-L2).
@@ -132,7 +158,7 @@ export type CodeStyle = 'id+position' | 'position';
 export interface Layout {
   schema: 'shelfvis';
   /** Version of this shape. Older files are brought up to date by migrate.ts. */
-  version: 3;
+  version: 4;
   id: string;
   name: string;
   settings: Settings;

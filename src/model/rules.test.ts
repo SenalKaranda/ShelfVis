@@ -39,7 +39,7 @@ function sideBySide(layout: SizedLayout, typeId: string, shelfId: string, n: num
 const shelfOf = (layout: SizedLayout, shelfId: string) => layout.units.flatMap((u) => u.shelves).find((s) => s.id === shelfId)!;
 /** What is on a shelf, left to right: "S×5" for a stack, "item" for a custom item. */
 const row = (layout: SizedLayout, shelfId: string) =>
-  [...shelfOf(layout, shelfId).columns].sort((a, b) => a.x - b.x).map((c) => (c.kind === 'stack' ? `${c.typeId.slice(3).toUpperCase()}×${c.bins.length}` : 'item'));
+  [...shelfOf(layout, shelfId).columns].sort((a, b) => a.x - b.x).map((c) => (c.kind === 'stack' ? `${c.bins[0].typeId.slice(3).toUpperCase()}×${c.bins.length}` : 'item'));
 
 function must<T extends { ok: boolean; layout: SizedLayout; reason?: string }>(r: T): T {
   if (!r.ok) throw new Error('expected ok, got: ' + r.reason);

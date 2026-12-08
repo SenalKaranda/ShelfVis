@@ -1,14 +1,14 @@
 /**
  * Import / export: JSON (one layout as a file), plain text and CSV.
  */
-import { usedTypes, type FileBinType } from './bins';
+import { asFileType, usedTypes, type FileBinType } from './bins';
 import { groupLabel } from './catalog';
 import { binRef, DEFAULT_SETTINGS, itemRef, layoutName, uid } from './defaults';
 import { LIBRARY_FIELD, type LibraryEntry } from './library';
 import { ImportError, LAYOUT_VERSION, migrate } from './migrate';
 import {
-  allColumns, columnDims, countBins, freeWidth, getType, largestFree, locationCode, shelfLabel, sortedColumns,
-  showsIds, structuralProblems, typeOf, usableHeight, validateLayout,
+  allColumns, columnDims, countBins, freeWidth, getType, isMixed, largestFree, locationCode, shelfLabel, sortedColumns,
+  showsIds, stackBoxes, stackCode, structuralProblems, usableHeight, validateLayout,
 } from './rules';
 import { fmt, getUnits, lenText, unitSymbol, unitWord } from './units';
 import { bare, sized } from './sized';
@@ -27,7 +27,7 @@ import type { Bin, Column, CustomItem, Layout, Shelf, SizedLayout, Unit } from '
 export function exportJSON(layout: SizedLayout, library: LibraryEntry[] = []): string {
   const { schema, version, id, name, settings, units, holding, lastRef, updatedAt } = bare(layout);
   const used = usedTypes(layout);
-  const binTypes: FileBinType[] = layout.binTypes.filter((t) => used.has(t.id)).map(({ group: _group, ...t }) => t);
+  const binTypes: FileBinType[] = layout.binTypes.filter((t) => used.has(t.id)).map(asFileType);
   const file = { schema, version, id, name, settings, binTypes, units, holding, lastRef, updatedAt };
   return JSON.stringify(library.length ? { ...file, [LIBRARY_FIELD]: library } : file, null, 2);
 }
@@ -106,6 +106,7 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
     headroom: s.headroom === undefined ? DEFAULT_SETTINGS.headroom : num(s.headroom, 'Headroom', { allowZero: true }),
     snap: s.snap === undefined ? DEFAULT_SETTINGS.snap : num(s.snap, 'Snap'),
     codes: s.codes === 'position' ? ('position' as const) : DEFAULT_SETTINGS.codes,
+    stacking: s.stacking === 'lid' ? ('lid' as const) : DEFAULT_SETTINGS.stacking,
   };
 
   // Permanent IDs: a well-formed one is kept the first time its number is seen; anything else is left blank and issued below.
@@ -132,6 +133,7 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
       overlap: t.overlap === undefined ? 0 : num(t.overlap, `${code} stack overlap`, { allowZero: true }),
       owned: t.owned === null || t.owned === undefined || t.owned === '' ? null : Math.floor(num(t.owned, `${code} owned`, { allowZero: true })),
       color: color(t.color, '#64748b'),
+      ...(typeof t.lid === 'string' && t.lid.length > 0 && t.lid.length < 100 ? { lid: t.lid } : {}),
       ...(t.was === undefined ? {} : { was: sizesBefore(t.was) }),
     };
   });
@@ -139,7 +141,9 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
 
   const parseBin = (b: unknown): Bin => {
     const o = isObj(b) ? b : {};
-    return { id: uniq(o.id, 'b-'), ref: ref(o.ref, 'B'), label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null };
+    const typeId = str(o.typeId);
+    if (typeIds ? !typeIds.has(typeId) : !typeId) throw new ImportError(`A stack refers to unknown bin type "${typeId}".`);
+    return { id: uniq(o.id, 'b-'), ref: ref(o.ref, 'B'), typeId, label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null };
   };
   const parseItem = (it: unknown): CustomItem => {
     const o = isObj(it) ? it : {};
@@ -157,10 +161,8 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
       const x = c.x === undefined ? 0 : num(c.x, 'Column position', { allowZero: true, min: -10000 });
       if (c.kind === 'item') out.push({ id: uniq(c.id, 'c-'), kind: 'item', x, item: parseItem(c.item) });
       else if (c.kind === 'stack') {
-        const typeId = str(c.typeId);
-        if (typeIds ? !typeIds.has(typeId) : !typeId) throw new ImportError(`A stack refers to unknown bin type "${typeId}".`);
         const bins = Array.isArray(c.bins) ? c.bins.map(parseBin) : [];
-        if (bins.length) out.push({ id: uniq(c.id, 'c-'), kind: 'stack', x, typeId, bins });
+        if (bins.length) out.push({ id: uniq(c.id, 'c-'), kind: 'stack', x, bins, ...(c.turned === true ? { turned: true } : {}) });
       }
     }
     return out;
@@ -241,6 +243,8 @@ export interface Row {
   level: number | '';
   kind: 'bin' | 'item';
   type: string;
+  /** Turned a quarter on the shelf: the width and depth given are as it stands, not as its size is listed. */
+  turned: boolean;
   label: string;
   contents: string;
   notes: string;
@@ -257,15 +261,15 @@ function rows(layout: SizedLayout): Row[] {
       if (c.kind === 'item') {
         out.push({
           id: c.item.ref, location: locationCode(layout, c.id), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: '',
-          kind: 'item', type: 'Custom', label: c.item.label, contents: c.item.contents, notes: c.item.notes,
+          kind: 'item', type: 'Custom', turned: false, label: c.item.label, contents: c.item.contents, notes: c.item.notes,
           w: c.item.w, d: c.item.d, h: c.item.h, x: shelf ? c.x : '',
         });
       } else {
-        const t = typeOf(layout, c);
-        c.bins.forEach((b, bi) => {
+        // Each bin with its own size, as it stands: a turned stack has its bins' depth across the front.
+        stackBoxes(layout, c).forEach(({ bin: b, type: t, w, d, h }, bi) => {
           out.push({
             id: b.ref, location: locationCode(layout, c.id, bi + 1), unit: unit?.name ?? '', shelf: shelf?.name ?? 'Holding area', column: colNo(c, i), level: bi + 1,
-            kind: 'bin', type: t.code, label: b.label, contents: b.contents, notes: b.notes, w: t.w, d: t.d, h: t.h, x: shelf ? c.x : '',
+            kind: 'bin', type: t.code, turned: !!c.turned, label: b.label, contents: b.contents, notes: b.notes, w, d, h, x: shelf ? c.x : '',
           });
         });
       }
@@ -295,9 +299,9 @@ export function exportCSV(layout: SizedLayout): string {
   const ids = showsIds(layout);
   // The unit is in the headings.
   const u = unitSymbol();
-  const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', `Width (${u})`, `Depth (${u})`, `Height (${u})`, `From left (${u})`];
+  const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', `Width (${u})`, `Depth (${u})`, `Height (${u})`, `From left (${u})`, 'Turned'];
   const body = rows(layout).map((r) =>
-    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, csvSize(r.w), csvSize(r.d), csvSize(r.h), csvSize(r.x)].map(csvCell).join(','),
+    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, csvSize(r.w), csvSize(r.d), csvSize(r.h), csvSize(r.x), r.turned ? 'yes' : ''].map(csvCell).join(','),
   );
   // The byte-order mark makes Excel read the file as UTF-8 (accents, ″, × …).
   return '\uFEFF' + [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
@@ -320,11 +324,13 @@ function columnText(layout: SizedLayout, c: Column, code: (level?: number) => st
     if (c.item.notes.trim()) lines.push(`${indent}    notes: ${oneLine(c.item.notes)}`);
     return lines;
   }
-  const t = typeOf(layout, c);
-  lines.push(`${indent}${prefix}${t.code} stack × ${c.bins.length}  (${fmt(t.w)} W × ${fmt(t.d)} D, ${fmt(dims.h)} tall)`);
+  // The size is as the stack stands: turned, its depth is across the front. A mixed stack names the size of each bin.
+  const mixed = isMixed(c);
+  const boxes = stackBoxes(layout, c);
+  lines.push(`${indent}${prefix}${stackCode(layout, c)} stack × ${c.bins.length}${c.turned ? ', turned' : ''}  (${fmt(dims.w)} W × ${fmt(dims.d)} D, ${fmt(dims.h)} tall)`);
   for (let i = c.bins.length - 1; i >= 0; i--) {
     const b = c.bins[i];
-    lines.push(`${indent}    L${i + 1} ${idCol(b.ref)}[${code(i + 1)}] ${b.label ? `"${b.label}"` : '(no label)'}`);
+    lines.push(`${indent}    L${i + 1} ${mixed ? `${boxes[i].type.code} ` : ''}${idCol(b.ref)}[${code(i + 1)}] ${b.label ? `"${b.label}"` : '(no label)'}`);
     if (b.contents.trim()) lines.push(`${indent}       contents: ${oneLine(b.contents)}`);
     if (b.notes.trim()) lines.push(`${indent}       notes: ${oneLine(b.notes)}`);
   }
@@ -401,7 +407,8 @@ export interface SearchHit {
 }
 
 /**
- * Search all bins and items by label, contents, notes and bin type; returns matches with location and a snippet.
+ * Search all bins and items by label, contents, notes and bin type (each bin's own, in a mixed stack); "turned" finds
+ * the bins of stacks that are. Returns matches with location and a snippet.
  * Something that looks like an ID ("b-042", "B042", "b42") also finds that bin or item, listed first,
  * unless the layout shows position codes only.
  */
@@ -431,13 +438,12 @@ export function search(layout: SizedLayout, query: string): SearchHit[] {
             where: shelfLabel(unit, shelf), code: locationCode(layout, c.id), snippet: snippet(hay, q),
           });
       } else {
-        const t = typeOf(layout, c);
-        c.bins.forEach((b, i) => {
-          const hay = [b.label, b.contents, b.notes, t.code].join('\n');
+        stackBoxes(layout, c).forEach(({ bin: b, type: t }, i) => {
+          const hay = [b.label, b.contents, b.notes, t.code, c.turned ? 'turned' : ''].join('\n');
           const byId = idMatch(b.ref);
           if (byId || hay.toLowerCase().includes(q))
             (byId === 2 ? exact : out).push({
-              key: b.id, select: { kind: 'bin', binId: b.id }, title: `${b.label || '(no label)'} · ${t.code}`, id: ids ? b.ref : null,
+              key: b.id, select: { kind: 'bin', binId: b.id }, title: `${b.label || '(no label)'} · ${t.code}${c.turned ? ' · turned' : ''}`, id: ids ? b.ref : null,
               where: shelfLabel(unit, shelf), code: locationCode(layout, c.id, i + 1), snippet: snippet(hay, q),
             });
         });

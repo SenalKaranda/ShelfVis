@@ -7,13 +7,14 @@
  *  3. Height (whole stack) must not exceed shelf clear height − headroom.
  *  4. Columns must stay inside the shelf width and keep `gap` from neighbours.
  *     Dropping something where a neighbour is slides the neighbours aside (see `shove`).
- *  5. Bins only stack on identical bins (same bin type).
+ *  5. Bins only stack on identical bins (same bin type), or, in a layout that allows it
+ *     (settings.stacking 'lid'), also on bins of a size that takes the same lid.
  *  6. Custom items sit directly on the shelf; nothing stacks on them and
  *     they never go on top of bins.
  */
 import type { Template } from './library';
 import { lenText } from './units';
-import type { BinType, Column, ColumnRef, Layout, Shelf, SizedLayout, StackColumn, Unit } from './types';
+import type { Bin, BinType, Column, ColumnRef, Layout, Shelf, SizedLayout, StackColumn, Unit } from './types';
 
 export const EPS = 1e-6;
 
@@ -43,14 +44,95 @@ const MISSING_TYPE: BinType = {
   id: '?', group: 'mine', code: '?', name: 'Unknown bin size', w: 1, d: 1, h: 1, overlap: 0, owned: null, color: '#999999',
 };
 
-export function typeOf(layout: SizedLayout, col: StackColumn): BinType {
-  return getType(layout, col.typeId) ?? MISSING_TYPE;
+/** The size of one bin. */
+export function binType(layout: SizedLayout, bin: Pick<Bin, 'typeId'>): BinType {
+  return getType(layout, bin.typeId) ?? MISSING_TYPE;
 }
 
+/** The size of a stack's bottom bin: the size of every bin in it, unless the stack is mixed (see isMixed). */
+export function typeOf(layout: SizedLayout, col: StackColumn): BinType {
+  return binType(layout, col.bins[0]);
+}
+
+/** A stack of more than one size. */
+export const isMixed = (col: StackColumn): boolean => col.bins.some((b) => b.typeId !== col.bins[0].typeId);
+
+/** The sizes in a stack, each once, in the order they first come from the bottom up. */
+export function stackTypes(layout: SizedLayout, col: StackColumn): BinType[] {
+  const seen = new Set<string>();
+  const out: BinType[] = [];
+  for (const b of col.bins) {
+    if (seen.has(b.typeId)) continue;
+    seen.add(b.typeId);
+    out.push(binType(layout, b));
+  }
+  return out;
+}
+
+/** What a stack is called by its sizes: "XL", or "4243+4244" for a mixed one. */
+export function stackCode(layout: SizedLayout, col: StackColumn): string {
+  return stackTypes(layout, col).map((t) => t.code).join('+');
+}
+
+/**
+ * The outside of a stack of these sizes, bottom first: as wide and as deep as its largest bin,
+ * and as tall as all of them together, less what each bin sinks into the one below (its own stack
+ * overlap). `turned` swaps width and depth: the stack stands with its depth across the front.
+ */
+export function stackDims(types: ReadonlyArray<Pick<BinType, 'w' | 'd' | 'h' | 'overlap'>>, turned = false): Dims {
+  let w = 0;
+  let d = 0;
+  let h = 0;
+  types.forEach((t, i) => {
+    w = Math.max(w, t.w);
+    d = Math.max(d, t.d);
+    h += t.h - (i > 0 ? Math.max(0, t.overlap || 0) : 0);
+  });
+  return turned ? { w: d, d: w, h } : { w, d, h };
+}
+
+/** One bin of a stack as it stands on the shelf. */
+export interface BinBox {
+  bin: Bin;
+  type: BinType;
+  /** Across the front, front to back, and its own height (as it stands: turned with its stack). */
+  w: number;
+  d: number;
+  h: number;
+  /** Its bottom, above the shelf. */
+  y: number;
+  /** Its left edge, from the left edge of the stack: a narrower bin stands in the middle of a wider one. */
+  dx: number;
+}
+
+/** Every bin of a stack as it stands, bottom first. */
+export function stackBoxes(layout: SizedLayout, col: StackColumn): BinBox[] {
+  const types = col.bins.map((b) => binType(layout, b));
+  const whole = stackDims(types, col.turned);
+  let top = 0;
+  return col.bins.map((bin, i) => {
+    const type = types[i];
+    const w = col.turned ? type.d : type.w;
+    const d = col.turned ? type.w : type.d;
+    const y = i === 0 ? 0 : top - Math.max(0, type.overlap || 0);
+    top = y + type.h;
+    return { bin, type, w, d, h: type.h, y, dx: (whole.w - w) / 2 };
+  });
+}
+
+/** A column as it stands on the shelf: a turned stack has its width and depth swapped. */
 export function columnDims(layout: SizedLayout, col: Column): Dims {
   if (col.kind === 'item') return { w: col.item.w, d: col.item.d, h: col.item.h };
-  const t = typeOf(layout, col);
-  return { w: t.w, d: t.d, h: stackHeight(t, col.bins.length) };
+  return stackDims(col.bins.map((b) => binType(layout, b)), col.turned);
+}
+
+/** May bins of these sizes be in one stack? If not, which rule says so. */
+export function stackable(layout: SizedLayout, typeIds: Iterable<string>): { ok: true } | { ok: false; rule: 'identical' | 'lid' } {
+  const ids = new Set(typeIds);
+  if (ids.size <= 1) return { ok: true };
+  if (layout.settings.stacking !== 'lid') return { ok: false, rule: 'identical' };
+  const lids = new Set([...ids].map((id) => getType(layout, id)?.lid ?? `none:${id}`));
+  return lids.size === 1 ? { ok: true } : { ok: false, rule: 'lid' };
 }
 
 /** Tallest stack a shelf accepts: clear height minus headroom (never negative). */
@@ -72,8 +154,8 @@ export function gapNote(layout: Layout): string {
 
 export function describeColumn(layout: SizedLayout, col: Column): string {
   if (col.kind === 'item') return `"${col.item.label || 'custom item'}"`;
-  const t = typeOf(layout, col);
-  return col.bins.length === 1 ? `${t.code} bin` : `${t.code} stack ×${col.bins.length}`;
+  const code = stackCode(layout, col);
+  return col.bins.length === 1 ? `${code} bin` : `${code} stack ×${col.bins.length}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -249,18 +331,21 @@ function findFreeX(layout: SizedLayout, shelf: Shelf, w: number, exclude?: Reado
 // ---------------------------------------------------------------------------
 
 export type DragPayload =
-  | { kind: 'new-bin'; typeId: string }
-  /** A custom item that does not exist yet: one saved in the Custom library, about to be placed. */
-  | { kind: 'new-item'; item: Template }
+  /** `turned`: placed with its depth across the front (see turnToFit). */
+  | { kind: 'new-bin'; typeId: string; turned?: boolean }
+  /** A custom item that does not exist yet: one saved in the Custom library, about to be placed. Turned, its width and depth change places. */
+  | { kind: 'new-item'; item: Template; turned?: boolean }
   | { kind: 'bin'; binId: string }
   | { kind: 'column'; columnId: string };
 
 export interface PayloadInfo extends Dims {
   label: string;
-  /** Bin type for bins/stacks; null for custom items. */
-  typeId: string | null;
+  /** The size of each bin carried, bottom first; empty for a custom item. */
+  types: string[];
   /** Number of bins carried (0 for an item). */
   count: number;
+  /** Bins that stand turned (see StackColumn.turned). */
+  turned: boolean;
   /** Column the payload comes from (null for new bins). */
   sourceColumnId: string | null;
   /** Columns that will no longer exist on their shelf once the payload is lifted. */
@@ -271,19 +356,21 @@ export function payloadInfo(layout: SizedLayout, p: DragPayload): PayloadInfo | 
   if (p.kind === 'new-bin') {
     const t = getType(layout, p.typeId);
     if (!t) return null;
-    return { w: t.w, d: t.d, h: t.h, label: `${t.code} bin`, typeId: t.id, count: 1, sourceColumnId: null, vacates: new Set() };
+    const turned = !!p.turned;
+    return { ...stackDims([t], turned), label: `${t.code} bin`, types: [t.id], count: 1, turned, sourceColumnId: null, vacates: new Set() };
   }
   if (p.kind === 'new-item') {
     const { w, d, h, label } = p.item;
-    return { w, d, h, label: label.trim() || 'Custom item', typeId: null, count: 0, sourceColumnId: null, vacates: new Set() };
+    return { ...(p.turned ? { w: d, d: w } : { w, d }), h, label: label.trim() || 'Custom item', types: [], count: 0, turned: false, sourceColumnId: null, vacates: new Set() };
   }
   if (p.kind === 'bin') {
     const f = findBin(layout, p.binId);
     if (!f) return null;
     const col = f.ref.column as StackColumn;
-    const t = typeOf(layout, col);
+    const t = binType(layout, f.bin);
+    const turned = !!col.turned;
     return {
-      w: t.w, d: t.d, h: t.h, label: `${t.code} bin`, typeId: t.id, count: 1, sourceColumnId: col.id,
+      ...stackDims([t], turned), label: `${t.code} bin`, types: [t.id], count: 1, turned, sourceColumnId: col.id,
       vacates: col.bins.length === 1 ? new Set([col.id]) : new Set(),
     };
   }
@@ -294,8 +381,9 @@ export function payloadInfo(layout: SizedLayout, p: DragPayload): PayloadInfo | 
   return {
     ...dims,
     label: describeColumn(layout, col),
-    typeId: col.kind === 'stack' ? col.typeId : null,
+    types: col.kind === 'stack' ? col.bins.map((b) => b.typeId) : [],
     count: col.kind === 'stack' ? col.bins.length : 0,
+    turned: col.kind === 'stack' && !!col.turned,
     sourceColumnId: col.id,
     vacates: new Set([col.id]),
   };
@@ -375,6 +463,39 @@ function shove(layout: SizedLayout, shelf: Shelf, others: Column[], w: number, x
   return { ok: true, x: at, moves };
 }
 
+/**
+ * What `under` would be with the carried bins put into it at `index` (among `others`, its bins
+ * that are not themselves being carried), and whether that can be: not taller than the shelf
+ * allows, and, where the stack gets wider or deeper by it, still clear of its neighbours and the
+ * shelf's back. The carried bins stand as the stack stands (turned or not).
+ */
+function landOnStack(layout: SizedLayout, shelf: Shelf, under: StackColumn, info: PayloadInfo, others: Bin[], index: number): DropResult {
+  const carried = info.types.map((id) => getType(layout, id) ?? MISSING_TYPE);
+  const types = others.map((b) => binType(layout, b));
+  const next = [...types.slice(0, index), ...carried, ...types.slice(index)];
+  const dims = stackDims(next, under.turned);
+  const base: DropResult = { ok: true, mode: 'stack', shelfId: shelf.id, targetColumnId: under.id, index, previewX: under.x, previewW: dims.w, previewH: dims.h };
+  if (dims.h > usableHeight(layout, shelf) + EPS) {
+    const what = next.every((t) => t.id === next[0].id) ? `${next.length} × ${next[0].code} = ${lenText(dims.h)}` : `this stack would be ${lenText(dims.h)} tall`;
+    return { ...base, ok: false, reason: `Too tall: ${what}, ${allowance(layout, shelf)}.` };
+  }
+  const was = columnDims(layout, under);
+  if (dims.w > was.w + EPS || dims.d > was.d + EPS) {
+    const chk = checkFloor(layout, shelf, { ...dims, x: under.x, label: 'this stack' }, new Set([under.id, ...info.vacates]));
+    if (!chk.ok) return { ...base, ok: false, reason: chk.reason };
+  }
+  return base;
+}
+
+/** Why bins of one size cannot go on a stack: the rule, in the words of the layout's own setting. */
+function wontStack(layout: SizedLayout, info: PayloadInfo, under: StackColumn): string {
+  const mine = [...new Set(info.types)].map((id) => getType(layout, id)?.code ?? '?').join('+');
+  const theirs = stackCode(layout, under);
+  return layout.settings.stacking === 'lid'
+    ? `${mine} and ${theirs} do not share a lid, so one can't go on the other. `
+    : `Bins only stack on identical bins: ${mine} can't go on ${theirs}. `;
+}
+
 export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: DropTarget): DropResult {
   const info = payloadInfo(layout, payload);
   if (!info) return { ok: false, mode: 'holding', reason: 'Nothing to move.' };
@@ -384,9 +505,8 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
   if (!found) return { ok: false, mode: 'floor', reason: 'Unknown shelf.' };
   const { shelf } = found;
   const gap = layout.settings.gap;
-  const usable = usableHeight(layout, shelf);
 
-  // --- Stack mode: ghost centre over an identical stack -------------------
+  // --- Stack mode: ghost centre over a stack it may go on -----------------
   const cx = target.x + info.w / 2;
   // A column the payload empties (a whole stack, or a lone bin) is not a
   // stacking target: moving it a little is a floor move, not "stack on itself".
@@ -396,26 +516,15 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
     return cx >= c.x - EPS && cx <= c.x + w + EPS;
   });
 
-  if (under && under.kind === 'stack' && info.typeId && under.typeId === info.typeId) {
-    const t = typeOf(layout, under);
+  if (under && under.kind === 'stack' && info.count > 0) {
     const sameStack = under.id === info.sourceColumnId; // reordering a bin inside its own stack
-    const nOther = sameStack ? under.bins.length - 1 : under.bins.length;
-    const pitch = Math.max(0.1, t.h - Math.max(0, t.overlap));
-    const index = Math.max(0, Math.min(nOther, Math.round(target.y / pitch)));
-    const newCount = nOther + Math.max(1, info.count);
-    const newH = stackHeight(t, newCount);
-    const base: DropResult = {
-      ok: true, mode: 'stack', shelfId: shelf.id, targetColumnId: under.id, index,
-      previewX: under.x, previewW: t.w, previewH: newH,
-    };
-    if (newH > usable + EPS) {
-      return {
-        ...base,
-        ok: false,
-        reason: `Too tall: ${newCount} × ${t.code} = ${lenText(newH)}, ${allowance(layout, shelf)}.`,
-      };
+    const others = sameStack && payload.kind === 'bin' ? under.bins.filter((b) => b.id !== payload.binId) : under.bins;
+    if (sameStack || stackable(layout, [...others.map((b) => b.typeId), ...info.types]).ok) {
+      // It goes above every bin whose middle the pointer is over.
+      const standing = stackBoxes(layout, { ...under, bins: others });
+      const index = standing.filter((b) => b.y + b.h / 2 < target.y).length;
+      return landOnStack(layout, shelf, under, info, others, index);
     }
-    return base;
   }
 
   // --- Floor mode ---------------------------------------------------------
@@ -447,12 +556,11 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
 
   // Nothing can give way. Say so, after why it did not simply go on top of what is there.
   let why = '';
-  if (under?.kind === 'stack' && info.typeId && under.typeId !== info.typeId) {
-    const mine = getType(layout, info.typeId)?.code ?? '?';
-    why = `Bins only stack on identical bins: ${mine} can't go on ${typeOf(layout, under).code}. `;
+  if (under?.kind === 'stack' && info.count > 0) {
+    why = wontStack(layout, info, under);
   } else if (under?.kind === 'item') {
     why = `Nothing can sit on a custom item (${describeColumn(layout, under)}). `;
-  } else if (under?.kind === 'stack' && info.typeId === null) {
+  } else if (under?.kind === 'stack' && info.count === 0) {
     why = 'Custom items sit directly on the shelf, not on bins. ';
   }
   return {
@@ -471,7 +579,8 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
  *
  * One bin goes on a stack before it takes up floor:
  *  1. on top of the stack named by `preferColumnId` (the selected one), if it is
- *     on this shelf, holds the same bin type and has height room;
+ *     on this shelf, may take this bin (the same size, or one that shares its lid
+ *     where the layout allows that) and has height room;
  *  2. else on top of the rightmost identical stack that has room;
  *  3. else in a new column at the first free floor spot.
  *
@@ -487,16 +596,18 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
   const fit = checkFit(layout, shelf, info);
   if (!fit.ok) return { ok: false, mode: 'floor', shelfId, reason: fit.reason };
 
-  const usable = usableHeight(layout, shelf);
+  /** On top of this stack, if the rule allows these bins there and they fit. */
   const onTopOf = (c: Column | undefined): DropResult | null => {
-    if (!c || c.kind !== 'stack' || c.typeId !== info.typeId || c.id === info.sourceColumnId) return null;
-    const t = typeOf(layout, c);
-    const h = stackHeight(t, c.bins.length + Math.max(1, info.count));
-    if (h > usable + EPS) return null;
-    return { ok: true, mode: 'stack', shelfId, targetColumnId: c.id, index: c.bins.length, previewX: c.x, previewW: t.w, previewH: h };
+    if (!c || c.kind !== 'stack' || !info.count || c.id === info.sourceColumnId) return null;
+    if (!stackable(layout, [...c.bins.map((b) => b.typeId), ...info.types]).ok) return null;
+    const r = landOnStack(layout, shelf, c, info, c.bins, c.bins.length);
+    return r.ok ? r : null;
   };
+  /** The first of these stacks that takes it. Only stacks of the very same size are tried: one that merely shares a lid is for the owner to choose. */
   const onAStack = (order: Column[]): DropResult | null => {
+    const same = new Set(info.types);
     for (const c of order) {
+      if (c.kind !== 'stack' || same.size !== 1 || c.bins.some((b) => !same.has(b.typeId))) continue;
       const r = onTopOf(c);
       if (r) return r;
     }
@@ -517,9 +628,37 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
       ok: false,
       mode: 'floor',
       shelfId,
-      reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${lenText(largestFree(layout, shelf, info.vacates))}, needs ${lenText(info.w)}${info.typeId ? ', and no identical stack has room on top' : ''}.`,
+      reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${lenText(largestFree(layout, shelf, info.vacates))}, needs ${lenText(info.w)}${info.count ? ', and no identical stack has room on top' : ''}.`,
     }
   );
+}
+
+/**
+ * Where something of this size can stand on a shelf, as near `c.x` as there is room: there, or
+ * moved in from the end of the shelf, or with its neighbours pushed aside. Not ok, with the
+ * reason, when the shelf cannot take it at all.
+ */
+export function settle(layout: SizedLayout, shelf: Shelf, c: Candidate, exclude: ReadonlySet<string>): { ok: true; x: number; moves: ColumnMove[] } | { ok: false; reason: string } {
+  const fit = checkFit(layout, shelf, c);
+  if (!fit.ok) return fit;
+  const x = round3(Math.max(0, Math.min(shelf.w - c.w, c.x)));
+  if (checkFloor(layout, shelf, { ...c, x }, exclude).ok) return { ok: true, x, moves: [] };
+  const pushed = shove(layout, shelf, shelf.columns.filter((o) => !exclude.has(o.id)), c.w, x);
+  if (pushed.ok) return pushed;
+  return { ok: false, reason: `No room: ${c.label} needs ${lenText(c.w)}, and only ${lenText(pushed.free)} is free on this shelf.` };
+}
+
+/**
+ * Something new from ADD or CUSTOM that is too deep for a shelf the way it is listed, but not when
+ * turned a quarter: the same payload, turned. Anything else comes back as it is (the same object).
+ */
+export function turnToFit<P extends DragPayload>(layout: SizedLayout, payload: P, shelfId: string): P {
+  if ((payload.kind !== 'new-bin' && payload.kind !== 'new-item') || payload.turned) return payload;
+  const shelf = findShelf(layout, shelfId)?.shelf;
+  const info = shelf && payloadInfo(layout, payload);
+  if (!shelf || !info) return payload;
+  const fitsTurned = info.w <= shelf.d + EPS && info.d <= shelf.w + EPS;
+  return info.d > shelf.d + EPS && fitsTurned ? { ...payload, turned: true } : payload;
 }
 
 // ---------------------------------------------------------------------------
@@ -558,6 +697,20 @@ export function structuralProblems(layout: SizedLayout): string[] {
   return out;
 }
 
+/**
+ * What is wrong with a stack of more than one size, if anything: the layout stacks only identical
+ * bins (it was switched back, or the stack came with imported data), or its sizes take different lids.
+ */
+export function mixedProblem(layout: SizedLayout, c: Column): string | null {
+  if (c.kind !== 'stack' || !isMixed(c)) return null;
+  const check = stackable(layout, c.bins.map((b) => b.typeId));
+  if (check.ok) return null;
+  const codes = stackTypes(layout, c).map((t) => t.code).join(', ');
+  return check.rule === 'identical'
+    ? `this stack mixes sizes (${codes}), but this layout stacks only identical bins. Take it apart, or allow boxes that share a lid in Setup → Placement rules.`
+    : `the sizes in this stack (${codes}) do not share a lid, so they cannot be stacked. Take it apart.`;
+}
+
 export function validateLayout(layout: SizedLayout): Problem[] {
   const out: Problem[] = [];
   for (const message of structuralProblems(layout)) out.push({ level: 'error', message });
@@ -568,13 +721,19 @@ export function validateLayout(layout: SizedLayout): Problem[] {
       const where = `${shelfLabel(unit, shelf)}, column ${i + 1}`;
       const dims = columnDims(layout, c);
       const label = describeColumn(layout, c);
-      if (c.kind === 'stack' && !getType(layout, c.typeId))
+      if (c.kind === 'stack' && c.bins.some((b) => !getType(layout, b.typeId)))
         out.push({ level: 'error', message: `${where}: this stack is of a bin size that no longer exists. Delete it, or put the size back in Setup → Bins.`, shelfId: shelf.id, columnId: c.id });
+      const mixed = mixedProblem(layout, c);
+      if (mixed) out.push({ level: 'error', message: `${where}: ${mixed}`, shelfId: shelf.id, columnId: c.id });
       const others = new Set([c.id]);
       const chk = checkFloor(layout, shelf, { ...dims, x: c.x, label }, others);
       if (!chk.ok) out.push({ level: 'error', message: `${where}: ${chk.reason}`, shelfId: shelf.id, columnId: c.id });
     });
   }
+  layout.holding.forEach((c, i) => {
+    const mixed = mixedProblem(layout, c);
+    if (mixed) out.push({ level: 'error', message: `Holding area, #${i + 1}: ${mixed}`, columnId: c.id });
+  });
   // Inventory: more bins in the plan than you own.
   for (const [typeId, n] of countBins(layout)) {
     const t = getType(layout, typeId);
@@ -598,10 +757,12 @@ export function countBins(layout: SizedLayout): Map<string, { placed: number; ho
   const add = (cols: Column[], key: 'placed' | 'holding') => {
     for (const c of cols) {
       if (c.kind !== 'stack') continue;
-      const e = m.get(c.typeId) ?? { placed: 0, holding: 0, total: 0 };
-      e[key] += c.bins.length;
-      e.total += c.bins.length;
-      m.set(c.typeId, e);
+      for (const b of c.bins) {
+        const e = m.get(b.typeId) ?? { placed: 0, holding: 0, total: 0 };
+        e[key] += 1;
+        e.total += 1;
+        m.set(b.typeId, e);
+      }
     }
   };
   for (const { shelf } of allShelves(layout)) add(shelf.columns, 'placed');
