@@ -75,7 +75,7 @@ describe('the room a setup makes', () => {
   it('per-tier spacing puts each height on its own tier, Tier 1 at the bottom', () => {
     const room = buildRoom('', { ...withPerTier(wire, true), tierH: [22, 14, 10] }, []);
     expect(shape(room)).toEqual([[['TOP', 48, 24, 20, true], ['T3', 48, 24, 10, false], ['T2', 48, 24, 14, false], ['T1', 48, 24, 22, false]]]);
-    expect(room.name).toBe('My storage room');
+    expect(room.name).toBe('Default');
     expect(room.binTypes).toEqual([]);
   });
 
@@ -117,7 +117,7 @@ describe('the developer’s room', () => {
     expect(room.units.map((u) => u.name)).toEqual(['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4']);
     expect(room.binTypes).toEqual(presetBinTypes('readyspace'));
     expect(room.settings).toEqual(DEFAULT_SETTINGS);
-    expect(room.name).toBe('My storage room');
+    expect(room.name).toBe('Default');
     expect([...countBins(room).values()].every((n) => n.total === 0)).toBe(true);
     expect(room.holding).toEqual([]);
   });
@@ -175,10 +175,10 @@ describe('a new layout with the same shelves and bins', () => {
 
 describe('names for new layouts', () => {
   it('uses the name if it is free, else adds a number', () => {
-    const have = [defaultLayout('My storage room'), defaultLayout('my storage room 2'), defaultLayout('  ')];
+    const have = [defaultLayout('Default'), defaultLayout('default 2'), defaultLayout('  ')];
     expect(freeName('Garage', have)).toBe('Garage');
-    expect(freeName('My storage room', have)).toBe('My storage room 3');
+    expect(freeName('Default', have)).toBe('Default 3');
     expect(freeName('Untitled layout', have)).toBe('Untitled layout 2');
-    expect(freeName('My storage room', [])).toBe('My storage room');
+    expect(freeName('Default', [])).toBe('Default');
   });
 });

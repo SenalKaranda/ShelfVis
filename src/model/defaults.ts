@@ -24,7 +24,7 @@ export const PALETTE: ReadonlyArray<{ hex: string; name: string }> = [
 ];
 
 /** What a new room is called until its owner names it. */
-export const DEFAULT_LAYOUT_NAME = 'My storage room';
+export const DEFAULT_LAYOUT_NAME = 'Default';
 
 /** What to show for a layout whose name was left blank. */
 export function layoutName(l: { name: string }): string {

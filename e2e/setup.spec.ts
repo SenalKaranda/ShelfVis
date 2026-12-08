@@ -120,7 +120,7 @@ test.describe('first visit', () => {
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
 
     await expect(setup(page)).toHaveCount(0);
-    await expect(page.locator('.layout-switch-name')).toHaveText('My storage room');
+    await expect(page.locator('.layout-switch-name')).toHaveText('Default');
     await expectShelf(page, 'Unit 1', 'T3');
     await expect(page.locator('.room-unit')).toHaveCount(2);
     // the help does not open as a second wall: one message points at it
@@ -128,7 +128,7 @@ test.describe('first visit', () => {
     await expect(toastText(page)).toHaveText(['Your room is ready. Click a size under Add to place a bin. The ? button explains the rest.']);
     const unit = [['TOP', 48, 24, 20, true], ['T3', 48, 24, 15.5, false], ['T2', 48, 24, 15.5, false], ['T1', 48, 24, 15.5, false]];
     await expectSaved(page, (l) => {
-      expect(l.name).toBe('My storage room');
+      expect(l.name).toBe('Default');
       expect(shape(l)).toEqual([unit, unit]);
       expect(sizes(l)).toEqual(READYSPACE);
       expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position' });
@@ -144,7 +144,7 @@ test.describe('first visit', () => {
     await expect(stageBins(page)).toHaveCount(1);
     await expectSaved(page, (l) => expect(empty(l)).toBe(false));
     await page.reload();
-    await expect(page.locator('.layout-switch-name')).toHaveText('My storage room');
+    await expect(page.locator('.layout-switch-name')).toHaveText('Default');
     await expect(setup(page)).toHaveCount(0);
     await expect(dialogs(page)).toHaveCount(0);
     await expect(stageBins(page)).toHaveCount(1);
@@ -244,7 +244,7 @@ test.describe('first visit', () => {
     await setup(page).getByRole('button', { name: 'Wire shelving 36 × 14' }).click();
     await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
     await expect(setup(page)).toHaveCount(0);
-    await expect(page.locator('.layout-switch-name')).toHaveText('My storage room');
+    await expect(page.locator('.layout-switch-name')).toHaveText('Default');
     await expect(page.locator('.room-unit')).toHaveCount(4);
     await expect(dialogs(page)).toHaveCount(0);
     await expectSaved(page, (l) => {
@@ -373,12 +373,12 @@ test.describe('later', () => {
     await setup(page).getByRole('button', { name: 'Create the layout' }).click();
 
     await expect(setup(page)).toHaveCount(0);
-    await expect(page.locator('.layout-switch-name')).toHaveText('My storage room');
-    await expect(toastText(page)).toHaveText(['Now editing "My storage room". "Demo storage room" is still there, under its name in the top bar.']);
+    await expect(page.locator('.layout-switch-name')).toHaveText('Default');
+    await expect(toastText(page)).toHaveText(['Now editing "Default". "Demo storage room" is still there, under its name in the top bar.']);
     await expect(page.locator('.room-unit')).toHaveCount(1);
     await expect(async () => {
       const store = await savedStore(page);
-      expect(store.layouts.map((l) => l.name)).toEqual(['Demo storage room', 'My storage room']);
+      expect(store.layouts.map((l) => l.name)).toEqual(['Demo storage room', 'Default']);
       // the old one is exactly as it was
       expect(store.layouts[0]).toEqual(DEMO);
       expect(shape(store.layouts[1])).toEqual([[['TOP', 72, 24, 18, true], ['T3', 72, 24, 16, false], ['T2', 72, 24, 16, false], ['T1', 72, 24, 16, false]]]);
@@ -389,10 +389,10 @@ test.describe('later', () => {
     // the developer's shortcut, there, also makes a new layout: with a name of its own
     await openSetup(page, 'Run setup again…');
     await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
-    await expect(page.locator('.layout-switch-name')).toHaveText('My storage room 2');
+    await expect(page.locator('.layout-switch-name')).toHaveText('Default 2');
     await expect(async () => {
       const store = await savedStore(page);
-      expect(store.layouts.map((l) => l.name)).toEqual(['Demo storage room', 'My storage room', 'My storage room 2']);
+      expect(store.layouts.map((l) => l.name)).toEqual(['Demo storage room', 'Default', 'Default 2']);
       expect(shape(store.layouts[2])).toEqual([OWNER_UNIT, OWNER_UNIT, OWNER_UNIT, OWNER_UNIT]);
     }).toPass();
   });
