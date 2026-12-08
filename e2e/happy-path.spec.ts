@@ -1,5 +1,5 @@
 import {
-  centre, columnCount, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  addBinButton, binMenu, centre, columnCount, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, topBar, addCard,
 } from './helpers';
 
@@ -153,8 +153,10 @@ test.describe('bin sizes', () => {
 
   test('a new bin type appears among the ADD cards', async ({ page }) => {
     await openSetup(page, 'Bin sizes');
-    await dialogs(page).getByRole('button', { name: 'Add bin type' }).click();
-    await dialogs(page).getByRole('button', { name: 'Add bin type' }).click();
+    for (let i = 0; i < 2; i++) {
+      await addBinButton(page).click();
+      await binMenu(page).getByRole('menuitem', { name: 'Custom size…' }).click();
+    }
     const codes = dialogs(page).getByRole('textbox', { name: 'Code' });
     await expect(codes).toHaveCount(9);
     await expect(codes.nth(7)).toHaveValue('NEW');

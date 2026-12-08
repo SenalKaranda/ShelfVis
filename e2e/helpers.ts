@@ -125,6 +125,13 @@ export async function openSetup(page: Page, item: 'Bin sizes' | 'Rack & shelves'
   await expect(dialogs(page)).toHaveCount(1);
 }
 
+/** The "Add a bin" button under a list of bin sizes (in the setup, and in Setup → Bin sizes). */
+export const addBinButton = (page: Page): Locator => page.getByRole('button', { name: 'Add a bin' });
+/** The menu that button opens. */
+export const binMenu = (page: Page): Locator => page.getByRole('menu', { name: 'Add a bin' });
+/** A known size in that menu, by its name ("XL Stacking Bin", "AkroBin 30239"). Its row starts with its code. */
+export const knownSize = (page: Page, name: string): Locator => binMenu(page).getByRole('menuitem', { name: new RegExp(`^\\S+ ${name} `) });
+
 /** Everything the app has saved, as storage holds it right now. */
 export function savedStore(page: Page): Promise<{ activeId: string; layouts: Layout[] }> {
   return page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), STORE_KEY);
