@@ -257,40 +257,41 @@ test.describe('keyboard shortcuts', () => {
     await expect(depthStrip(page)).toHaveCount(0);
   });
 
-  test('do nothing while the zoom control has focus', async ({ page }) => {
+  test('work while a button has focus: a click on one leaves the keyboard with the shelf', async ({ page }) => {
     await stageBins(page).filter({ hasText: 'Mice' }).click();
-    const before = await savedLayout(page);
-    await page.getByRole('button', { name: 'Zoom in' }).focus();
-    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'Delete', 'Backspace']) await page.keyboard.press(key);
-
-    await expectShelf(page, 'Unit 1', 'T3');
-    await expect(stageBins(page)).toHaveCount(17);
-    await expect(inspector(page).locator('.title-input')).toHaveValue('Mice');
-    // focus is on a control, so nothing above reached the shelf; put it back and the same key works
-    await page.locator('.stage-scroll').click({ position: { x: 5, y: 5 } });
+    // V and 0 from a button in the inspector, and from the zoom control
+    await inspector(page).getByRole('button', { name: 'Duplicate' }).focus();
+    await page.keyboard.press('v');
+    await expect(depthStrip(page)).toHaveCount(1);
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(page.locator('.zoom-val')).toHaveText('150%');
+    await page.keyboard.press('0');
+    await expect(page.locator('.zoom-val')).toHaveText('Fit');
+    // the arrows too: a button does nothing with them itself
     await page.keyboard.press('ArrowDown');
     await expectShelf(page, 'Unit 1', 'T2');
-    expect(await savedLayout(page)).toEqual(before);
-  });
-
-  test('do nothing while a button has focus, and work again once it does not', async ({ page }) => {
-    await stageBins(page).filter({ hasText: 'Mice' }).click();
-    await inspector(page).getByRole('button', { name: 'Duplicate' }).focus();
-    for (const key of ['Delete', 'Backspace', 'ArrowDown', 'v', '0']) await page.keyboard.press(key);
-
-    await expect(stageBins(page)).toHaveCount(17);
+    await page.keyboard.press('ArrowUp');
     await expectShelf(page, 'Unit 1', 'T3');
-    await expect(depthStrip(page)).toHaveCount(0);
-    await expect(inspector(page).locator('.title-input')).toHaveValue('Mice');
 
-    // clicking a bin leaves focus on the page, so Delete now means "delete this bin"
+    // Delete means the selected bin, also right after a click on an inspector button
     await stageBins(page).filter({ hasText: 'Keyboards' }).click();
+    await inspector(page).getByRole('button', { name: 'Rotate' }).focus();
     await page.keyboard.press('Delete');
     await expect(stageBins(page)).toHaveCount(16);
-    // undo works wherever focus is, short of a text field
     await page.getByRole('button', { name: 'Next shelf' }).focus();
     await page.keyboard.press('Control+z');
     await expect(stageBins(page)).toHaveCount(17);
+  });
+
+  test('the arrow keys stay with a control that moves by them', async ({ page }) => {
+    await stageBins(page).filter({ hasText: 'Mice' }).click();
+    const before = await savedLayout(page);
+    // the in | cm switch is a radio group: its arrows change the unit, not the shelf
+    await page.locator('.topbar input[type="radio"]').first().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    await expectShelf(page, 'Unit 1', 'T3');
+    expect(await savedLayout(page)).toEqual(before);
   });
 
   test('typing in a field is just typing', async ({ page }) => {

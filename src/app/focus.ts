@@ -1,24 +1,34 @@
 /**
  * Where keyboard focus is, and moving it out of the way.
  *
- * The shelf drawing never takes focus itself, so "focus is on
- * the page" means the shelf has the keyboard.
+ * The shelf drawing never takes focus itself: the keyboard is the shelf's whenever nobody is
+ * typing into a field.
  */
 
-/** True while the user is typing into a field. */
-export const isTyping = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
-
-const CONTROLS = 'button, a[href], input, select, textarea, [contenteditable], [role="button"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="listbox"], [role="dialog"]';
+/** Kinds of <input> that take no text: a key pressed on one is not typing. */
+const NOT_TEXT = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
 
 /**
- * Plain-key shortcuts (arrows, Delete, V, +/− …) belong to the shelf drawing.
- * They only apply while focus is on the page itself or the stage, never while
- * a button, menu, radio group, tab list or field has it (those use the same keys).
+ * True while the user is in a text-entry control: a text, number or search input (any input that
+ * takes typing), a textarea, a select, or something contenteditable. A button, a checkbox or a
+ * link is not one.
  */
-export function focusOnStage(t: EventTarget | null): boolean {
-  if (!(t instanceof Element) || t === document.body || t === document.documentElement) return true;
-  return !!t.closest('[data-shortcut-scope]') && !t.closest(CONTROLS);
+export function isTyping(t: EventTarget | null): boolean {
+  if (!(t instanceof HTMLElement)) return false;
+  if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return true;
+  return t.tagName === 'INPUT' && !NOT_TEXT.has((t as HTMLInputElement).type);
+}
+
+const ARROW_OWNERS = 'input[type="radio"], input[type="range"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="listbox"]';
+
+/**
+ * Plain-key shortcuts (R, V, Delete, arrows, +/− …) apply wherever focus is, as long as nobody is
+ * typing: clicking a button in the inspector leaves focus on it, and the keys still mean the
+ * shelf. The one exception is the arrow keys on a control that moves by them itself (a radio
+ * group, a menu, a tab list, a slider): there they stay that control's.
+ */
+export function controlOwnsKey(e: KeyboardEvent): boolean {
+  return e.key.startsWith('Arrow') && e.target instanceof Element && !!e.target.closest(ARROW_OWNERS);
 }
 
 /** Take focus off whatever has it. A field that is being edited commits on blur. */

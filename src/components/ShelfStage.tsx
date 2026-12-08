@@ -410,7 +410,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   );
 
   return (
-    <div className={'stage-scroll' + (p.panel ? ' with-panel' : '') + (overflowing || p.panel ? ' can-pan' : '')} ref={scrollRef} data-shortcut-scope="">
+    <div className={'stage-scroll' + (p.panel ? ' with-panel' : '') + (overflowing || p.panel ? ' can-pan' : '')} ref={scrollRef}>
       {overview && createPortal(overview, p.navSlot!)}
       {/* Presses are taken here, not on the drawing alone: empty space around it deselects too, and a
           double-click whose second press lands beside the drawing (it slid) is still heard. */}

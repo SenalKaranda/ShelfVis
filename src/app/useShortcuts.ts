@@ -4,7 +4,7 @@ import { fromUnits } from '../model/units';
 import { findBin } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
-import { focusOnStage, isTyping } from './focus';
+import { controlOwnsKey, isTyping } from './focus';
 import type { Navigation } from './useNavigation';
 import type { ShowToast } from './useToasts';
 
@@ -47,7 +47,9 @@ export function useShortcuts(shortcuts: Shortcuts) {
  * Three tiers, most global first:
  *  1. Ctrl/⌘ + K, Z, Y work anywhere (undo and redo give way to a field's own while typing).
  *  2. Ctrl/⌘ + D works whenever nobody is typing.
- *  3. Plain keys belong to the shelf drawing: only while focus is on the page or the stage.
+ *  3. Plain keys belong to the shelf drawing, wherever focus is (a button that was just clicked
+ *     keeps it), except while typing in a field, and except the arrow keys on a control that moves
+ *     by them itself.
  */
 function onKey(e: KeyboardEvent, s: Shortcuts) {
   if (s.suspended) return;
@@ -84,7 +86,7 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     return;
   }
 
-  if (!focusOnStage(e.target)) return;
+  if (controlOwnsKey(e)) return;
   if (e.key === '/') {
     e.preventDefault();
     s.focusSearch();
