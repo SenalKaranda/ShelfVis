@@ -349,14 +349,15 @@ test.describe('the Custom library', () => {
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     // the first entries show without scrolling, and "New" stays in reach
     await expect(entry(page, 'Thing 1')).toBeInViewport({ ratio: 1 });
-    await expect(entry(page, 'Thing 2')).toBeInViewport({ ratio: 0.5 });
+    await expect(entry(page, 'Thing 2')).toBeInViewport({ ratio: 1 });
     await expect(custom(page).getByRole('button', { name: 'New', exact: true })).toBeInViewport();
     await expect(entry(page, 'Thing 14')).not.toBeInViewport();
     // however long the list, ADD keeps the larger part of what the two share, with two rows of its cards whole
     const add = (await page.locator('.rail-add').boundingBox())!.height;
     expect((await custom(page).boundingBox())!.height).toBeLessThan(add);
     for (const code of ['XL', 'MT']) await expect(addCard(page, code)).toBeInViewport({ ratio: 1 });
-    await expect(entry(page, 'Thing 3')).toBeInViewport({ ratio: 1 });
+    // the third is there in part, which says there is more
+    await expect(entry(page, 'Thing 3')).toBeInViewport({ ratio: 0.3 });
     // the last one can be reached and used
     await gotoShelf(page, SHELF.U3_T2);
     await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));

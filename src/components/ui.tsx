@@ -102,6 +102,8 @@ export function InchField(p: {
   const [err, setErr] = useState<string | null>(null);
   const valueRef = useLatest(p.value);
   const report = useLatest(p.onValidity);
+  /** Typed in since it was last committed. */
+  const typed = useRef(false);
   const fail = useCallback(
     (msg: string | null) => {
       setErr(msg);
@@ -130,9 +132,11 @@ export function InchField(p: {
     fail(null);
     setText(fmt(v));
     if (v !== p.value) {
+      typed.current = false;
       p.onCommit(v);
-      // If the parent declined or is asking for confirmation, show the real value again.
-      requestAnimationFrame(() => setText(valueRef.current === null ? '' : fmt(valueRef.current)));
+      // If the parent declined or is asking for confirmation, show the real value again
+      // (unless something new is being typed by then: that is not this commit's to undo).
+      requestAnimationFrame(() => !typed.current && setText(valueRef.current === null ? '' : fmt(valueRef.current)));
     }
   }
 
@@ -148,7 +152,10 @@ export function InchField(p: {
           value={text}
           placeholder={p.placeholder}
           inputMode="decimal"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            typed.current = true;
+            setText(e.target.value);
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
