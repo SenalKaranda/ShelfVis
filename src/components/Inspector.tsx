@@ -3,10 +3,11 @@ import { useEffect, useRef } from 'react';
 import type { BinRegistry, MyBin } from '../model/bins';
 import { groupTag } from '../model/catalog';
 import { duplicate, moveToHolding, updateBin, updateItem, type OpResult } from '../model/ops';
-import { columnDims, findBin, findColumn, fmt, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
+import { columnDims, findBin, findColumn, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
+import { fmt } from '../model/units';
 import type { SizedLayout, Selection, StackColumn } from '../model/types';
 import type { Library } from '../state/useLibrary';
-import { BinGlyph, ChipsInput, InchField, Swatches } from './ui';
+import { BinGlyph, ChipsInput, LengthField, Swatches } from './ui';
 
 export interface Api {
   layout: SizedLayout;
@@ -192,9 +193,9 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
             <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item…" aria-label="Label"
               onChange={(e) => api.commit(updateItem(layout, c.id, { label: e.target.value }).layout, `${c.id}:label`)} />
             <div className="dims">
-              <InchField label="Width" value={it.w} onCommit={(w) => setDim({ w })} />
-              <InchField label="Depth" value={it.d} onCommit={(d) => setDim({ d })} />
-              <InchField label="Height" value={it.h} onCommit={(h) => setDim({ h })} />
+              <LengthField label="Width" value={it.w} onCommit={(w) => setDim({ w })} />
+              <LengthField label="Depth" value={it.d} onCommit={(d) => setDim({ d })} />
+              <LengthField label="Height" value={it.h} onCommit={(h) => setDim({ h })} />
             </div>
             <div className="actions">
               <button className="btn btn-sm" onClick={() => setDim({ w: it.d, d: it.w })} title="Swap width and depth"><RotateCw size={14} /> Turn</button>

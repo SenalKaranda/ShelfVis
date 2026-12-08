@@ -2,7 +2,7 @@
  * The full backup: one file with everything needed to put the whole app back in another browser.
  * All layouts, which one was open, the bin registry (Custom bins, how many of each size are owned,
  * the colours chosen for catalog sizes), the Custom library, and the preferences (theme, the view
- * that was open, which built-in lines ADD shows). One-time flags such as "this hint was seen" are not
+ * that was open, which built-in lines ADD shows, inches or centimetres). One-time flags such as "this hint was seen" are not
  * part of it.
  *
  * It is a different file from a single layout (io.ts, "schema": "shelfvis"): it has its own
@@ -17,6 +17,7 @@ import { LIBRARY_FIELD, libraryFromFile, parseLibrary, type LibraryEntry } from 
 import { ImportError, LAYOUT_VERSION } from './migrate';
 import type { Store } from './storage';
 import type { Layout } from './types';
+import { parseUnits, type Units } from './units';
 
 const BACKUP_SCHEMA = 'shelfvis-backup';
 /** The name of the bin registry in a backup file. */
@@ -29,6 +30,8 @@ const BINS_FIELD = 'bins';
  *  2  Adds `bins`: the registry the layouts refer to (layout version 3, which has no sizes of
  *     its own), and `preferences.add`: which built-in lines ADD shows (readyspace, akrobins). Files written
  *     while ADD also listed the owner's own sizes have a `mine` flag there too; it is ignored.
+ *     Later files of this version also have `preferences.units` ("in" or "cm"): how lengths are shown.
+ *     The lengths in the file are in inches whatever it says; a file without it changes no unit.
  */
 export const BACKUP_VERSION = 2;
 
@@ -58,6 +61,8 @@ export interface Preferences {
   view: { shelfId: string | null; depth: boolean };
   /** Null for a backup from before ADD had groups to choose from. */
   add: AddGroups | null;
+  /** The unit lengths are shown in. Absent in a backup from before there was a choice: importing it leaves the unit as it is. */
+  units?: Units;
 }
 
 export interface BackupFile {
@@ -125,6 +130,7 @@ function parsePreferences(v: unknown): Preferences | null {
     theme: v.theme === 'light' || v.theme === 'dark' ? v.theme : 'system',
     view: { shelfId: typeof view.shelfId === 'string' && view.shelfId.length < 100 ? view.shelfId : null, depth: view.depth === true },
     add: isObj(v.add) ? parseAddGroups(v.add) : null,
+    ...(parseUnits(v.units) ? { units: parseUnits(v.units) } : {}),
   };
 }
 

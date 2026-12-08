@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { columnDims, fmt, freeWidth, typeOf } from '../model/rules';
+import { columnDims, freeWidth, typeOf } from '../model/rules';
+import { fmt } from '../model/units';
 import type { SizedLayout } from '../model/types';
 import { FONT } from '../render/RackDrawing';
 import { truncate } from '../render/text';

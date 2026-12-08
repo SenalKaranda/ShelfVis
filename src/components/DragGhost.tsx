@@ -1,5 +1,6 @@
 import type { DragUI } from '../app/useDragController';
-import { findShelf, fmt } from '../model/rules';
+import { findShelf } from '../model/rules';
+import { fmt } from '../model/units';
 import type { SizedLayout } from '../model/types';
 
 const pushes = (n: number) => (n ? ` · pushes ${n === 1 ? 'its neighbour' : `${n} neighbours`} aside` : '');

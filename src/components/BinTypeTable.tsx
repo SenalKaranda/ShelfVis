@@ -1,8 +1,8 @@
 import { Copy, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { MyBin } from '../model/bins';
-import { fmt } from '../model/rules';
-import { InchField, MiniBin } from './ui';
+import { fmt } from '../model/units';
+import { LengthField, MiniBin } from './ui';
 
 /** A row of the table: a size, and how many of it are owned where that is shown. */
 export type BinRow = MyBin & { owned?: number | null };
@@ -58,7 +58,7 @@ export function BinTypeTable(p: {
     p.fixed ? (
       <span className="fixed-size">{fmt(t[k])}″</span>
     ) : (
-      <InchField name={what[0].toUpperCase() + what.slice(1)} value={p.blanks && !(t[k] > 0) ? null : t[k]} allowEmpty={p.blanks} onEmpty={() => p.onChange?.(t, { [k]: 0 }, `${t.code} ${what}`)}
+      <LengthField name={what[0].toUpperCase() + what.slice(1)} value={p.blanks && !(t[k] > 0) ? null : t[k]} allowEmpty={p.blanks} onEmpty={() => p.onChange?.(t, { [k]: 0 }, `${t.code} ${what}`)}
         onCommit={(v) => p.onChange?.(t, { [k]: v }, `${t.code} ${what}`)} onValidity={p.onValidity?.(`${t.id}:${k}`)}
         error={p.problems?.get(t.id)?.sizes && !(t[k] > 0) ? 'Needed' : undefined} width={84} />
     );
@@ -106,10 +106,10 @@ export function BinTypeTable(p: {
                   <>
                     <td>
                       {p.fixed ? <span className="fixed-size">{fmt(t.overlap)}″</span> : (
-                        <InchField name="Stack overlap" value={t.overlap} allowZero onCommit={(overlap) => p.onChange?.(t, { overlap }, `${t.code} stack overlap`)} width={84} />
+                        <LengthField name="Stack overlap" value={t.overlap} allowZero onCommit={(overlap) => p.onChange?.(t, { overlap }, `${t.code} stack overlap`)} width={84} />
                       )}
                     </td>
-                    <td><InchField name={`How many ${t.code} you own`} value={t.owned ?? null} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => p.onOwned?.(t, null)} onCommit={(owned) => p.onOwned?.(t, owned)} width={58} /></td>
+                    <td><LengthField name={`How many ${t.code} you own`} value={t.owned ?? null} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => p.onOwned?.(t, null)} onCommit={(owned) => p.onOwned?.(t, owned)} width={58} /></td>
                     <td><input type="color" value={t.color} onChange={(e) => p.onColor?.(t, e.target.value)} aria-label="Colour" /></td>
                     <td className="num">{p.counts?.get(t.id)?.total ?? 0}</td>
                   </>

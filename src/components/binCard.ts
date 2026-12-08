@@ -1,7 +1,7 @@
 import type { PointerEvent } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import { groupLabel } from '../model/catalog';
-import { fmt } from '../model/rules';
+import { fmt } from '../model/units';
 import type { BinType } from '../model/types';
 
 /** How many of a bin size the plan uses. */

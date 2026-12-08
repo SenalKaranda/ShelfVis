@@ -5,9 +5,10 @@
  */
 import { binRef, itemRef, makeShelf, uid } from './defaults';
 import {
-  autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, inch, sortedColumns, stackHeight, typeOf, usableHeight,
+  autoPlace, checkFloor, columnDims, describeColumn, EPS, findBin, findColumn, sortedColumns, stackHeight, typeOf, usableHeight,
   type DragPayload, type DropResult,
 } from './rules';
+import { lenText } from './units';
 import type { Bin, Column, CustomItem, ItemColumn, Layout, Selection, Shelf, SizedLayout, StackColumn, Unit } from './types';
 
 const clone = <T,>(x: T): T => structuredClone(x);
@@ -319,7 +320,7 @@ export function alignShelf(layout: SizedLayout, shelfId: string, how: Alignment)
     return {
       ok: false,
       layout,
-      reason: `These don't fit side by side any more: they need ${inch(round3(packed))}${gap > 0 ? ` with the ${inch(gap)} gap` : ''}, but the shelf is ${inch(shelf.w)} wide. Move something off the shelf first.`,
+      reason: `These don't fit side by side any more: they need ${lenText(round3(packed))}${gap > 0 ? ` with the ${lenText(gap)} gap` : ''}, but the shelf is ${lenText(shelf.w)} wide. Move something off the shelf first.`,
     };
   const spread = how === 'spread' && steps > 0;
   /** Space between neighbours, and the width of the row with those spaces. */

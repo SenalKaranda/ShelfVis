@@ -2,7 +2,8 @@ import { computeGeometry } from '../render/geometry';
 import { RackDrawing } from '../render/RackDrawing';
 import type { VisualScope } from '../render/download';
 import { layoutName } from '../model/defaults';
-import { countBins, errorColumnIds, fmt, getType, locationCode, showsIds, sortedColumns, typeOf, validateLayout } from '../model/rules';
+import { countBins, errorColumnIds, getType, locationCode, showsIds, sortedColumns, typeOf, validateLayout } from '../model/rules';
+import { fmt } from '../model/units';
 import type { Column, SizedLayout } from '../model/types';
 
 /** Column headings of the location tables; the ID column is there only when the layout shows IDs. */

@@ -15,7 +15,7 @@ import type { BackupStatus } from '../state/useBackupState';
 import { BackupPane } from './BackupPane';
 import { BinTypeTable, cleanCode, type BinRow } from './BinTypeTable';
 import type { Api } from './Inspector';
-import { InchField, MiniBin, Modal, Swatches, TextField, useFormValidity } from './ui';
+import { LengthField, MiniBin, Modal, Swatches, TextField, useFormValidity } from './ui';
 
 // ---------------------------------------------------------------------------
 // Confirm
@@ -204,7 +204,7 @@ export function BinSizeModal({ api, onClose }: { api: Api; onClose: () => void }
   }
 
   const dim = (k: 'w' | 'd' | 'h', label: string) => (
-    <InchField label={label} value={bin[k] > 0 ? bin[k] : null} allowEmpty onEmpty={() => set({ [k]: 0 })} onCommit={(v) => set({ [k]: v })}
+    <LengthField label={label} value={bin[k] > 0 ? bin[k] : null} allowEmpty onEmpty={() => set({ [k]: 0 })} onCommit={(v) => set({ [k]: v })}
       onValidity={form.field(k)} error={tried && !(bin[k] > 0) ? 'Needed' : undefined} />
   );
   return (
@@ -276,11 +276,11 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
       <p className="hint">Shelves are listed top → bottom. <b>Clear height</b> = from the shelf surface to the underside of the shelf above (for an open top, as high as you're willing to stack). Only the top shelf of a unit can be an open top.</p>
       <fieldset className="bulk">
         <legend>Set every shelf at once</legend>
-        <InchField label="Width" value={bulk.w} onCommit={(w) => setBulk({ ...bulk, w })} onValidity={form.field('w')} width={88} />
-        <InchField label="Depth" value={bulk.d} onCommit={(d) => setBulk({ ...bulk, d })} onValidity={form.field('d')} width={88} />
-        <InchField label="Tier clear height" value={bulk.h} onCommit={(h) => setBulk({ ...bulk, h })} onValidity={form.field('h')} width={88} />
+        <LengthField label="Width" value={bulk.w} onCommit={(w) => setBulk({ ...bulk, w })} onValidity={form.field('w')} width={88} />
+        <LengthField label="Depth" value={bulk.d} onCommit={(d) => setBulk({ ...bulk, d })} onValidity={form.field('d')} width={88} />
+        <LengthField label="Tier clear height" value={bulk.h} onCommit={(h) => setBulk({ ...bulk, h })} onValidity={form.field('h')} width={88} />
         <button className="btn" disabled={form.invalid} onClick={() => bulkApply('tiers')}>Apply to all tiers</button>
-        <InchField label="Open-top height" value={bulk.topH} onCommit={(topH) => setBulk({ ...bulk, topH })} onValidity={form.field('topH')} width={88} />
+        <LengthField label="Open-top height" value={bulk.topH} onCommit={(topH) => setBulk({ ...bulk, topH })} onValidity={form.field('topH')} width={88} />
         <button className="btn" disabled={form.invalid} onClick={() => bulkApply('tops')}>Apply to all open tops</button>
       </fieldset>
       <div className="units-grid">
@@ -302,9 +302,9 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
                   <tr key={s.id}>
                     <td><input value={s.name} onChange={(e) => api.commit(updateShelf(layout, s.id, { name: e.target.value }), `${s.id}:name`)} aria-label="Shelf name" /></td>
                     <td><input className="w-code" value={s.code} onChange={(e) => api.commit(updateShelf(layout, s.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }), `${s.id}:code`)} aria-label="Shelf code" /></td>
-                    <td><InchField value={s.w} suffix="" onCommit={(w) => api.commitChecked(updateShelf(layout, s.id, { w }), 'shelf width')} width={62} /></td>
-                    <td><InchField value={s.d} suffix="" onCommit={(d) => api.commitChecked(updateShelf(layout, s.id, { d }), 'shelf depth')} width={62} /></td>
-                    <td><InchField value={s.h} suffix="" onCommit={(h) => api.commitChecked(updateShelf(layout, s.id, { h }), 'shelf height')} width={62} /></td>
+                    <td><LengthField value={s.w} suffix="" onCommit={(w) => api.commitChecked(updateShelf(layout, s.id, { w }), 'shelf width')} width={62} /></td>
+                    <td><LengthField value={s.d} suffix="" onCommit={(d) => api.commitChecked(updateShelf(layout, s.id, { d }), 'shelf depth')} width={62} /></td>
+                    <td><LengthField value={s.h} suffix="" onCommit={(h) => api.commitChecked(updateShelf(layout, s.id, { h }), 'shelf height')} width={62} /></td>
                     <td>{i === 0 && <input type="checkbox" checked={s.open} onChange={(e) => api.commit(updateShelf(layout, s.id, { open: e.target.checked }))} aria-label="Open top" />}</td>
                     <td className="nowrap">
                       <button className="btn-icon" disabled={i === 0} onClick={() => api.commit(moveShelf(layout, s.id, -1))} aria-label="Move up"><ArrowUp size={15} /></button>
@@ -351,11 +351,11 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
   return (
     <Modal title="Placement rules" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
       <div className="settings-grid">
-        <InchField label="Gap between neighbours" value={s.gap} allowZero onCommit={(gap) => set({ gap }, 'gap')} />
+        <LengthField label="Gap between neighbours" value={s.gap} allowZero onCommit={(gap) => set({ gap }, 'gap')} />
         <p className="hint">Side-to-side space kept between stacks and items so you can grab them. 0 = neighbours can touch.</p>
-        <InchField label="Headroom above stacks" value={s.headroom} allowZero onCommit={(headroom) => set({ headroom }, 'headroom')} />
+        <LengthField label="Headroom above stacks" value={s.headroom} allowZero onCommit={(headroom) => set({ headroom }, 'headroom')} />
         <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. 0 = stacks can reach the shelf above. Above 0, a dashed line on each shelf shows the limit; it must be less than your shortest shelf.</p>
-        <InchField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
+        <LengthField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
         <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within 1". Dropped on a spot that is taken, a thing pushes its neighbours aside if the shelf has room for them all.</p>
       </div>
       <h4>Labels &amp; codes</h4>
@@ -464,9 +464,9 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
       )}
       <TextField label="Label" value={item.label} onChange={(label) => set({ label })} placeholder="e.g. Dell 27in monitor" />
       <div className="dims">
-        <InchField label="Width" value={item.w} onCommit={(w) => set({ w })} onValidity={form.field('w')} />
-        <InchField label="Depth" value={item.d} onCommit={(d) => set({ d })} onValidity={form.field('d')} />
-        <InchField label="Height" value={item.h} onCommit={(h) => set({ h })} onValidity={form.field('h')} />
+        <LengthField label="Width" value={item.w} onCommit={(w) => set({ w })} onValidity={form.field('w')} />
+        <LengthField label="Depth" value={item.d} onCommit={(d) => set({ d })} onValidity={form.field('d')} />
+        <LengthField label="Height" value={item.h} onCommit={(h) => set({ h })} onValidity={form.field('h')} />
       </div>
       {!edit && (
         <>

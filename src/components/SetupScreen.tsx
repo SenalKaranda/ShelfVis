@@ -4,17 +4,18 @@ import { readImportFile, summarize, type ImportFile } from '../model/backup';
 import { emptyBin, type MyBin } from '../model/bins';
 import { DEFAULT_LAYOUT_NAME, layoutName } from '../model/defaults';
 import { ImportError } from '../model/migrate';
-import { SHELVING_PRESETS, type ShelvingPreset } from '../model/presets';
-import { fmt } from '../model/rules';
+import { presetLabel, SHELVING_PRESETS, type ShelvingPreset } from '../model/presets';
+import { fmt, len, sizes, unitWord } from '../model/units';
 import {
   binProblems, binRowNote, blankDraft, buildRoom, freeName, isNewSize, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
   type RoomDraft, type ShelvingField,
 } from '../model/setup';
 import type { Layout } from '../model/types';
 import { useLatest } from '../state/useLatest';
+import { useUnits } from '../state/useUnits';
 import { BackupContents, ResizedNote } from './BackupContents';
 import { BinTypeTable } from './BinTypeTable';
-import { InchField, TextField, useFormValidity } from './ui';
+import { LengthField, TextField, UnitSwitch, useFormValidity } from './ui';
 
 const STEPS = ['Shelving', 'Bins', 'Your data'] as const;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -43,6 +44,8 @@ export function SetupScreen(p: {
   onClose?: () => void;
 }) {
   const first = p.mode === 'first';
+  /** Inches or centimetres: everything below is written, read and checked in it. */
+  const units = useUnits();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState(blankDraft);
   // Always current, even for a size committed (on blur) by the very click that moves on.
@@ -222,6 +225,12 @@ export function SetupScreen(p: {
             {step === 0 && (
               <section className="setup-card setup-shelving" aria-label="Shelving">
                 <div className="setup-form">
+                  <div className="setup-q setup-units">
+                    <h2 id="setup-units">Measure in</h2>
+                    <UnitSwitch labelledBy="setup-units" words />
+                    <p className="hint">Every size here and in the app is shown and typed in it. You can switch at any time, in the top bar; nothing you entered changes.</p>
+                  </div>
+
                   <div className="setup-q">
                     <h2>How many shelving units?</h2>
                     <div className="setup-fields setup-inline">
@@ -237,8 +246,8 @@ export function SetupScreen(p: {
                         <div className="size-row" key={kind}>
                           <span className="size-kind">{kind === 'wire' ? 'Wire shelving' : 'Steel garage shelving'}</span>
                           {SHELVING_PRESETS.filter((s) => s.kind === kind).map((s) => (
-                            <button key={s.id} type="button" className={'chip-choice' + (size === s.id ? ' on' : '')} aria-pressed={size === s.id} aria-label={s.name} title={s.name} onClick={() => pickSize(s)}>
-                              {s.w} × {s.d}
+                            <button key={s.id} type="button" className={'chip-choice' + (size === s.id ? ' on' : '')} aria-pressed={size === s.id} aria-label={presetLabel(s, units)} title={presetLabel(s, units)} onClick={() => pickSize(s)}>
+                              {s.w} × {s.d}{units === 'cm' && <span className="chip-alt"> in · {sizes([s.w, s.d])} cm</span>}
                             </button>
                           ))}
                         </div>
@@ -255,10 +264,10 @@ export function SetupScreen(p: {
                       </div>
                     </div>
                     <div className="setup-fields" ref={widthRef}>
-                      <InchField label="Shelf width" value={draft.w} allowEmpty onEmpty={() => typeSize({ w: null })} onCommit={(w) => typeSize({ w })} onValidity={form.field('w')} error={err('w', draft.w)} width={116} />
-                      <InchField label="Shelf depth" value={draft.d} allowEmpty onEmpty={() => typeSize({ d: null })} onCommit={(d) => typeSize({ d })} onValidity={form.field('d')} error={err('d', draft.d)} width={116} />
+                      <LengthField label="Shelf width" value={draft.w} allowEmpty onEmpty={() => typeSize({ w: null })} onCommit={(w) => typeSize({ w })} onValidity={form.field('w')} error={err('w', draft.w)} width={116} />
+                      <LengthField label="Shelf depth" value={draft.d} allowEmpty onEmpty={() => typeSize({ d: null })} onCommit={(d) => typeSize({ d })} onValidity={form.field('d')} error={err('d', draft.d)} width={116} />
                     </div>
-                    <p className="hint">Inches: width across the front, depth front to back. The sizes above are the nominal ones on the box, so measure the space you can really use.</p>
+                    <p className="hint">{units === 'cm' ? 'Centimetres' : 'Inches'}: width across the front, depth front to back. The sizes above are the nominal ones on the box{units === 'cm' ? ', which are in inches' : ''}, so measure the space you can really use.</p>
                   </div>
 
                   <div className="setup-q">
@@ -266,7 +275,7 @@ export function SetupScreen(p: {
                     <div className="setup-fields">
                       <Stepper label="Tiers per unit" value={draft.tiers} min={1} max={SETUP_LIMITS.tiers} onChange={(tiers) => set(withTiers(draftRef.current, tiers))} />
                       {!draft.perTier && (
-                        <InchField label="Clear height between tiers" value={draft.clearH} allowEmpty onEmpty={() => set({ ...draftRef.current, clearH: null })}
+                        <LengthField label="Clear height between tiers" value={draft.clearH} allowEmpty onEmpty={() => set({ ...draftRef.current, clearH: null })}
                           onCommit={(clearH) => set({ ...draftRef.current, clearH })} onValidity={form.field('clearH')} error={err('clearH', draft.clearH)} width={116} />
                       )}
                     </div>
@@ -278,7 +287,7 @@ export function SetupScreen(p: {
                     {draft.perTier && (
                       <div className="setup-fields tier-fields">
                         {heights.map((_, n) => heights.length - n).map((tier) => (
-                          <InchField key={tier} label={`Tier ${tier}${tier === heights.length && tier > 1 ? ' (highest)' : tier === 1 && heights.length > 1 ? ' (lowest)' : ''}`}
+                          <LengthField key={tier} label={`Tier ${tier}${tier === heights.length && tier > 1 ? ' (highest)' : tier === 1 && heights.length > 1 ? ' (lowest)' : ''}`}
                             value={heights[tier - 1]} allowEmpty
                             onEmpty={() => set({ ...draftRef.current, tierH: draftRef.current.tierH.map((h, i) => (i === tier - 1 ? null : h)) })}
                             onCommit={(v) => set({ ...draftRef.current, tierH: draftRef.current.tierH.map((h, i) => (i === tier - 1 ? v : h)) })}
@@ -305,7 +314,7 @@ export function SetupScreen(p: {
                         </div>
                       </div>
                       {draft.openTop && (
-                        <InchField label="Max stack height on top" value={draft.topH} allowEmpty onEmpty={() => set({ ...draftRef.current, topH: null })}
+                        <LengthField label="Max stack height on top" value={draft.topH} allowEmpty onEmpty={() => set({ ...draftRef.current, topH: null })}
                           onCommit={(topH) => set({ ...draftRef.current, topH })} onValidity={form.field('topH')} error={err('topH', draft.topH)} width={116} />
                       )}
                     </div>
@@ -339,7 +348,7 @@ export function SetupScreen(p: {
                   )}
                   <button className="btn add-bin" onClick={addBin}><Plus size={15} /> Add a bin</button>
                   <p className="hint">
-                    Outside sizes in inches: width across the front opening, depth front to back.
+                    Outside sizes in {unitWord(units)}: width across the front opening, depth front to back.
                     {p.mine.length > 0 && <> You have {plural(p.mine.length, 'size')} of your own already ({p.mine.map((m) => m.code).join(', ')}); {p.mine.length === 1 ? 'it is' : 'they are'} in every layout.</>}
                     {' '}Sizes you add here appear under Custom in every layout. Stack overlap, how many you own and colours are in Setup → Bins.
                   </p>
@@ -362,11 +371,11 @@ export function SetupScreen(p: {
                   <h2>{first ? 'Your room' : 'The new layout'}</h2>
                   <TextField label="Name" value={name} onChange={setName} placeholder={DEFAULT_LAYOUT_NAME} />
                   <ul className="summary-list">
-                    <li>{plural(draft.units, 'unit')}, {fmt(draft.w ?? 0)} × {fmt(draft.d ?? 0)}″</li>
+                    <li>{plural(draft.units, 'unit')}, {sizes([draft.w ?? 0, draft.d ?? 0])}{units === 'cm' ? ' cm' : '″'}</li>
                     <li>
                       {plural(draft.tiers, 'tier')}{' '}
-                      ({new Set(heights).size === 1 ? `${fmt(heights[0] ?? 0)}″ clear` : `${heights.map((h) => fmt(h ?? 0)).reverse().join(', ')}″ clear, highest first`})
-                      {draft.openTop ? `, under an open top (up to ${fmt(draft.topH ?? 0)}″)` : ', nothing on top'}
+                      ({new Set(heights).size === 1 ? `${len(heights[0] ?? 0)} clear` : `${heights.map((h) => fmt(h ?? 0)).reverse().join(', ')}${units === 'cm' ? ' cm' : '″'} clear, highest first`})
+                      {draft.openTop ? `, under an open top (up to ${len(draft.topH ?? 0)})` : ', nothing on top'}
                     </li>
                     <li>Bins: the built-in ReadySpace and AkroBins sizes{newBins.length === 0 ? '' : `, and ${plural(newBins.length, 'size')} of your own (${newBins.map((t) => t.code.trim().toUpperCase()).join(', ')})`}</li>
                   </ul>
@@ -455,7 +464,7 @@ function SingleLayout({ layout, library, resized }: { layout: Layout; library: n
 }
 
 /** A measurement as the sketch writes it; "?" until it has been typed in. */
-const said = (v: number | null) => (v === null ? '?' : `${fmt(v)}″`);
+const said = (v: number | null) => (v === null ? '?' : len(v));
 
 /**
  * One unit from the front, to scale, as described so far: tiers with their clear heights, the

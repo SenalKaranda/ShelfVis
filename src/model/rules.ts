@@ -12,16 +12,10 @@
  *     they never go on top of bins.
  */
 import type { Template } from './library';
+import { lenText } from './units';
 import type { BinType, Column, ColumnRef, Layout, Shelf, SizedLayout, StackColumn, Unit } from './types';
 
 export const EPS = 1e-6;
-
-/** Format inches: 14.75 → "14.75", 17 → "17". */
-export function fmt(n: number): string {
-  if (!Number.isFinite(n)) return '?';
-  return String(Math.round(n * 1000) / 1000);
-}
-export const inch = (n: number) => `${fmt(n)}"`;
 
 function roundTo(n: number, step: number): number {
   if (!(step > 0)) return n;
@@ -67,13 +61,13 @@ export function usableHeight(layout: Layout, shelf: Shelf): number {
 /** "this shelf allows 16.5" (17" clear − 0.5" headroom)"; without a headroom rule there is no sum to show. */
 function allowance(layout: Layout, shelf: Shelf): string {
   const { headroom } = layout.settings;
-  return `this shelf allows ${inch(usableHeight(layout, shelf))}` + (headroom > 0 ? ` (${inch(shelf.h)} clear − ${inch(headroom)} headroom)` : '');
+  return `this shelf allows ${lenText(usableHeight(layout, shelf))}` + (headroom > 0 ? ` (${lenText(shelf.h)} clear − ${lenText(headroom)} headroom)` : '');
 }
 
 /** " after keeping the 0.25" gap between neighbours", or nothing when neighbours may touch. */
 export function gapNote(layout: Layout): string {
   const { gap } = layout.settings;
-  return gap > 0 ? `, after keeping the ${inch(gap)} gap between neighbours` : '';
+  return gap > 0 ? `, after keeping the ${lenText(gap)} gap between neighbours` : '';
 }
 
 export function describeColumn(layout: SizedLayout, col: Column): string {
@@ -210,14 +204,14 @@ export function freeWidth(layout: SizedLayout, shelf: Shelf): number {
 function checkFit(layout: Layout, shelf: Shelf, c: Dims & { label: string }): Check {
   const usable = usableHeight(layout, shelf);
   if (c.d > shelf.d + EPS)
-    return { ok: false, reason: `Too deep: ${c.label} is ${inch(c.d)} deep, this shelf is ${inch(shelf.d)} deep.` };
+    return { ok: false, reason: `Too deep: ${c.label} is ${lenText(c.d)} deep, this shelf is ${lenText(shelf.d)} deep.` };
   if (c.h > usable + EPS)
     return {
       ok: false,
-      reason: `Too tall: ${c.label} is ${inch(c.h)} tall, ${allowance(layout, shelf)}.`,
+      reason: `Too tall: ${c.label} is ${lenText(c.h)} tall, ${allowance(layout, shelf)}.`,
     };
   if (c.w > shelf.w + EPS)
-    return { ok: false, reason: `Too wide: ${c.label} is ${inch(c.w)} wide, this shelf is ${inch(shelf.w)} wide.` };
+    return { ok: false, reason: `Too wide: ${c.label} is ${lenText(c.w)} wide, this shelf is ${lenText(shelf.w)} wide.` };
   return { ok: true };
 }
 
@@ -236,8 +230,8 @@ export function checkFloor(layout: SizedLayout, shelf: Shelf, c: Candidate, excl
       return {
         ok: false,
         reason: touching
-          ? `Overlaps the ${describeColumn(layout, o)} at ${inch(o.x)}.`
-          : `Too close to the ${describeColumn(layout, o)}: keep a ${inch(gap)} gap.`,
+          ? `Overlaps the ${describeColumn(layout, o)} at ${lenText(o.x)}.`
+          : `Too close to the ${describeColumn(layout, o)}: keep a ${lenText(gap)} gap.`,
       };
     }
   }
@@ -418,7 +412,7 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
       return {
         ...base,
         ok: false,
-        reason: `Too tall: ${newCount} × ${t.code} = ${inch(newH)}, ${allowance(layout, shelf)}.`,
+        reason: `Too tall: ${newCount} × ${t.code} = ${lenText(newH)}, ${allowance(layout, shelf)}.`,
       };
     }
     return base;
@@ -465,7 +459,7 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
     ok: false,
     mode: 'floor',
     shelfId: shelf.id,
-    reason: `${why}No room to push things aside: ${info.label} needs ${inch(info.w)}, and only ${inch(pushed.free)} is free on this shelf.`,
+    reason: `${why}No room to push things aside: ${info.label} needs ${lenText(info.w)}, and only ${lenText(pushed.free)} is free on this shelf.`,
     previewX: desired,
     previewW: info.w,
     previewH: info.h,
@@ -523,7 +517,7 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
       ok: false,
       mode: 'floor',
       shelfId,
-      reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${inch(largestFree(layout, shelf, info.vacates))}, needs ${inch(info.w)}${info.typeId ? ', and no identical stack has room on top' : ''}.`,
+      reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}: largest free space is ${lenText(largestFree(layout, shelf, info.vacates))}, needs ${lenText(info.w)}${info.typeId ? ', and no identical stack has room on top' : ''}.`,
     }
   );
 }
@@ -553,13 +547,13 @@ export function structuralProblems(layout: SizedLayout): string[] {
   const out: string[] = [];
   for (const t of layout.binTypes) {
     if (t.overlap >= t.h)
-      out.push(`${t.code}: stack overlap (${inch(t.overlap)}) must be less than the bin height (${inch(t.h)}).`);
+      out.push(`${t.code}: stack overlap (${lenText(t.overlap)}) must be less than the bin height (${lenText(t.h)}).`);
   }
   let shortest: { unit: Unit; shelf: Shelf } | null = null;
   for (const r of allShelves(layout)) if (!shortest || r.shelf.h < shortest.shelf.h) shortest = r;
   if (shortest && layout.settings.headroom >= shortest.shelf.h)
     out.push(
-      `Headroom (${inch(layout.settings.headroom)}) must be less than the shortest shelf: ${shelfLabel(shortest.unit, shortest.shelf)} is ${inch(shortest.shelf.h)} clear.`,
+      `Headroom (${lenText(layout.settings.headroom)}) must be less than the shortest shelf: ${shelfLabel(shortest.unit, shortest.shelf)} is ${lenText(shortest.shelf.h)} clear.`,
     );
   return out;
 }

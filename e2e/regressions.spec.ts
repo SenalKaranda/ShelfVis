@@ -160,7 +160,7 @@ test.describe('dialogs', () => {
   test('Esc in a size field that was changed puts the number back and keeps the dialog open', async ({ page }) => {
     await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
     await openSetup(page, 'Bins');
-    const width = binRow(page, 'Custom bins', 'TOTE').locator('.inch-wrap input').first();
+    const width = binRow(page, 'Custom bins', 'TOTE').locator('.length-wrap input').first();
     await expect(width).toHaveValue('15');
     await width.fill('99');
     await width.press('Escape');
@@ -219,7 +219,7 @@ test.describe('dialogs', () => {
       await openSetup(page, 'Rack & shelves');
       expect(await clipped(), `Rack setup at ${viewport.width}px`).toEqual([]);
       // the longest thing a tape measure gives you
-      const shelfWidth = dialogs(page).locator('.unit-card').first().locator('tbody tr').nth(2).locator('.inch-wrap input').first();
+      const shelfWidth = dialogs(page).locator('.unit-card').first().locator('tbody tr').nth(2).locator('.length-wrap input').first();
       await shelfWidth.fill('70.125');
       expect(await clipped(), `Rack setup at ${viewport.width}px, typing 70.125`).toEqual([]);
       await shelfWidth.press('Escape');
@@ -228,7 +228,7 @@ test.describe('dialogs', () => {
 
       await openSetup(page, 'Bins');
       expect(await clipped(), `Bins at ${viewport.width}px`).toEqual([]);
-      const row = binRow(page, 'Custom bins', 'TOTE').locator('.inch-wrap input');
+      const row = binRow(page, 'Custom bins', 'TOTE').locator('.length-wrap input');
       for (const [field, text] of [[1, '14 3/4'], [3, '0.375']] as const) {
         await row.nth(field).fill(text);
         expect(await clipped(), `Bins at ${viewport.width}px, typing ${text}`).toEqual([]);
@@ -312,7 +312,7 @@ test.describe('problems', () => {
     const header = await page.locator('.stage-head').boundingBox();
     await openSetup(page, 'Rack & shelves');
     // Unit 1 › Tier 3: 17" clear → 10". All seven stacks on it are 14–15" tall.
-    const clearHeight = dialogs(page).locator('.unit-card').first().locator('tbody tr').nth(1).locator('.inch-wrap input').nth(2);
+    const clearHeight = dialogs(page).locator('.unit-card').first().locator('tbody tr').nth(1).locator('.length-wrap input').nth(2);
     await expect(clearHeight).toHaveValue('17');
     await clearHeight.fill('10');
     await clearHeight.press('Enter');

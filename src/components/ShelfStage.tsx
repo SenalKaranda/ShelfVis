@@ -2,7 +2,8 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, u
 import { createPortal } from 'react-dom';
 import { blurActive } from '../app/focus';
 import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
-import { columnDims, fmt, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
+import { columnDims, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
+import { fmt } from '../model/units';
 import type { SizedLayout, Selection, Shelf } from '../model/types';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { emWidth } from '../render/text';

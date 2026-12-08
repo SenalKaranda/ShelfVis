@@ -2,7 +2,7 @@ import { Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import type { LibraryEntry } from '../model/library';
-import { fmt } from '../model/rules';
+import { fmt } from '../model/units';
 import type { BinType } from '../model/types';
 import { binCard, type BinCount } from './binCard';
 import { BinGlyph } from './ui';

@@ -1,9 +1,9 @@
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { PALETTE } from '../model/defaults';
-import { fmt } from '../model/rules';
-import { parseInches } from '../model/units';
+import { fmt, readLength, setUnits, unitSymbol } from '../model/units';
 import { useLatest } from '../state/useLatest';
+import { useUnits } from '../state/useUnits';
 
 /** Open modals, bottom → top. Only the top one reacts to Esc and Tab. */
 const modalStack: HTMLDivElement[] = [];
@@ -73,11 +73,13 @@ export function Modal(p: { title: string; onClose: () => void; children: ReactNo
 }
 
 /**
- * Inch input that accepts tape-measure fractions ("14 3/4", "14¾").
+ * A field for a length. The value is in inches, as everything stored is; the field shows and
+ * reads it in the unit in force (see units.ts for what can be typed: fractions, "37.5", "375 mm",
+ * "14 3/4 in"). With `integer` it is a plain whole number instead (a count).
  * Commits on blur / Enter; shows the problem inline when invalid.
  * Esc puts the last good value back.
  */
-export function InchField(p: {
+export function LengthField(p: {
   label?: string;
   /** What the field is, read out, where the label is elsewhere (a column heading). */
   name?: string;
@@ -97,7 +99,11 @@ export function InchField(p: {
   error?: string;
 }) {
   const id = useId();
-  const shown = p.value === null ? '' : fmt(p.value);
+  const units = useUnits();
+  /** The value as the field writes it. A count is not a length: it is never converted. */
+  const show = (v: number | null) => (v === null ? '' : p.integer ? String(v) : fmt(v, units));
+  const showRef = useLatest(show);
+  const shown = show(p.value);
   const [text, setText] = useState(shown);
   const [err, setErr] = useState<string | null>(null);
   const valueRef = useLatest(p.value);
@@ -112,10 +118,11 @@ export function InchField(p: {
     [report],
   );
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- the field keeps its own text while typing; a new value from outside (undo, a refused edit) replaces it
-    setText(p.value === null ? '' : fmt(p.value));
+    // The field keeps its own text while typing; a new value from outside (undo, a refused edit) replaces it.
+    setText(showRef.current(p.value));
     fail(null);
-  }, [p.value, fail]);
+    // `units`: the same value is written differently after a switch.
+  }, [p.value, units, fail, showRef]);
   // A field that is no longer there cannot hold up its form.
   useEffect(() => () => report.current?.(true), [report]);
 
@@ -125,28 +132,29 @@ export function InchField(p: {
       if (p.value !== null) p.onEmpty?.();
       return;
     }
-    const v = p.integer ? (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null) : parseInches(text);
-    if (v === null) return fail(p.integer ? 'Whole number' : 'e.g. 14.75 or 14 3/4');
+    // A length left as it is shown is the stored value itself, not the rounded number on screen.
+    const v = p.integer ? (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null) : readLength(text, p.value, units);
+    if (v === null) return fail(p.integer ? 'Whole number' : units === 'cm' ? 'e.g. 37.5 or 375 mm' : 'e.g. 14.75 or 14 3/4');
     if (p.allowZero ? v < 0 : v <= 0) return fail(p.allowZero ? 'Must be ≥ 0' : 'Must be > 0');
     if (v > 2000) return fail('Too large');
     fail(null);
-    setText(fmt(v));
+    setText(show(v));
     if (v !== p.value) {
       typed.current = false;
       p.onCommit(v);
       // If the parent declined or is asking for confirmation, show the real value again
       // (unless something new is being typed by then: that is not this commit's to undo).
-      requestAnimationFrame(() => !typed.current && setText(valueRef.current === null ? '' : fmt(valueRef.current)));
+      requestAnimationFrame(() => !typed.current && setText(showRef.current(valueRef.current)));
     }
   }
 
-  const unit = p.suffix ?? 'in';
+  const unit = p.suffix ?? unitSymbol(units);
   // What the field itself cannot read comes first; the form's complaint is about a value it could.
   const said = err ?? p.error ?? null;
   return (
-    <label className={'field inch' + (said ? ' has-err' : '')} htmlFor={id} title={p.title}>
+    <label className={'field length' + (said ? ' has-err' : '')} htmlFor={id} title={p.title}>
       {p.label && <span className="field-label">{p.label}</span>}
-      <span className={'inch-wrap' + (unit ? '' : ' no-unit')} style={p.width ? { width: p.width } : undefined}>
+      <span className={'length-wrap' + (unit ? '' : ' no-unit')} style={p.width ? { width: p.width } : undefined}>
         <input
           id={id}
           value={text}
@@ -182,7 +190,26 @@ export function InchField(p: {
 }
 
 /**
- * Tracks which inch fields of a form currently hold unreadable text, so the
+ * Inches or centimetres: the one choice for the whole app (units.ts). `words` spells the units
+ * out, where there is room; without it the control is the two symbols, for the top bar.
+ */
+export function UnitSwitch({ words, labelledBy }: { words?: boolean; labelledBy?: string }) {
+  const units = useUnits();
+  const name = useId();
+  return (
+    <div className={'seg-radio unit-switch' + (words ? '' : ' compact')} role="radiogroup" aria-label={labelledBy ? undefined : 'Units'} aria-labelledby={labelledBy}>
+      {([['in', 'Inches'], ['cm', 'Centimetres']] as const).map(([u, word]) => (
+        <label key={u} className={units === u ? 'on' : ''} title={words ? undefined : `Show and type sizes in ${word.toLowerCase()}`}>
+          <input type="radio" name={name} checked={units === u} onChange={() => setUnits(u)} aria-label={word} />
+          {words ? word : u}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Tracks which length fields of a form currently hold unreadable text, so the
  * form can refuse to submit instead of silently using the previous value.
  */
 export function useFormValidity() {

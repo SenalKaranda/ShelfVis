@@ -7,9 +7,10 @@ import { binRef, DEFAULT_SETTINGS, itemRef, layoutName, uid } from './defaults';
 import { LIBRARY_FIELD, type LibraryEntry } from './library';
 import { ImportError, LAYOUT_VERSION, migrate } from './migrate';
 import {
-  allColumns, columnDims, countBins, fmt, freeWidth, getType, inch, largestFree, locationCode, shelfLabel, sortedColumns,
+  allColumns, columnDims, countBins, freeWidth, getType, largestFree, locationCode, shelfLabel, sortedColumns,
   showsIds, structuralProblems, typeOf, usableHeight, validateLayout,
 } from './rules';
+import { fmt, getUnits, lenText, unitSymbol, unitWord } from './units';
 import { bare, sized } from './sized';
 import type { Bin, Column, CustomItem, Layout, Shelf, SizedLayout, Unit } from './types';
 
@@ -289,9 +290,12 @@ function csvCell(v: string | number): string {
 /** One row per bin and item. The first column is the permanent ID, unless the layout shows position codes only. */
 export function exportCSV(layout: SizedLayout): string {
   const ids = showsIds(layout);
-  const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', 'Width (in)', 'Depth (in)', 'Height (in)', 'From left (in)'];
+  // The unit is in the headings. Inches are written as they are stored; centimetres as the app shows them, to a tenth.
+  const u = unitSymbol();
+  const size = (n: number | '') => (n === '' || getUnits() === 'in' ? n : fmt(n));
+  const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', `Width (${u})`, `Depth (${u})`, `Height (${u})`, `From left (${u})`];
   const body = rows(layout).map((r) =>
-    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, r.w, r.d, r.h, r.x].map(csvCell).join(','),
+    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, size(r.w), size(r.d), size(r.h), size(r.x)].map(csvCell).join(','),
   );
   // The byte-order mark makes Excel read the file as UTF-8 (accents, ″, × …).
   return '\uFEFF' + [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
@@ -329,10 +333,10 @@ export function exportText(layout: SizedLayout): string {
   const L: string[] = [];
   const date = new Date().toLocaleString();
   L.push(`SHELFVIS LAYOUT: ${layoutName(layout)}`);
-  L.push(`Exported ${date}. All sizes in inches. Columns numbered left → right, levels (L) bottom → top.`);
+  L.push(`Exported ${date}. All sizes in ${unitWord()}. Columns numbered left → right, levels (L) bottom → top.`);
   if (showsIds(layout)) L.push('IDs (B-001 for bins, I-001 for items) are permanent: they stay the same wherever a thing is moved. Codes in [brackets] say where it is now.');
   const { gap, headroom } = layout.settings;
-  L.push(`Rules: ${gap > 0 ? `${inch(gap)} gap between columns` : 'columns may touch'}, ${headroom > 0 ? `${inch(headroom)} headroom above stacks` : 'no headroom above stacks'}.`);
+  L.push(`Rules: ${gap > 0 ? `${lenText(gap)} gap between columns` : 'columns may touch'}, ${headroom > 0 ? `${lenText(headroom)} headroom above stacks` : 'no headroom above stacks'}.`);
   L.push('');
 
   layout.units.forEach((unit) => {
@@ -346,9 +350,9 @@ export function exportText(layout: SizedLayout): string {
         return;
       }
       cols.forEach((c, i) => {
-        L.push(...columnText(layout, c, (lvl) => locationCode(layout, c.id, lvl), '    ', `C${i + 1} @ ${fmt(c.x)}" from left: `));
+        L.push(...columnText(layout, c, (lvl) => locationCode(layout, c.id, lvl), '    ', `C${i + 1} @ ${lenText(c.x)} from left: `));
       });
-      L.push(`    free width: ${fmt(freeWidth(layout, shelf))}" (largest space ${fmt(largestFree(layout, shelf))}")`);
+      L.push(`    free width: ${lenText(freeWidth(layout, shelf))} (largest space ${lenText(largestFree(layout, shelf))})`);
     });
     L.push('');
   });

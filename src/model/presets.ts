@@ -3,6 +3,8 @@
  * the clear height between tiers (the shelves adjust), so that is always measured and typed in by
  * the owner. (Bin sizes that are built in are in catalog.ts.)
  */
+import type { Units } from './units';
+
 export interface ShelvingPreset {
   id: string;
   kind: 'wire' | 'garage';
@@ -43,3 +45,11 @@ export const SHELVING_PRESETS: readonly ShelvingPreset[] = [
   shelving('garage', 48, 24),
   shelving('garage', 42, 18),
 ];
+
+/**
+ * What a preset is called in each unit. The name is the product's, which is sold by its size in
+ * inches everywhere; someone who measures in centimetres is told what that comes to, in whole
+ * centimetres (it is a nominal size): "Wire shelving 48 × 24 in (122 × 61 cm)".
+ */
+export const presetLabel = (p: ShelvingPreset, units: Units): string =>
+  units === 'cm' ? `${p.name} in (${Math.round(p.w * 2.54)} × ${Math.round(p.d * 2.54)} cm)` : p.name;

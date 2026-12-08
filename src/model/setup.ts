@@ -9,11 +9,16 @@
 import { catalogTwin, codeKey, sameSize, type MyBin } from './bins';
 import { catalogLinesWithCode, groupLabel } from './catalog';
 import { DEFAULT_LAYOUT_NAME, DEFAULT_SETTINGS, layoutName, makeShelf, makeUnit, uid } from './defaults';
-import { fmt } from './rules';
+import { defaultSnap, fromUnits, getUnits, len, sizes, unitSymbol } from './units';
 import type { Layout } from './types';
 
 /** The most the setup accepts. Generous, but enough to catch a slipped decimal point or feet typed as inches. */
 export const SETUP_LIMITS = { units: 20, tiers: 12, w: 240, d: 96, h: 120 } as const;
+/** The same for someone who measures in centimetres: round numbers there too (6 m, 2.4 m, 3 m) instead of 609.6 cm. */
+const SETUP_LIMITS_CM = { w: 600, d: 240, h: 300 } as const;
+
+/** The largest width, depth or height the setup accepts, in inches like every length: round in the unit in force. */
+export const setupLimit = (side: 'w' | 'd' | 'h'): number => (getUnits() === 'cm' ? fromUnits(SETUP_LIMITS_CM[side]) : SETUP_LIMITS[side]);
 
 /**
  * The shelving as described so far. A measurement is null until it has been typed in: the setup
@@ -61,10 +66,12 @@ export const tierHeights = (draft: RoomDraft): Array<number | null> =>
 export type ShelvingField = 'units' | 'w' | 'd' | 'tiers' | 'clearH' | 'topH' | `tier${number}`;
 
 const whole = (n: number, max: number) => (Number.isInteger(n) && n >= 1 && n <= max ? undefined : `A whole number from 1 to ${max}`);
-function inches(n: number | null, max: number, missing: string): string | undefined {
+function length(n: number | null, side: 'w' | 'd' | 'h', missing: string): string | undefined {
   if (n === null) return missing;
   if (!(n > 0)) return 'Must be more than 0';
-  return n > max ? `At most ${max}″` : undefined;
+  const max = setupLimit(side);
+  // A hair of slack: 600 cm is stored as 600 / 2.54 in, and must pass its own limit.
+  return n > max + 1e-9 ? `At most ${len(max)}` : undefined;
 }
 
 /** What is still wrong with the shelving, by field. Empty when a room can be made from it. */
@@ -74,12 +81,12 @@ export function shelvingProblems(draft: RoomDraft): Partial<Record<ShelvingField
     if (msg) out[field] = msg;
   };
   put('units', whole(draft.units, SETUP_LIMITS.units));
-  put('w', inches(draft.w, SETUP_LIMITS.w, 'Enter the width'));
-  put('d', inches(draft.d, SETUP_LIMITS.d, 'Enter the depth'));
+  put('w', length(draft.w, 'w', 'Enter the width'));
+  put('d', length(draft.d, 'd', 'Enter the depth'));
   put('tiers', whole(draft.tiers, SETUP_LIMITS.tiers));
-  if (draft.perTier) tierHeights(draft).forEach((h, i) => put(`tier${i + 1}`, inches(h, SETUP_LIMITS.h, 'Measure and enter it')));
-  else put('clearH', inches(draft.clearH, SETUP_LIMITS.h, 'Measure and enter it'));
-  if (draft.openTop) put('topH', inches(draft.topH, SETUP_LIMITS.h, 'Enter a height'));
+  if (draft.perTier) tierHeights(draft).forEach((h, i) => put(`tier${i + 1}`, length(h, 'h', 'Measure and enter it')));
+  else put('clearH', length(draft.clearH, 'h', 'Measure and enter it'));
+  if (draft.openTop) put('topH', length(draft.topH, 'h', 'Enter a height'));
   return out;
 }
 
@@ -95,7 +102,7 @@ export interface BinRowProblem {
   unfinished: boolean;
 }
 
-const sizesOf = (t: Pick<MyBin, 'w' | 'd' | 'h'>) => `${fmt(t.w)} × ${fmt(t.d)} × ${fmt(t.h)}″`;
+const sizesOf = (t: Pick<MyBin, 'w' | 'd' | 'h'>) => `${sizes([t.w, t.d, t.h])}${unitSymbol() === 'in' ? '″' : ' cm'}`;
 
 /**
  * What stops each row of the setup's bins step from being used, by row id: no code, a code
@@ -156,7 +163,8 @@ export function buildRoom(name: string, draft: RoomDraft): Layout {
     version: 3,
     id: uid('l-'),
     name: name.trim() || DEFAULT_LAYOUT_NAME,
-    settings: { ...DEFAULT_SETTINGS },
+    // Dragging snaps to a round step of the unit the room was described in.
+    settings: { ...DEFAULT_SETTINGS, snap: defaultSnap() },
     units: Array.from({ length: draft.units }, (_, i) => makeUnit(`Unit ${i + 1}`, shape)),
     holding: [],
     lastRef: { bin: 0, item: 0 },

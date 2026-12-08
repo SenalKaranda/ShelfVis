@@ -1,10 +1,10 @@
 import { Eraser, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { clearShelf, isTopShelf, updateShelf } from '../model/ops';
-import { fmt } from '../model/rules';
+import { fmt } from '../model/units';
 import type { Shelf } from '../model/types';
 import type { Api } from './Inspector';
-import { InchField } from './ui';
+import { LengthField } from './ui';
 
 /**
  * This shelf's size, shown once in the stage header; press it to change the shelf
@@ -62,9 +62,9 @@ export function ShelfSettings({ api, shelf }: { api: Api; shelf: Shelf }) {
             </label>
           </div>
           <div className="dims">
-            <InchField label="Width" value={s.w} onCommit={(w) => set({ w }, 'shelf width')} />
-            <InchField label="Depth" value={s.d} onCommit={(d) => set({ d }, 'shelf depth')} />
-            <InchField label={s.open ? 'Max height' : 'Clear height'} value={s.h} onCommit={(h) => set({ h }, 'shelf height')} title="Shelf surface to the underside of the shelf above (or how high you'll stack on an open top)" />
+            <LengthField label="Width" value={s.w} onCommit={(w) => set({ w }, 'shelf width')} />
+            <LengthField label="Depth" value={s.d} onCommit={(d) => set({ d }, 'shelf depth')} />
+            <LengthField label={s.open ? 'Max height' : 'Clear height'} value={s.h} onCommit={(h) => set({ h }, 'shelf height')} title="Shelf surface to the underside of the shelf above (or how high you'll stack on an open top)" />
           </div>
           {/* Offered only where it can be true: every other shelf has a shelf above it. */}
           {isTopShelf(layout, s.id) && (

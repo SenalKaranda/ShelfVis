@@ -35,9 +35,10 @@ import { search } from './model/io';
 import type { LibraryEntry } from './model/library';
 import { addBin, addItem, moveToShelf, newItem, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
+  countBins, errorColumnIds, findBin, findShelf, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
   type DragPayload,
 } from './model/rules';
+import { fmt } from './model/units';
 import type { CatalogLine } from './model/catalog';
 import { sized } from './model/sized';
 import { clearNotice, loadEverything, originalAsBackup, readNotice, readSkipped, type BinsNotice } from './model/storage';

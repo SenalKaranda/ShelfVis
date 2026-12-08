@@ -3,7 +3,8 @@
  * they also render to static markup for exports. Interactive elements carry
  * data-* attributes; the canvas handles events.
  */
-import { columnDims, fmt, freeWidth, showsIds, typeOf, usableHeight } from '../model/rules';
+import { columnDims, freeWidth, showsIds, typeOf, usableHeight } from '../model/rules';
+import { fmt } from '../model/units';
 import type { Column, SizedLayout, Selection } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
 import { fitLabel, truncate, type LabelLine } from './text';
