@@ -9,11 +9,12 @@ import { binTypes } from '../src/model/bins';
 import { exportJSON } from '../src/model/io';
 import { addItem, newItem } from '../src/model/ops';
 import { sized } from '../src/model/sized';
-import type { ItemColumn, Layout } from '../src/model/types';
+import type { Layout } from '../src/model/types';
 import {
   BACKUP_KEY, backedUp, BINS_KEY, centre, chooseFile, DEMO, DEMO_BINS, dialogs, downloadFrom, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, LIBRARY_KEY, openBackupTab, openWith, railSearch,
   savedStore, SHELF, stageBins, stageColumns, STORE_KEY, test, toastButton, toastText,
 } from './helpers';
+import { isItem, binsOf, itemsOf, columnTurned } from '../src/model/rules';
 
 type Entry = { id: string; label: string; w: number; d: number; h: number; color: string; stacks?: boolean };
 const REAM: Entry = { id: 't-ream', label: 'Paper ream', w: 11, d: 8.5, h: 3, color: '#2563eb', stacks: true };
@@ -26,8 +27,9 @@ const names = (page: Page) => custom(page).locator('.custom-name');
 const tally = (page: Page, label: string) => custom(page).locator('.custom-row').filter({ hasText: label }).locator('.custom-n');
 const savedLibrary = (page: Page): Promise<Entry[]> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Entry[], LIBRARY_KEY);
 const confirm = (page: Page) => dialogs(page).last();
-const itemsOf = (columns: Layout['holding']) => columns.filter((c): c is ItemColumn => c.kind === 'item').sort((a, b) => a.x - b.x);
-const everyItem = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((s) => itemsOf(s.columns))), ...itemsOf(l.holding)].flatMap((c) => c.items);
+/** The columns that hold custom items, left to right. */
+const itemCols = (columns: Layout['holding']) => columns.filter((c) => isItem(c.things[0])).sort((a, b) => a.x - b.x);
+const everyItem = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((s) => itemCols(s.columns))), ...itemCols(l.holding)].flatMap((c) => itemsOf(c));
 const badges = (page: Page) => stageColumns(page).locator('[data-turned-badge]');
 const importInput = (page: Page) => dialogs(page).getByLabel('File to import');
 
@@ -44,7 +46,7 @@ function withCopies(layout: Layout, unit: number, shelf: number, what: Array<[En
       const r = addItem(l, copyOf(e), id, onto);
       if (!r.ok) throw new Error(r.reason);
       l = r.layout;
-      onto = r.select?.kind === 'column' ? r.select.columnId : r.select?.kind === 'item' ? l.units[unit].shelves[shelf].columns.find((c) => c.kind === 'item' && c.items.some((x) => x.id === (r.select as { itemId: string }).itemId))!.id : null;
+      onto = r.select?.kind === 'column' ? r.select.columnId : r.select?.kind === 'item' ? l.units[unit].shelves[shelf].columns.find((c) => isItem(c.things[0]) && itemsOf(c).some((x) => x.id === (r.select as { itemId: string }).itemId))!.id : null;
     }
   }
   const { binTypes: _types, ...plain } = l;
@@ -88,29 +90,29 @@ test.describe('copies that stack', () => {
     await expect(inspector(page).locator('.levels .level-id')).toHaveText(['I-009', 'I-008', 'I-007']);
     await expect(tally(page, 'Paper ream')).toHaveText('3');
     await expectSaved(page, (l) => {
-      const [stack] = itemsOf(l.units[2].shelves[2].columns);
-      expect(stack.items.map((x) => [x.ref, x.link, x.stacks, x.h])).toEqual([['I-007', 't-ream', true, 3], ['I-008', 't-ream', true, 3], ['I-009', 't-ream', true, 3]]);
+      const [stack] = itemCols(l.units[2].shelves[2].columns);
+      expect(itemsOf(stack).map((x) => [x.ref, x.link, x.stacks, x.h])).toEqual([['I-007', 't-ream', true, 3], ['I-008', 't-ream', true, 3], ['I-009', 't-ream', true, 3]]);
     });
 
     // the shelf is 17" clear with 0.5" headroom: five reams (15") fit, the sixth starts a stack beside
     for (let i = 0; i < 3; i++) await entry(page, 'Paper ream').click();
-    await expectSaved(page, (l) => expect(itemsOf(l.units[2].shelves[2].columns).map((c) => c.items.length)).toEqual([5, 1]));
+    await expectSaved(page, (l) => expect(itemCols(l.units[2].shelves[2].columns).map((c) => itemsOf(c).length)).toEqual([5, 1]));
     await expect(inspector(page)).not.toContainText('Stack of');
 
     // a saved item whose copies do not stack: side by side, however often
     await page.keyboard.press('Escape');
     await entry(page, 'Lamp').click();
     await entry(page, 'Lamp').click();
-    await expectSaved(page, (l) => expect(itemsOf(l.units[2].shelves[2].columns).map((c) => c.items.length)).toEqual([5, 1, 1, 1]));
+    await expectSaved(page, (l) => expect(itemCols(l.units[2].shelves[2].columns).map((c) => itemsOf(c).length)).toEqual([5, 1, 1, 1]));
 
     // a copy of another saved item does not go on this one's stack, even with that stack selected
     await stageColumns(page).locator('[data-item-id]').first().click();
     await inspector(page).getByRole('button', { name: 'Select whole stack' }).click();
     await entry(page, 'Crate').click();
     await expectSaved(page, (l) => {
-      const cols = itemsOf(l.units[2].shelves[2].columns);
-      expect(cols.map((c) => c.items.length)).toEqual([5, 1, 1, 1, 1]);
-      expect(cols.every((c) => new Set(c.items.map((x) => x.link)).size === 1)).toBe(true);
+      const cols = itemCols(l.units[2].shelves[2].columns);
+      expect(cols.map((c) => itemsOf(c).length)).toEqual([5, 1, 1, 1, 1]);
+      expect(cols.every((c) => new Set(itemsOf(c).map((x) => x.link)).size === 1)).toBe(true);
     });
     await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
   });
@@ -123,7 +125,7 @@ test.describe('copies that stack', () => {
     await railSearch(page).fill('ream');
     await dragTo(page, await centre(entry(page, 'Paper ream')), await centre(stack));
     await page.mouse.up();
-    await expectSaved(page, (l) => expect(itemsOf(l.units[2].shelves[2].columns).map((c) => c.items.length)).toEqual([3, 1]));
+    await expectSaved(page, (l) => expect(itemCols(l.units[2].shelves[2].columns).map((c) => itemsOf(c).length)).toEqual([3, 1]));
     await page.keyboard.press('Escape');
 
     // a crate onto the reams, and a ream onto the lamp: beside them, nothing stacked
@@ -135,9 +137,9 @@ test.describe('copies that stack', () => {
     await dragTo(page, await centre(entry(page, 'Paper ream')), await centre(stageColumns(page).filter({ hasText: 'Lamp' })));
     await page.mouse.up();
     await expectSaved(page, (l) => {
-      const cols = itemsOf(l.units[2].shelves[2].columns);
-      expect(cols.map((c) => c.items.length).sort((a, b) => a - b)).toEqual([1, 1, 1, 3]);
-      expect(cols.every((c) => new Set(c.items.map((x) => x.link)).size === 1)).toBe(true);
+      const cols = itemCols(l.units[2].shelves[2].columns);
+      expect(cols.map((c) => itemsOf(c).length).sort((a, b) => a - b)).toEqual([1, 1, 1, 3]);
+      expect(cols.every((c) => new Set(itemsOf(c).map((x) => x.link)).size === 1)).toBe(true);
     });
     await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
   });
@@ -153,15 +155,15 @@ test.describe('copies that stack', () => {
     await inspector(page).getByPlaceholder('Type an item, press Enter').fill('letterhead');
     await page.keyboard.press('Enter');
     await expect(dialogs(page)).toHaveCount(0);
-    await expectSaved(page, (l) => expect(itemsOf(l.units[2].shelves[2].columns)[0].items.map((x) => x.contents)).toEqual(['', 'letterhead', '']));
+    await expectSaved(page, (l) => expect(itemsOf(itemCols(l.units[2].shelves[2].columns)[0]).map((x) => x.contents)).toEqual(['', 'letterhead', '']));
 
     // R with one copy selected: the stack turns as one, and says so
     await page.keyboard.press('Escape');
     await copies.nth(1).click();
     await page.keyboard.press('r');
     await expectSaved(page, (l) => {
-      const [stack] = itemsOf(l.units[2].shelves[2].columns);
-      expect([stack.turned, stack.items.length, stack.items.every((x) => x.w === 11 && x.d === 8.5)]).toEqual([true, 3, true]);
+      const [stack] = itemCols(l.units[2].shelves[2].columns);
+      expect([columnTurned(stack), itemsOf(stack).length, itemsOf(stack).every((x) => x.w === 11 && x.d === 8.5)]).toEqual([true, 3, true]);
     });
     await expect(inspector(page).locator('[data-turned-note]')).toContainText('8.5″ across the front, 11″ deep');
     await expect(badges(page)).toHaveCount(1);
@@ -169,8 +171,8 @@ test.describe('copies that stack', () => {
     // "Holding" takes this copy alone
     await inspector(page).getByRole('button', { name: 'Holding' }).click();
     await expectSaved(page, (l) => {
-      expect(itemsOf(l.units[2].shelves[2].columns).map((c) => c.items.map((x) => x.ref))).toEqual([['I-007', 'I-009']]);
-      expect(itemsOf(l.holding).map((c) => c.items.map((x) => x.ref))).toEqual([['I-008']]);
+      expect(itemCols(l.units[2].shelves[2].columns).map((c) => itemsOf(c).map((x) => x.ref))).toEqual([['I-007', 'I-009']]);
+      expect(itemCols(l.holding).map((c) => itemsOf(c).map((x) => x.ref))).toEqual([['I-008']]);
     });
     // Delete with the whole stack selected takes the stack
     await copies.first().click();
@@ -209,7 +211,7 @@ test.describe('copies that stack', () => {
     expect((await savedLibrary(page))[0].stacks).toBe(true);
     await stageColumns(page).last().click();
     await entry(page, 'Tile box').click();
-    await expectSaved(page, (l) => expect(itemsOf(l.units[2].shelves[2].columns).map((c) => c.items.length)).toEqual([1, 2]));
+    await expectSaved(page, (l) => expect(itemCols(l.units[2].shelves[2].columns).map((c) => itemsOf(c).length)).toEqual([1, 2]));
   });
 });
 
@@ -275,20 +277,21 @@ test.describe('the badge on what is turned', () => {
 
 /** Item columns the way version 4 wrote them. */
 const v4Columns = (list: Layout['holding']) => list.map((c) => {
-  if (c.kind !== 'item') return c;
-  const { items, ...rest } = c;
-  return { ...rest, item: items[0] };
+  if (!isItem(c.things[0])) return { id: c.id, kind: 'stack', x: c.x, bins: binsOf(c).map(({ kind: _kind, ...b }) => b) };
+  const { kind: _kind, ...item } = itemsOf(c)[0];
+  return { id: c.id, kind: 'item', x: c.x, item };
 });
 
-/** The demo room as version 4 wrote it: one `item` to an item's column. */
+/** The demo room as version 4 wrote it: stacks of bins, one `item` to an item's column, no rule about smaller things. */
 function demoV4(): Record<string, unknown> {
-  return { ...DEMO, version: 4, units: DEMO.units.map((u) => ({ ...u, shelves: u.shelves.map((s) => ({ ...s, columns: v4Columns(s.columns) })) })), holding: v4Columns(DEMO.holding) };
+  const { freeStack: _free, ...settings } = DEMO.settings;
+  return { ...DEMO, settings, version: 4, units: DEMO.units.map((u) => ({ ...u, shelves: u.shelves.map((s) => ({ ...s, columns: v4Columns(s.columns) })) })), holding: v4Columns(DEMO.holding) };
 }
 /** Saved items that the demo room's own items match: the backpack exactly, the duffel bag with width and depth changed over. */
 const BACKPACK: Entry = { id: 't-backpack', label: 'Backpack', w: 12, d: 8, h: 18, color: '#9333ea' };
 const DUFFEL: Entry = { id: 't-duffel', label: 'Duffel bag', w: 11, d: 22, h: 11, color: '#65a30d' };
 /** Every item of a layout as [column id, place, item id, permanent ID]. */
-const places = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].flatMap((c) => (c.kind === 'item' ? [[c.id, c.x, c.items[0].id, c.items[0].ref]] : []));
+const places = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].flatMap((c) => (isItem(c.things[0]) ? [[c.id, c.x, itemsOf(c)[0].id, itemsOf(c)[0].ref]] : []));
 
 test.describe('what version 4 saved (one item to a column, no copies)', () => {
   test('from the browser: it opens in today’s shape, exact matches become copies, and the text from before is kept', async ({ page }) => {
@@ -313,8 +316,8 @@ test.describe('what version 4 saved (one item to a column, no copies)', () => {
       const linked = everyItem(l).map((x) => [x.label, x.link]);
       expect(linked).toEqual([['Monitor (boxed)', undefined], ['Backpack', 't-backpack'], ['Work laptop', undefined], ['Spare laptop', undefined], ['Duffel bag', 't-duffel'], ['Printer', undefined]]);
       // the duffel bag was turned the old way (its own width and depth changed over): it is the saved size now, standing turned
-      const duffel = itemsOf(l.units[0].shelves[3].columns)[0];
-      expect([duffel.items[0].w, duffel.items[0].d, duffel.turned]).toEqual([11, 22, true]);
+      const duffel = itemCols(l.units[0].shelves[3].columns)[0];
+      expect([itemsOf(duffel)[0].w, itemsOf(duffel)[0].d, columnTurned(duffel)]).toEqual([11, 22, true]);
     });
     // nothing moved, so nothing is wrong that was not
     await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
@@ -385,8 +388,8 @@ test.describe('what version 4 saved (one item to a column, no copies)', () => {
     const library = await savedLibrary(page);
     expect(library.map((e) => [e.id === 't-here', e.label, e.stacks])).toEqual([[true, 'Paper ream', true], [false, 'Lamp', undefined]]);
     await expectSaved(page, (l) => {
-      const cols = itemsOf(l.units[2].shelves[2].columns);
-      expect(cols.map((c) => c.items.map((x) => x.link))).toEqual([['t-here', 't-here', 't-here'], [library[1].id]]);
+      const cols = itemCols(l.units[2].shelves[2].columns);
+      expect(cols.map((c) => itemsOf(c).map((x) => x.link))).toEqual([['t-here', 't-here', 't-here'], [library[1].id]]);
     });
     await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
     await expect(tally(page, 'Paper ream')).toHaveText('3');
@@ -477,9 +480,9 @@ test.describe('changing a saved item that has copies', () => {
     await expect(dialogs(page)).toHaveCount(0);
     await expect(toastText(page).last()).toHaveText('This one no longer follows “Paper ream” in Custom: it is an item of its own now. The other 4 copies did not change. It was taken off the stack and stands beside it.');
     await expectSaved(page, (l) => {
-      const cols = itemsOf(l.units[2].shelves[2].columns);
-      expect(cols.map((c) => c.items.map((x) => [x.ref, x.h, x.link]))).toContainEqual([['I-009', 5, undefined]]);
-      expect(cols.map((c) => c.items.length).sort((a, b) => a - b)).toEqual([1, 1, 2]);
+      const cols = itemCols(l.units[2].shelves[2].columns);
+      expect(cols.map((c) => itemsOf(c).map((x) => [x.ref, x.h, x.link]))).toContainEqual([['I-009', 5, undefined]]);
+      expect(cols.map((c) => itemsOf(c).length).sort((a, b) => a - b)).toEqual([1, 1, 2]);
     });
     expect((await savedLibrary(page))[0]).toEqual(REAM);
     await expect(inspector(page).locator('.link-note')).toHaveCount(0);
@@ -488,7 +491,7 @@ test.describe('changing a saved item that has copies', () => {
     // that was a change to this layout: Ctrl+Z makes it a copy on the stack again
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+z');
-    await expectSaved(page, (l) => expect(itemsOf(l.units[2].shelves[2].columns).map((c) => c.items.map((x) => x.link))).toEqual([['t-ream', 't-ream', 't-ream'], ['t-lamp']]));
+    await expectSaved(page, (l) => expect(itemCols(l.units[2].shelves[2].columns).map((c) => itemsOf(c).map((x) => x.link))).toEqual([['t-ream', 't-ream', 't-ream'], ['t-lamp']]));
   });
 
   test('a copy’s name asks when the field is left; one that would make it another saved item can only be "Only this one"; Cancel changes nothing', async ({ page }) => {

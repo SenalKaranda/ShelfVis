@@ -4,6 +4,7 @@ import {
 } from './helpers';
 import type { Layout } from '../src/model/types';
 import demoV1 from './fixtures/demo-v1.shelfvis.json' with { type: 'json' };
+import { binsOf, itemsOf, isItem } from '../src/model/rules';
 
 const binId = (page: Page) => inspector(page).locator('.bin-id');
 const locCode = (page: Page) => inspector(page).locator('.loc-code');
@@ -11,7 +12,7 @@ const holdCard = (page: Page) => page.locator('.hold-card');
 
 /** Every ID stored in a layout, in reading order. */
 const refs = (l: Layout) =>
-  [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].flatMap((c) => (c.kind === 'item' ? [c.items[0].ref] : c.bins.map((b) => b.ref)));
+  [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].flatMap((c) => (isItem(c.things[0]) ? [itemsOf(c)[0].ref] : binsOf(c).map((b) => b.ref)));
 
 async function find(page: Page, query: string) {
   await page.getByRole('searchbox', { name: 'Search bins and items' }).fill(query);

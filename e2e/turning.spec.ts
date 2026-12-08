@@ -3,19 +3,21 @@ import { binTypes, emptyBins, type BinRegistry, type MyBin } from '../src/model/
 import { defaultLayout } from '../src/model/defaults';
 import { addBin } from '../src/model/ops';
 import { bare, sized } from '../src/model/sized';
-import type { Layout, SizedLayout, StackColumn } from '../src/model/types';
+import type { Layout, SizedLayout, Column } from '../src/model/types';
 import demoFile from './fixtures/demo.shelfvis.json' with { type: 'json' };
 import {
   addCard, addCards, addFilter, addGroup, binRow, binsSection, centre, chooseFile, customBins, DEMO, DEMO_BINS, DEMO_FILE, DEMO_V3, depthStrip, depthToggle, dialogs, downloadFrom,
   dragTo, expect, expectSaved, inspector, openBackupTab, openEmpty, openFresh, openSetup, openWith, savedBins, savedLayout, savedStore, setup, stageBins, stageColumns, test,
   toastText, VIEW_KEY,
 } from './helpers';
+import { binsOf, itemsOf, isBin, isItem, columnTurned } from '../src/model/rules';
+import { inColumn, isStack } from '../src/model/testing';
 
 const TOTE: MyBin = { id: 'mb-tote', code: 'TOTE', name: 'Grey tote', w: 15, d: 11, h: 6, overlap: 0.5, color: '#475569' };
 
 /** The stacks on Unit 1 › Tier 3 (the shelf a new room opens on), left to right. */
-const stacks = (l: Layout): StackColumn[] => l.units[0].shelves[1].columns.filter((c): c is StackColumn => c.kind === 'stack').sort((a, b) => a.x - b.x);
-const sizes = (l: Layout) => stacks(l).map((c) => c.bins.map((b) => b.typeId));
+const stacks = (l: Layout): Column[] => l.units[0].shelves[1].columns.filter((c): c is Column => isBin(c.things[0])).sort((a, b) => a.x - b.x);
+const sizes = (l: Layout) => stacks(l).map((c) => binsOf(c).map((b) => b.typeId));
 const checklist = (page: Page) => page.getByRole('group', { name: 'Bins shown under Add' });
 const problems = (page: Page) => page.locator('.rail-problems .problems li.error');
 const pane = (page: Page) => dialogs(page).locator('.export-pane');
@@ -196,7 +198,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await expect(inspector(page)).toContainText('S22L bin · IKEA SAMLA · 11.25×15.5×11.5 in · turned');
     await expect(inspector(page).locator('[data-turned-note]')).toHaveText('Turned: 11.25″ across the front, 15.5″ deep.');
     expect(await width()).toBeLessThan(wide);
-    await expectSaved(page, (l) => expect(stacks(l)[0].turned).toBe(true));
+    await expectSaved(page, (l) => expect(columnTurned(stacks(l)[0])).toBe(true));
     await expect(page.locator('.rail-problems')).toContainText('Everything fits');
 
     // R turns it back, and again (a plain key is the drawing's: the bin is clicked, so focus is no longer on the button)
@@ -212,7 +214,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await expect(col).not.toHaveAttribute('data-turned', '');
     await page.keyboard.press('Control+Shift+z');
     await expect(col).toHaveAttribute('data-turned', '');
-    await expectSaved(page, (l) => expect(stacks(l)[0].turned).toBe(true));
+    await expectSaved(page, (l) => expect(columnTurned(stacks(l)[0])).toBe(true));
 
     await page.reload();
     await expect(stageColumns(page).first()).toHaveAttribute('data-turned', '');
@@ -236,7 +238,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await expectSaved(page, (l) => {
       expect(stacks(l)).toHaveLength(1);
       expect(stacks(l)[0]).toMatchObject({ turned: true });
-      expect(stacks(l)[0].bins).toHaveLength(2);
+      expect(stacks(l)[0].things).toHaveLength(2);
     });
     // it is not a problem, only a note
     await expect(page.locator('.rail-problems')).toContainText('Everything fits');
@@ -265,9 +267,9 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await inspector(page).getByRole('button', { name: 'Rotate' }).click();
     // the item keeps its own size; it is its place on the shelf that is marked turned
     await expect(inspector(page).getByLabel('Width')).toHaveValue('20');
-    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.items[0].w, c.items[0].d, c.turned])).toEqual([[20, 7, true]]));
+    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => isItem(c.things[0]) && [itemsOf(c)[0].w, itemsOf(c)[0].d, columnTurned(c) || undefined])).toEqual([[20, 7, true]]));
     await page.keyboard.press('Control+z');
-    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.items[0].w, c.turned])).toEqual([[20, undefined]]));
+    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => isItem(c.things[0]) && [itemsOf(c)[0].w, columnTurned(c) || undefined])).toEqual([[20, undefined]]));
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
@@ -285,7 +287,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await expect(toastText(page).last()).toHaveText('Turned the 30230 bin to fit: this shelf is 10" deep. Rotate (R) turns it back.');
     await expect(stageColumns(page).first()).toHaveAttribute('data-turned', '');
     await expect(inspector(page)).toContainText('30230 bin · AkroBins · 10.875×5.5×5 in · turned');
-    await expectSaved(page, (l) => expect(stacks(l).map((c) => [c.bins[0].typeId, !!c.turned, c.x])).toEqual([['akro-30230', true, 0]]));
+    await expectSaved(page, (l) => expect(stacks(l).map((c) => [binsOf(c)[0].typeId, columnTurned(c), c.x])).toEqual([['akro-30230', true, 0]]));
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
@@ -297,14 +299,14 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await page.mouse.up();
     await expect(stageColumns(page)).toHaveCount(2);
     await expect(toastText(page).last()).toHaveText('Turned the 30230 bin to fit: this shelf is 10" deep. Rotate (R) turns it back.');
-    await expectSaved(page, (l) => expect(stacks(l).map((c) => !!c.turned)).toEqual([true, true]));
+    await expectSaved(page, (l) => expect(stacks(l).map((c) => columnTurned(c))).toEqual([true, true]));
     await expect(page.locator('.rail-problems')).toContainText('Everything fits');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
     // a size that fits as it is listed is not turned; one that fits neither way is refused as ever
     await addCard(page, '30210').click();
-    await expectSaved(page, (l) => expect(stacks(l).map((c) => `${c.bins[0].typeId} ${c.turned ? 'turned' : 'as listed'}`).sort((x, y) => x.localeCompare(y))).toEqual(['akro-30210 as listed', 'akro-30230 turned', 'akro-30230 turned']));
+    await expectSaved(page, (l) => expect(stacks(l).map((c) => `${binsOf(c)[0].typeId} ${columnTurned(c) ? 'turned' : 'as listed'}`).sort((x, y) => x.localeCompare(y))).toEqual(['akro-30210 as listed', 'akro-30230 turned', 'akro-30230 turned']));
     await addCard(page, '30270').click();
     await expect(toastText(page).last()).toContainText('Too deep');
     await expect(stageColumns(page)).toHaveCount(3);
@@ -316,7 +318,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await page.reload();
     await page.locator('.rail-custom .custom-row').first().click();
     await expect(toastText(page).last()).toHaveText('Turned the Monitor to fit: this shelf is 10" deep. Rotate (R) turns it back.');
-    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => c.kind === 'item' && [c.items[0].w, c.items[0].d, c.turned, c.items[0].link])).toEqual([[8, 20, true, 't-monitor']]));
+    await expectSaved(page, (l) => expect(l.units[0].shelves[1].columns.map((c) => isItem(c.things[0]) && [itemsOf(c)[0].w, itemsOf(c)[0].d, columnTurned(c) || undefined, itemsOf(c)[0].link])).toEqual([[8, 20, true, 't-monitor']]));
   });
 
   test('turned sizes are what the depth strip, holding, search and every export show, and each says "turned"', async ({ page }) => {
@@ -355,7 +357,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     const file = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download this layout (.json)' }).click());
     const saved = JSON.parse(file.text) as Layout;
     expect(saved.version).toBe(5);
-    expect(stacks(saved).map((c) => !!c.turned)).toEqual([true, false]);
+    expect(stacks(saved).map((c) => columnTurned(c))).toEqual([true, false]);
     // the printed list
     await page.getByRole('tab', { name: 'Picture / print' }).click();
     await page.evaluate(() => (window.print = () => {}));
@@ -367,7 +369,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await stageBins(page).first().click();
     await inspector(page).getByRole('button', { name: 'Holding' }).click();
     await expect(page.locator('.hold-card')).toContainText('S22L, turned');
-    await expectSaved(page, (l) => expect(l.holding.map((c) => c.kind === 'stack' && !!c.turned)).toEqual([true]));
+    await expectSaved(page, (l) => expect(l.holding.map((c) => isBin(c.things[0]) && columnTurned(c))).toEqual([true]));
   });
 });
 
@@ -556,7 +558,7 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
 /** Every stack as [id, place, [bin id, permanent ID, size]…]; version 3 names the size on the stack. */
 const shape = (l: Layout) =>
   [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].map((c) =>
-    c.kind === 'stack' ? [c.id, c.x, ...c.bins.map((b) => [b.id, b.ref, b.typeId ?? (c as { typeId?: string }).typeId])] : [c.id, c.x, (c.items?.[0] ?? (c as unknown as { item: { ref: string } }).item).ref],
+    isStack(c) ? [c.id, c.x, ...inColumn(c).map((b) => [b.id, b.ref, b.typeId ?? (c as { typeId?: string }).typeId])] : [c.id, c.x, inColumn(c)[0].ref],
   );
 test.describe('data from before a bin carried its own size (layout version 3)', () => {
 

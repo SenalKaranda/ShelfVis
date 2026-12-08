@@ -5,7 +5,7 @@
  */
 import type { Page } from '@playwright/test';
 import { binTypes } from '../src/model/bins';
-import { validateLayout } from '../src/model/rules';
+import { itemsOf, isItem, validateLayout } from '../src/model/rules';
 import { sized } from '../src/model/sized';
 import type { Layout } from '../src/model/types';
 import {
@@ -352,7 +352,7 @@ test.describe('dragging out of a scrolled rail', () => {
     await page.mouse.move(to.x, to.y, { steps: 6 });
     await page.mouse.up();
     await expect(toastText(page).last()).toHaveText('Added to Unit 4 › Tier 1');
-    await expectSaved(page, (l) => expect(l.units[3].shelves[3].columns.map((c) => c.kind === 'item' && c.items[0].label)).toEqual(['Thing F']));
+    await expectSaved(page, (l) => expect(l.units[3].shelves[3].columns.map((c) => isItem(c.things[0]) && itemsOf(c)[0].label)).toEqual(['Thing F']));
     await expectShelf(page, 'Unit 3', 'T2');
   });
 });

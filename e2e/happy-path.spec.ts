@@ -2,6 +2,7 @@ import {
   addBinButton, addCards, binCount, binsSection, centre, customBins, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, addCard,
 } from './helpers';
+import { binsOf, isBin } from '../src/model/rules';
 
 test.describe('a room of one unit', () => {
   test('one unit takes the width of the rail; "New layout" copies its shelves; more units are added in Rack setup', async ({ page }) => {
@@ -192,7 +193,7 @@ test.describe('placement rules', () => {
 });
 
 /** Unit 1 › T3 as [left edge, bins in the stack] per column. */
-const shape = (l: typeof DEMO) => l.units[0].shelves[1].columns.map((c) => (c.kind === 'stack' ? [c.x, c.bins.length] : [c.x, 'item']));
+const shape = (l: typeof DEMO) => l.units[0].shelves[1].columns.map((c) => (isBin(c.things[0]) ? [c.x, binsOf(c).length] : [c.x, 'item']));
 
 /** Left edges (inches) of everything on Unit 2 › T3. */
 const lefts = (l: typeof DEMO) => l.units[1].shelves[1].columns.map((c) => c.x);
@@ -219,7 +220,7 @@ test.describe('working on a shelf', () => {
     await expect(inspector(page).locator('.chip-item')).toHaveCount(4);
     await expectSaved(page, (l) => {
       const col = l.units[0].shelves[1].columns[0];
-      expect(col.kind === 'stack' && col.bins[0].contents).toBe('Switch\nAccess point\nHDMI cables\nUSB-C dongles');
+      expect(isBin(col.things[0]) && binsOf(col)[0].contents).toBe('Switch\nAccess point\nHDMI cables\nUSB-C dongles');
     });
   });
 
@@ -233,7 +234,7 @@ test.describe('working on a shelf', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.stage-host svg')).toContainText('Spare screws');
     await expectSaved(page, (l) => {
-      const labels = l.units[1].shelves[1].columns.flatMap((c) => (c.kind === 'stack' ? c.bins.map((b) => b.label) : []));
+      const labels = l.units[1].shelves[1].columns.flatMap((c) => (isBin(c.things[0]) ? binsOf(c).map((b) => b.label) : []));
       expect(labels).toContain('Spare screws');
     });
   });

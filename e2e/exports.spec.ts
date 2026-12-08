@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { DEMO, DEMO_FILE, dialogs, expect, openWith, readDownload, test } from './helpers';
 import type { Layout } from '../src/model/types';
+import { binsOf, isBin } from '../src/model/rules';
 
 /** Click a button that starts a download and return the file's bytes. */
 async function grab(page: Page, button: string): Promise<{ name: string; bytes: Uint8Array; text: string }> {
@@ -64,7 +65,7 @@ test.describe('exports', () => {
     const saved = JSON.parse(json.text);
     expect(saved.units).toEqual(DEMO.units);
     // a layout has no bin sizes of its own, so its file carries the ones it uses, with how many are owned
-    const used = new Set([...DEMO.units.flatMap((u) => u.shelves.flatMap((sh) => sh.columns)), ...DEMO.holding].flatMap((c) => (c.kind === 'stack' ? [c.bins[0].typeId] : [])));
+    const used = new Set([...DEMO.units.flatMap((u) => u.shelves.flatMap((sh) => sh.columns)), ...DEMO.holding].flatMap((c) => (isBin(c.things[0]) ? [binsOf(c)[0].typeId] : [])));
     expect(saved.binTypes).toEqual(JSON.parse(DEMO_FILE).binTypes.filter((t: { id: string }) => used.has(t.id)));
     expect(saved.binTypes.find((t: { code: string }) => t.code === 'XL')).toMatchObject({ id: 'rs-xl', w: 16.5, d: 14.75, h: 7, owned: 6 });
     expect(saved.holding).toEqual(DEMO.holding);

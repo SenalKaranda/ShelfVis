@@ -4,6 +4,7 @@ import { defaultLayout } from '../src/model/defaults';
 import { migrate } from '../src/model/migrate';
 import type { Layout } from '../src/model/types';
 import demoLayout from './fixtures/demo.shelfvis.json' with { type: 'json' };
+import { binsOf, isBin } from '../src/model/rules';
 
 /** Keys the app keeps in localStorage. */
 export const STORE_KEY = 'shelfvis.v1';
@@ -229,7 +230,7 @@ export async function expectSaved(page: Page, check: (l: Layout) => void) {
 
 /** How many bins are on shelves (custom items are not counted). */
 export const binCount = (l: Layout) =>
-  l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.reduce((k, c) => k + (c.kind === 'stack' ? c.bins.length : 0), 0), 0), 0);
+  l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.reduce((k, c) => k + (isBin(c.things[0]) ? binsOf(c).length : 0), 0), 0), 0);
 
 /** Screen pixels per inch of the shelf drawing. */
 export function pxPerInch(page: Page): Promise<number> {

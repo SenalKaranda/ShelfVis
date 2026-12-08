@@ -13,6 +13,7 @@ import {
   toastText, TOTE, VIEW_KEY,
 } from './helpers';
 import demoV2 from './fixtures/demo-v2.shelfvis.json' with { type: 'json' };
+import { binsOf, isBin } from '../src/model/rules';
 
 const checklist = (page: Page) => page.getByRole('group', { name: 'Bins shown under Add' });
 const banner = (page: Page) => page.getByLabel('What happened to your bin sizes');
@@ -21,7 +22,7 @@ const importInput = (page: Page) => dialogs(page).getByLabel('File to import');
 const planned = (page: Page, code: string) => addCard(page, code).locator('.bin-card-n');
 const columns = (l: Layout): Column[] => [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding];
 /** Every stack as [size, where along the shelf, the permanent IDs of its bins]. An older layout names the size on the stack, not on its bins. */
-const stacks = (l: Layout) => columns(l).flatMap((c) => (c.kind === 'stack' ? [[c.bins[0].typeId ?? (c as { typeId?: string }).typeId, c.x, c.bins.map((b) => `${b.id} ${b.ref}`).join(',')]] : []));
+const stacks = (l: Layout) => columns(l).flatMap((c) => (isBin(c.things[0]) ? [[binsOf(c)[0].typeId ?? (c as { typeId?: string }).typeId, c.x, binsOf(c).map((b) => `${b.id} ${b.ref}`).join(',')]] : []));
 
 /** "New layout (same shelves)": an empty copy of the room, which is then the one that is open. */
 async function newLayout(page: Page, name = 'Layout 2') {
@@ -90,7 +91,7 @@ test.describe('ADD', () => {
     await stageBins(page).filter({ hasText: '30239' }).click();
     await expect(inspector(page)).toContainText('30239 bin · AkroBins · 8.25×10.875×7 in');
     await page.keyboard.press('Escape');
-    await expectSaved(page, (l) => expect(l.units[2].shelves[2].columns.map((c) => c.kind === 'stack' && c.bins[0].typeId)).toEqual(['akro-30239', 'rs-xl', TOTE.id]));
+    await expectSaved(page, (l) => expect(l.units[2].shelves[2].columns.map((c) => isBin(c.things[0]) && binsOf(c)[0].typeId)).toEqual(['akro-30239', 'rs-xl', TOTE.id]));
 
     // it is a preference of this browser, not of the layout: the same in another layout, and after a reload
     await expect(async () => {
@@ -180,7 +181,7 @@ test.describe('Custom bins', () => {
       expect(layouts).toHaveLength(2);
       for (const l of layouts) {
         expect('binTypes' in l).toBe(false);
-        expect(l.units[2].shelves[2].columns.map((c) => c.kind === 'stack' && c.bins[0].typeId)).toEqual([bins.mine[0].id]);
+        expect(l.units[2].shelves[2].columns.map((c) => isBin(c.things[0]) && binsOf(c)[0].typeId)).toEqual([bins.mine[0].id]);
       }
     }).toPass();
   });
@@ -702,7 +703,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await expect(stageBins(page)).toHaveCount(2);
     await expectSaved(page, (l) => {
       const cols = l.units[2].shelves[0].columns;
-      expect(cols.map((c) => (c.kind === 'stack' ? [c.bins[0].typeId, c.bins.length] : null))).toEqual([[crate.id, 2]]);
+      expect(cols.map((c) => (isBin(c.things[0]) ? [binsOf(c)[0].typeId, binsOf(c).length] : null))).toEqual([[crate.id, 2]]);
     });
     // and are counted, out of how many are owned once that is said
     await expect(planned(page, 'CRATE')).toHaveText('2');
@@ -800,7 +801,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await page.mouse.up();
     await expect(toastText(page).last()).toHaveText('Added to Unit 4 › Tier 1');
     await expectShelf(page, 'Unit 3', 'T2');
-    await expectSaved(page, (l) => expect(l.units[3].shelves[3].columns.map((c) => c.kind === 'stack' && c.bins[0].typeId)).toEqual([TOTE.id]));
+    await expectSaved(page, (l) => expect(l.units[3].shelves[3].columns.map((c) => isBin(c.things[0]) && binsOf(c)[0].typeId)).toEqual([TOTE.id]));
 
     // onto the shelf in view, where it is dropped
     const front = (await page.locator('.stage-host [data-front]').boundingBox())!;

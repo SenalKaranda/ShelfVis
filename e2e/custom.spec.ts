@@ -4,10 +4,11 @@
  * its own, that takes its name, size and colour from the saved item (see copies.spec.ts).
  */
 import type { Page } from '@playwright/test';
-import type { ItemColumn } from '../src/model/types';
+import type { Column } from '../src/model/types';
 import {
   centre, DEMO, customNew, railSearch, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
 } from './helpers';
+import { itemsOf, isItem } from '../src/model/rules';
 
 const LIBRARY_KEY = 'shelfvis.custom.v1';
 const MONITOR = { id: 't-monitor', label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488' };
@@ -21,7 +22,7 @@ const entry = (page: Page, label: string) => custom(page).getByRole('button', { 
 const names = (page: Page) => custom(page).locator('.custom-name');
 const savedLibrary = (page: Page): Promise<Entry[]> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Entry[], LIBRARY_KEY);
 /** The custom items of a saved shelf, left to right. */
-const itemsOn = (columns: { kind: string }[]) => (columns.filter((c) => c.kind === 'item') as ItemColumn[]).sort((a, b) => a.x - b.x);
+const itemsOn = (columns: Column[]) => columns.filter((c) => isItem(c.things[0])).sort((a, b) => a.x - b.x);
 
 /** Open the demo room in a browser that already has these saved items. */
 async function openWithLibrary(page: Page, library: Entry[]) {
@@ -131,9 +132,9 @@ test.describe('the Custom library', () => {
     await expectSaved(page, (l) => {
       const placed = itemsOn(l.units[2].shelves[2].columns);
       // two copies, each with an ID of its own, side by side on the floor (this item's copies do not stack)
-      expect(placed.map((c) => [c.items[0].label, c.items[0].link])).toEqual([['Work laptop', 't-laptop'], ['Work laptop', 't-laptop']]);
-      expect(placed.map((c) => c.items[0].ref)).toEqual(['I-007', 'I-008']);
-      expect(placed[0].items[0]).toMatchObject({ w: 14, d: 10, h: 1, color: '#475569' });
+      expect(placed.map((c) => [itemsOf(c)[0].label, itemsOf(c)[0].link])).toEqual([['Work laptop', 't-laptop'], ['Work laptop', 't-laptop']]);
+      expect(placed.map((c) => itemsOf(c)[0].ref)).toEqual(['I-007', 'I-008']);
+      expect(itemsOf(placed[0])[0]).toMatchObject({ w: 14, d: 10, h: 1, color: '#475569' });
       expect(placed[1].x).toBeGreaterThanOrEqual(placed[0].x + 14);
       expect(l.units[2].shelves[2].columns).toHaveLength(2);
     });
@@ -166,7 +167,7 @@ test.describe('the Custom library', () => {
     await expect(inspector(page).locator('.title-input')).toHaveValue('Dell 27in monitor');
     await expectSaved(page, (l) => {
       const [monitor] = itemsOn(l.units[2].shelves[2].columns);
-      expect(monitor.items[0]).toMatchObject({ label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488', ref: 'I-007', link: 't-monitor' });
+      expect(itemsOf(monitor)[0]).toMatchObject({ label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488', ref: 'I-007', link: 't-monitor' });
       expect(Math.abs(monitor.x - 28)).toBeLessThanOrEqual(0.5);
     });
 
@@ -176,7 +177,7 @@ test.describe('the Custom library', () => {
     await page.mouse.up();
     await expect(toastText(page).last()).toHaveText('Added to Unit 4 › Tier 1');
     await expectShelf(page, 'Unit 3', 'T2');
-    await expectSaved(page, (l) => expect(itemsOn(l.units[3].shelves[3].columns).map((c) => c.items[0].label)).toEqual(['Work laptop']));
+    await expectSaved(page, (l) => expect(itemsOn(l.units[3].shelves[3].columns).map((c) => itemsOf(c)[0].label)).toEqual(['Work laptop']));
 
     // into holding
     const held = page.locator('.hold-card');
@@ -246,9 +247,9 @@ test.describe('the Custom library', () => {
     // the item itself is what it was, but for the link
     const saved = await savedLibrary(page);
     await expectSaved(page, (l) => {
-      const [was] = itemsOn(DEMO.units[0].shelves[0].columns).filter((c) => c.items[0].label === 'Backpack');
+      const [was] = itemsOn(DEMO.units[0].shelves[0].columns).filter((c) => itemsOf(c)[0].label === 'Backpack');
       const now = itemsOn(l.units[0].shelves[0].columns).find((c) => c.id === was.id)!;
-      expect(now).toEqual({ ...was, items: [{ ...was.items[0], link: saved[0].id }] });
+      expect(now).toEqual({ ...was, things: [{ ...was.things[0], link: saved[0].id }] });
     });
     // turned, it is still the saved item's copy: turning is where it stands, not what it is
     await inspector(page).getByRole('button', { name: 'Rotate' }).click();

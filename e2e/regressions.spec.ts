@@ -7,6 +7,7 @@ import {
   binCount, binRow, centre, DEMO, DEMO_BINS_TOTE, customNew, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   railSearch, savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, addCard,
 } from './helpers';
+import { itemsOf, isItem, columnTurned } from '../src/model/rules';
 
 const banner = (page: Page) => page.locator('.banner');
 const STALE = 'This layout was changed in another tab. Reload to see the latest.';
@@ -194,7 +195,7 @@ test.describe('dialogs', () => {
     await expect(stageColumns(page)).toHaveCount(1);
     await expectSaved(page, (l) => {
       const col = l.units[2].shelves[2].columns[0];
-      expect(col.kind === 'item' && col.items[0].w).toBe(9.5);
+      expect(isItem(col.things[0]) && itemsOf(col)[0].w).toBe(9.5);
     });
   });
 
@@ -297,7 +298,7 @@ test.describe('keyboard shortcuts', () => {
   test('R turns what is selected straight after a click on an inspector button, and is a letter in every kind of field', async ({ page }) => {
     const turned = async () => {
       const l = await savedLayout(page);
-      return l.units[0].shelves[1].columns.filter((c) => c.turned).length;
+      return l.units[0].shelves[1].columns.filter((c) => columnTurned(c)).length;
     };
     await stageBins(page).filter({ hasText: 'Mice' }).click();
     // the button is clicked, and keeps the focus: R still means the shelf

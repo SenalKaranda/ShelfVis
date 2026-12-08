@@ -9,6 +9,7 @@ import {
   addCard, addGroup, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
   SHELF, shelfSettings, stageBins, stageColumns, test, toastText, topBar,
 } from './helpers';
+import { binsOf, itemsOf, isBin, isItem } from '../src/model/rules';
 
 /** The smallest laptop the app is laid out for, and the usual one. */
 const LAPTOPS = [
@@ -260,7 +261,7 @@ test.describe('the depth strip', () => {
     await expect(page.locator('.drag-ghost')).toContainText('from the left');
     await page.mouse.up();
     await expectSaved(page, (l) => {
-      const added = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.bins[0].typeId === 'rs-l');
+      const added = l.units[1].shelves[1].columns.find((c) => isBin(c.things[0]) && binsOf(c)[0].typeId === 'rs-l');
       expect(added?.x).toBeGreaterThan(40);
       expect(added?.x).toBeLessThan(52);
     });
@@ -270,8 +271,8 @@ test.describe('the depth strip', () => {
     await expect(page.locator('.drag-ghost')).toContainText('Stack it here');
     await page.mouse.up();
     await expectSaved(page, (l) => {
-      const stack = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.bins[0].typeId === 'rs-mt');
-      expect(stack?.kind === 'stack' && stack.bins.length).toBe(2);
+      const stack = l.units[1].shelves[1].columns.find((c) => isBin(c.things[0]) && binsOf(c)[0].typeId === 'rs-mt');
+      expect(stack && binsOf(stack).length).toBe(2);
     });
   });
 });
@@ -881,7 +882,7 @@ test.describe('labels', () => {
     const long = 'Miscellaneous metric fasteners';
     await openWith(page, demoWith((l) => {
       const col = l.units[0].shelves[2].columns[0];
-      if (col.kind === 'stack') col.bins[0].label = long;
+      if (isBin(col.things[0])) binsOf(col)[0].label = long;
     }));
     await gotoShelf(page, SHELF.U1_T2);
     const first = stageBins(page).first();
@@ -901,7 +902,7 @@ test.describe('labels', () => {
 
   test('a bin without a label shows its type code, at a readable size', async ({ page }) => {
     await openWith(page, demoWith((l) => {
-      for (const c of l.units[0].shelves[2].columns) if (c.kind === 'stack') for (const b of c.bins) b.label = '';
+      for (const c of l.units[0].shelves[2].columns) if (isBin(c.things[0])) for (const b of binsOf(c)) b.label = '';
     }));
     await gotoShelf(page, SHELF.U1_T2);
     await expect(stageBins(page).first().locator('text').first()).toHaveText('S');
@@ -914,7 +915,7 @@ test.describe('labels', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openWith(page, demoWith((l) => {
       const col = l.units[0].shelves[2].columns[4];
-      if (col.kind === 'item') col.items[0].h = 0.5;
+      if (isItem(col.things[0])) itemsOf(col)[0].h = 0.5;
     }));
     await gotoShelf(page, SHELF.U1_T2);
     const laptop = stageColumns(page).filter({ hasText: 'Work laptop' });
