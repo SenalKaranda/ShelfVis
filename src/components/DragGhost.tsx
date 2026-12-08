@@ -10,7 +10,7 @@ export function DragGhost({ drag, layout }: { drag: DragUI; layout: SizedLayout 
   const target = drag.miniShelfId ? findShelf(layout, drag.miniShelfId) : null;
   return (
     <div className={'drag-ghost ' + (drag.result ? (drag.result.ok ? 'ok' : 'bad') : '')} style={{ left: drag.x + 16, top: drag.y + 18 }}>
-      <b>{drag.label}</b>
+      <b>{drag.label}{drag.turned && ', turned to fit'}</b>
       <span>
         {!drag.result
           ? 'Drop on the shelf, the room map, or Holding'

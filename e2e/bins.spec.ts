@@ -20,8 +20,8 @@ const pane = (page: Page) => dialogs(page).locator('.export-pane');
 const importInput = (page: Page) => dialogs(page).getByLabel('File to import');
 const planned = (page: Page, code: string) => addCard(page, code).locator('.bin-card-n');
 const columns = (l: Layout): Column[] => [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding];
-/** Every stack as [size, where along the shelf, the permanent IDs of its bins]. */
-const stacks = (l: Layout) => columns(l).flatMap((c) => (c.kind === 'stack' ? [[c.bins[0].typeId, c.x, c.bins.map((b) => `${b.id} ${b.ref}`).join(',')]] : []));
+/** Every stack as [size, where along the shelf, the permanent IDs of its bins]. An older layout names the size on the stack, not on its bins. */
+const stacks = (l: Layout) => columns(l).flatMap((c) => (c.kind === 'stack' ? [[c.bins[0].typeId ?? (c as { typeId?: string }).typeId, c.x, c.bins.map((b) => `${b.id} ${b.ref}`).join(',')]] : []));
 
 /** "New layout (same shelves)": an empty copy of the room, which is then the one that is open. */
 async function newLayout(page: Page, name = 'Layout 2') {
@@ -60,22 +60,25 @@ test.describe('ADD', () => {
     await place(page, 'TOTE');
     await expect(stageBins(page)).toHaveCount(3);
 
-    // someone who never chose sees both built-in lines; a size of their own is not ADD's to list
-    await expect(addFilter(page)).toHaveText('ReadySpace, AkroBins');
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
-    await expect(addCards(page)).toHaveCount(19);
+    // someone who never chose sees every built-in line; a size of their own is not ADD's to list
+    await expect(addFilter(page)).toHaveText('ReadySpace, AkroBins, IKEA SAMLA, Sterilite');
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace', 'AkroBins', 'IKEA SAMLA', 'Sterilite']);
+    await expect(addCards(page)).toHaveCount(43);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await addFilter(page).click();
     const boxes = checklist(page).getByRole('checkbox');
-    // the checklist has exactly two entries
-    await expect(boxes).toHaveCount(2);
-    await expect(checklist(page).locator('label')).toHaveText(['ReadySpace (7)', 'AkroBins (12)']);
+    // the checklist has one entry per line
+    await expect(boxes).toHaveCount(4);
+    await expect(checklist(page).locator('label')).toHaveText(['ReadySpace (7)', 'AkroBins (12)', 'IKEA SAMLA (8)', 'Sterilite (16)']);
     for (const box of await boxes.all()) await expect(box).toBeChecked();
     // the list stays open while boxes are ticked
+    await checklist(page).getByRole('checkbox', { name: 'IKEA SAMLA (8)' }).uncheck();
+    await checklist(page).getByRole('checkbox', { name: 'Sterilite (16)' }).uncheck();
+    await expect(addCards(page)).toHaveCount(19);
     await checklist(page).getByRole('checkbox', { name: 'AkroBins (12)' }).uncheck();
     await expect(checklist(page)).toBeVisible();
     await expect(addGroup(page, 'AkroBins')).toHaveCount(0);
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace']);
     await expect(addCards(page)).toHaveCount(7);
     await expect(addCard(page, '30239')).toHaveCount(0);
     // the AkroBin on the shelf is still there, and still an AkroBin
@@ -91,14 +94,14 @@ test.describe('ADD', () => {
 
     // it is a preference of this browser, not of the layout: the same in another layout, and after a reload
     await expect(async () => {
-      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false });
+      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false, samla: false, sterilite: false });
     }).toPass();
     await newLayout(page);
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace']);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await page.reload();
     await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace']);
     await switchTo(page, 'Demo storage room');
     await gotoShelf(page, SHELF.U3_T2);
     await expect(stageBins(page)).toHaveCount(3);
@@ -110,11 +113,11 @@ test.describe('ADD', () => {
     await page.keyboard.press('Escape');
     const add = page.getByRole('region', { name: 'Add bins' });
     await expect(addFilter(page)).toHaveText('Nothing ticked');
-    await expect(add.locator('.custom-empty')).toHaveText('No built-in line is ticked. Show ReadySpace or AkroBins.');
+    await expect(add.locator('.custom-empty')).toHaveText('No built-in line is ticked. Show ReadySpace, AkroBins, IKEA SAMLA or Sterilite.');
     await expect(addCards(page)).toHaveCount(0);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await add.getByRole('button', { name: 'ReadySpace', exact: true }).click();
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace']);
     await expect(addFilter(page)).toHaveText('ReadySpace');
     // ticking a line in the list brings its cards back just the same
     await addFilter(page).click();
@@ -410,7 +413,7 @@ test.describe('data from before bin sizes were built in', () => {
 
     // the layouts were saved again without sizes; every bin kept its place, its order and its ID
     const store = await savedStore(page);
-    expect(store.layouts.map((l) => [l.name, l.version, 'binTypes' in l])).toEqual([['Demo storage room', 3, false], ['Garage', 3, false]]);
+    expect(store.layouts.map((l) => [l.name, l.version, 'binTypes' in l])).toEqual([['Demo storage room', 4, false], ['Garage', 4, false]]);
     for (const [now, was] of [[store.layouts[0], room], [store.layouts[1], garage]] as const) {
       expect(stacks(now)).toEqual(stacks(was as unknown as Layout).map(([type, ...rest]) => [READYSPACE_IDS[type as string] ?? type, ...rest]));
       expect(now.lastRef).toEqual(was.lastRef);
@@ -495,7 +498,7 @@ test.describe('data from before bin sizes were built in', () => {
     }).toPass();
     // preferences are left alone, and so is the choice of what Add shows
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace', 'AkroBins', 'IKEA SAMLA', 'Sterilite']);
     await expect(planned(page, 'XL')).toHaveText('9/10');
   });
 
@@ -516,7 +519,7 @@ test.describe('data from before bin sizes were built in', () => {
     // 6 XL were owned here and in the file; the tote's 3 come with it
     expect(bins.owned).toEqual({ 'rs-xl': 6, 'rs-s': 20, 'bt-tote': 3 });
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(3);
+      expect(l.version).toBe(4);
       expect('binTypes' in l).toBe(false);
       expect(stacks(l)).toEqual(stacks(oldRoom() as unknown as Layout).map(([type, ...rest]) => [READYSPACE_IDS[type as string] ?? type, ...rest]));
     });
@@ -550,9 +553,9 @@ test.describe('files', () => {
     await openBackupTab(page);
     const file = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download full backup' }).click());
     const backup = JSON.parse(file.text) as BackupFile;
-    expect([backup.schema, backup.version]).toEqual(['shelfvis-backup', 2]);
+    expect([backup.schema, backup.version]).toEqual(['shelfvis-backup', 3]);
     expect(backup.bins).toEqual(here);
-    expect(backup.preferences.add).toEqual({ readyspace: true, akrobins: false });
+    expect(backup.preferences.add).toEqual({ readyspace: true, akrobins: false, samla: true, sterilite: true });
     expect(backup.layouts.map((l) => 'binTypes' in l)).toEqual([false]);
     const before = await savedStore(page);
 
@@ -567,7 +570,7 @@ test.describe('files', () => {
     expect(await savedBins(page)).toEqual(here);
     await expect(async () => expect(await savedStore(page)).toEqual(before)).toPass();
     // Add is as it was left: AkroBins unticked. The tote is under Custom, 2 of them owned
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace', 'IKEA SAMLA', 'Sterilite']);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await expect(planned(page, 'TOTE')).toHaveText('1/2');
     await expect(addCard(page, 'XL').locator('.glyph [fill="#dc2626"]').first()).toBeAttached();
@@ -591,7 +594,7 @@ test.describe('files', () => {
     await openBackupTab(page);
     const single = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download this layout (.json)' }).click());
     const saved = JSON.parse(single.text) as { version: number; binTypes: Array<{ id: string; code: string; w: number; owned: number | null }> };
-    expect(saved.version).toBe(3);
+    expect(saved.version).toBe(4);
     expect(saved.binTypes.map((t) => t.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS', 'TOTE']);
     expect(saved.binTypes.find((t) => t.code === 'TOTE')).toMatchObject({ id: TOTE.id, w: 15, owned: 2 });
     expect(saved.binTypes.find((t) => t.code === 'L')).toMatchObject({ id: 'rs-l', w: 8.25, owned: null });
@@ -685,7 +688,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     // under CUSTOM, not ADD
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['CRATE']);
     await expect(customBins(page).locator('.bin-card-dims')).toHaveText(['13×13.25×11']);
-    await expect(addCards(page)).toHaveCount(19);
+    await expect(addCards(page)).toHaveCount(43);
     await expect(addCard(page, 'CRATE')).toHaveAccessibleName('Add CRATE bin (Custom bins), 13 by 13.25 by 11 inches. 0 in the plan (0 on shelves, 0 in holding)');
     await expect(addCard(page, 'CRATE')).toHaveAttribute('title', /^Milk crate · Custom bins\n/);
 
@@ -859,17 +862,17 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await expect(page.locator('.layout-switch-name')).toHaveText('Demo storage room');
     // the tote is under CUSTOM and can be placed; what was said about the built-in lines still holds
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace']);
     await expect(addFilter(page)).toHaveText('ReadySpace');
     await addFilter(page).click();
-    await expect(checklist(page).getByRole('checkbox')).toHaveCount(2);
+    await expect(checklist(page).getByRole('checkbox')).toHaveCount(4);
     await page.keyboard.press('Escape');
     await gotoShelf(page, SHELF.U3_T2);
     await place(page, 'TOTE');
     await expect(stageBins(page)).toHaveCount(1);
     // what is saved from now on has no such flag
     await expect(async () => {
-      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false });
+      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false, samla: false, sterilite: false });
     }).toPass();
   });
 
@@ -877,7 +880,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     const here: BinRegistry = { mine: [TOTE], owned: { [TOTE.id]: 2 }, colors: {} };
     const made = buildBackup({ activeId: DEMO.id, layouts: [DEMO] }, here, [MONITOR], { theme: 'light', view: { shelfId: null, depth: false }, add: ALL_GROUPS }, new Date('2026-11-28T10:00:00Z'));
     const old = JSON.stringify({ ...made, preferences: { ...made.preferences, add: { readyspace: false, akrobins: true, mine: false } } });
-    expect(JSON.parse(old).version).toBe(2);
+    expect(JSON.parse(old).version).toBe(3);
 
     // a first visit: restored whole
     await page.goto('/');
@@ -887,7 +890,7 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await setup(page).getByRole('button', { name: 'Restore this backup' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Demo storage room');
     expect(await savedBins(page)).toEqual(here);
-    await expect(page.locator('.add-group-title')).toHaveText(['AkroBins']);
+    await expect(page.locator('.add-group-name')).toHaveText(['AkroBins']);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await expect(planned(page, 'TOTE')).toHaveText('0/2');
     await expect(customPanel(page).locator('.custom-name')).toHaveText(['Dell 27in monitor']);
@@ -895,13 +898,13 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     // over what is here: "Replace everything" takes its preferences too
     await showGroup(page, /^ReadySpace/, true);
     await showGroup(page, /^AkroBins/, false);
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace']);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace']);
     await openBackupTab(page);
     await chooseFile(importInput(page), 'shelfvis-backup-2026-11-28.json', old);
     await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Replace everything' }).click());
     await expect(toastText(page).last()).toContainText('Replaced everything with the backup (1 layout).');
     await page.keyboard.press('Escape');
-    await expect(page.locator('.add-group-title')).toHaveText(['AkroBins']);
+    await expect(page.locator('.add-group-name')).toHaveText(['AkroBins']);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     expect(await savedBins(page)).toEqual(here);
   });

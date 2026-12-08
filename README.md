@@ -143,7 +143,7 @@ Then:
 npm run e2e
 ```
 
-- The specs are in `e2e/`. They cover the setup, the everyday paths, bin sizes (built-in, Custom bins, older data), backups and the reminder, the exports, the layout rules (text size, nothing rescaling the drawing), and one test for each bug fixed so far.
+- The specs are in `e2e/`. They cover the setup, the everyday paths, bin sizes (built-in, Custom bins, older data), backups and the reminder, the exports, turning things and mixed stacks (with the two lines of lidded boxes and data from before them), the layout rules (text size, nothing rescaling the drawing), and one test for each bug fixed so far.
 - Each run makes its own build in `dist-e2e` and serves it on port 4317, so it does not disturb `npm run dev` or `npm run preview`.
 - Run one file or one test with `npm run e2e -- regressions` or `npm run e2e -- -g "two tabs"`.
 - To use a Chromium that is already on the machine instead of downloading one, set `PW_CHROMIUM_PATH` to its executable.

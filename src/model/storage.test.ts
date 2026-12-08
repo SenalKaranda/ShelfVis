@@ -371,3 +371,63 @@ describe('what changed for one layout whose sizes were taken in', () => {
     expect(c.problems).toBeLessThanOrEqual(new Set(all.map(problemKey)).size);
   });
 });
+
+const columnsOf = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding];
+
+describe('opening what version 3 saved: each bin takes the size its stack named', () => {
+  const { binTypes: _types, ...v3 } = demoV3;
+  const BINS: BinRegistry = { mine: [], owned: { 'rs-xl': 6, 'rs-s': 20 }, colors: {} };
+  type OldColumn = { id: string; kind: string; x: number; typeId?: string; bins?: Array<{ id: string; ref: string; label: string }> };
+  const oldColumns = (): OldColumn[] => [...v3.units.flatMap((u) => u.shelves.flatMap((s) => s.columns as OldColumn[])), ...(v3.holding as OldColumn[])];
+  let data: Map<string, string>;
+  beforeEach(() => {
+    data = fakeStorage();
+    data.set(STORE_KEY, JSON.stringify({ activeId: v3.id, layouts: [v3] }));
+    data.set(BINS_KEY, JSON.stringify(BINS));
+  });
+
+  it('the fixture is what version 3 wrote: the size on the stack, none on its bins', () => {
+    expect(v3.version).toBe(3);
+    const stacks = oldColumns().filter((c) => c.kind === 'stack');
+    expect(stacks.length).toBeGreaterThan(10);
+    expect(stacks.every((c) => typeof c.typeId === 'string' && c.bins!.every((b) => !('typeId' in b)))).toBe(true);
+  });
+
+  it('nothing is moved, renamed or renumbered: the same columns, places, bins, IDs and order', () => {
+    const r = loadEverything();
+    expect(r.skipped).toEqual([]);
+    expect(r.warning).toBeUndefined();
+    const [now] = r.store.layouts;
+    expect(now).toMatchObject({ id: v3.id, name: v3.name, version: 4, lastRef: v3.lastRef, updatedAt: v3.updatedAt });
+    const before = oldColumns();
+    const after = columnsOf(now);
+    expect(after.map((c) => [c.id, c.kind, c.x])).toEqual(before.map((c) => [c.id, c.kind, c.x]));
+    after.forEach((c, i) => {
+      if (c.kind !== 'stack') return;
+      expect('typeId' in c).toBe(false);
+      expect('turned' in c).toBe(false);
+      expect(c.bins.map((b) => [b.id, b.ref, b.label, b.typeId])).toEqual(before[i].bins!.map((b) => [b.id, b.ref, b.label, before[i].typeId]));
+    });
+  });
+
+  it('the layout stacks only identical bins, as it always did; its other rules are as they were', () => {
+    const [now] = loadEverything().store.layouts;
+    expect(now.settings).toEqual({ ...v3.settings, stacking: 'identical' });
+  });
+
+  it('everything still fits, and nothing is said: for its owner nothing changed', () => {
+    const r = loadEverything();
+    expect(validateLayout(sized(r.store.layouts[0], binTypes(r.bins))).filter((p) => p.level === 'error')).toEqual([]);
+    expect(readNotice()).toBeNull();
+    expect(r.bins).toEqual(BINS);
+  });
+
+  it('is written back once, in today’s shape, and the next visit has nothing to do', () => {
+    const r = loadEverything();
+    expect(stored(data).layouts[0].version).toBe(4);
+    expect(stored(data).layouts[0]).toEqual(r.store.layouts[0]);
+    const before = new Map(data);
+    expect(loadEverything().store).toEqual(r.store);
+    expect(data).toEqual(before);
+  });
+});

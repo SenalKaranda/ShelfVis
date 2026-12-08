@@ -465,6 +465,66 @@ describe('a single layout as a file', () => {
   });
 });
 
+describe('files from before a bin carried its own size (layout version 3, backup version 2)', () => {
+  const { binTypes: _types, ...v3 } = demoV3;
+  /** A full backup as the version before this one wrote it: version 2, its layouts version 3, two lines to choose from. */
+  const v2Backup = (add: Record<string, boolean> = { readyspace: true, akrobins: false }) => ({
+    schema: 'shelfvis-backup', version: 2, exportedAt: WHEN.toISOString(), activeId: v3.id, layouts: [v3],
+    bins: { mine: [], owned: { 'rs-xl': 6, 'rs-s': 20 }, colors: {} }, customLibrary: LIBRARY,
+    preferences: { theme: 'dark', view: { shelfId: null, depth: true }, add, units: 'in' },
+  });
+
+  it('a version-2 backup reads: its layouts come out in today’s shape, with every bin, ID and place as it was', () => {
+    const back = read(v2Backup());
+    expect(back.invalid).toEqual([]);
+    expect(back.resized).toEqual([]);
+    // (a layout in a backup keeps its time of last change; DEMO was read from a file, which stamps it)
+    expect(back.layouts.map((l) => ({ ...l, updatedAt: '' }))).toEqual([{ ...DEMO, updatedAt: '' }]);
+    expect(back.layouts[0].updatedAt).toBe(v3.updatedAt);
+    expect(back.layouts[0].version).toBe(4);
+    expect(back.layouts[0].settings.stacking).toBe('identical');
+    expect(places(back.layouts[0])).toEqual(places(v3 as unknown as Layout));
+    expect(untouched(back.layouts[0]).map((c) => (Array.isArray(c) ? c[0] : c))).toEqual(
+      (v3.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)) as Array<{ kind: string; typeId?: string; item?: { ref: string } }>).map((c) => (c.kind === 'stack' ? c.typeId : c.item!.ref)),
+    );
+    expect(back.bins.owned).toEqual({ 'rs-xl': 6, 'rs-s': 20 });
+    expect(errors(back.layouts[0], back.bins)).toEqual([]);
+  });
+
+  it('its checklist choice is kept, and the lines it had not heard of stay unticked; with no choice made, every line shows', () => {
+    expect(read(v2Backup()).preferences).toEqual({ theme: 'dark', view: { shelfId: null, depth: true }, add: { readyspace: true, akrobins: false, samla: false, sterilite: false }, units: 'in' });
+    expect(read(v2Backup({ readyspace: true, akrobins: true })).preferences!.add).toEqual(ALL_GROUPS);
+    // nothing was folded then: the file says nothing about it, and importing it leaves the headings as they are
+    expect('collapsed' in read(v2Backup()).preferences!).toBe(false);
+  });
+
+  it('a version-3 single-layout file imports the same way', () => {
+    const file = readImportFile(JSON.stringify(demoV3));
+    if (file.kind !== 'layout') throw new Error('not a layout');
+    expect(file.resized).toEqual([]);
+    expect({ ...file.layout, updatedAt: DEMO.updatedAt }).toEqual(DEMO);
+    const taken = takeLayout(emptyBins(), file.layout, file.types);
+    expect(taken.newBins).toEqual([]);
+    expect(errors(taken.layout, taken.bins)).toEqual([]);
+  });
+
+  it('which headings are folded travels in today’s backup, and only lines there are', () => {
+    const back = backupOf(twoLayouts(), BINS, LIBRARY, { ...PREFS, collapsed: ['sterilite', 'akrobins'] });
+    expect(back.preferences!.collapsed).toEqual(['akrobins', 'sterilite']);
+    const file = buildBackup(twoLayouts(), BINS, LIBRARY, PREFS, WHEN);
+    expect(read({ ...file, preferences: { ...PREFS, collapsed: ['sterilite', 'nonsense', 'sterilite', 7] } }).preferences!.collapsed).toEqual(['sterilite']);
+    expect(read({ ...file, preferences: { ...PREFS, collapsed: 'all' } }).preferences!.collapsed).toBeUndefined();
+  });
+
+  it('a layout of a newer version inside a backup is listed as unreadable; a newer backup is refused whole', () => {
+    const file = buildBackup(twoLayouts(), BINS, LIBRARY, PREFS, WHEN);
+    const back = read({ ...file, layouts: [{ ...file.layouts[0], version: 5 }, file.layouts[1]] });
+    expect(back.layouts.map((l) => l.name)).toEqual(['Demo storage room']);
+    expect(back.invalid[0].reason).toBe('This layout was saved by a newer version of ShelfVis (layout version 5; this one reads up to version 4). Reload the page to update, then try again.');
+    expect(failure(JSON.stringify({ ...DEMO, binTypes: demoV3.binTypes, version: 5 }))).toBe('This layout was saved by a newer version of ShelfVis (layout version 5; this one reads up to version 4). Reload the page to update, then try again.');
+  });
+});
+
 describe('names for imported layouts', () => {
   it('keeps a free name, and marks a taken one', () => {
     const taken = new Set(['garage', 'garage (imported)']);

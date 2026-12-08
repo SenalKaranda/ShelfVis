@@ -1,6 +1,7 @@
 import { expect, test as base, type Download, type Locator, type Page } from '@playwright/test';
 import { adoptTypes, emptyBins, type BinRegistry, type MyBin } from '../src/model/bins';
 import { defaultLayout } from '../src/model/defaults';
+import { migrate } from '../src/model/migrate';
 import type { Layout } from '../src/model/types';
 import demoLayout from './fixtures/demo.shelfvis.json' with { type: 'json' };
 
@@ -20,10 +21,16 @@ export const backedUp = (days: number, changes = false) => ({ lastBackupAt: new 
 
 const { binTypes: demoTypes, ...demoRoom } = demoLayout;
 /**
- * The demo room: 4 units × 4 shelves, bins and items on Unit 1 and Unit 2 › T3, one stack in holding.
- * Its bins are built-in ReadySpace sizes. This is the layout as the app keeps it: without bin sizes.
+ * The demo room as the fixture file has it, without its bin sizes: a layout of version 3, from
+ * before each bin carried its own size. Storage that holds it is brought up to date when the app opens.
  */
-export const DEMO = demoRoom as unknown as Layout;
+export const DEMO_V3 = demoRoom as unknown as Layout;
+/**
+ * The demo room: 4 units × 4 shelves, bins and items on Unit 1 and Unit 2 › T3, one stack in holding.
+ * Its bins are built-in ReadySpace sizes. This is the layout as the app keeps it today: the fixture
+ * brought up to date, without bin sizes.
+ */
+export const DEMO = migrate(structuredClone(demoRoom)) as unknown as Layout;
 /** What the demo room's file says about bins, as the registry holds it: 6 XL and 20 S are owned, no sizes of one's own. */
 export const DEMO_BINS: BinRegistry = adoptTypes(emptyBins(), demoTypes).registry;
 /** The demo room as a layout file: an exported layout carries the sizes it uses. */

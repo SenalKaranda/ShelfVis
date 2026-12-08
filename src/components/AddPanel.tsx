@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import type { AddGroups } from '../model/backup';
 import { CATALOG, type CatalogLine } from '../model/catalog';
@@ -68,7 +68,8 @@ export function AddPanel({ types, counts, shown, onShow, collapsed, onFold, hint
               <span className="bin-card-code">{t.code}</span>
               <span className="bin-card-n">{card.count}</span>
             </span>
-            <span className="bin-card-dims">{card.dims}</span>
+            {/* A long size ("23.125×16.625×5.875") goes on two lines, broken after a ×, never cut short. */}
+            <span className="bin-card-dims">{card.dims.split('×').map((n, i) => <Fragment key={i}>{i > 0 && <>×<wbr /></>}{n}</Fragment>)}</span>
           </button>
         );
       })}

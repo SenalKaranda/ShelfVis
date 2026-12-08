@@ -29,7 +29,7 @@ import { ShelfSettings } from './components/ShelfSettings';
 import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Toasts } from './components/Toasts';
 import { Menu, UnitSwitch } from './components/ui';
-import { addFromBackup, exportBackup, replaceWithBackup, takeLayout, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
+import { addFromBackup, exportBackup, parseCollapsed, replaceWithBackup, takeLayout, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
 import { addSize, adoptTypes, binTypes, binUsage, usedTypes, type BinRegistry, type MyBin } from './model/bins';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
@@ -392,7 +392,7 @@ export default function App() {
     railRef.current?.showProblems();
   }
 
-  const foldGroup = useCallback((group: CatalogLine['id'], folded: boolean) => setCollapsed((c) => (c.includes(group) === folded ? c : folded ? [...c, group] : c.filter((id) => id !== group))), []);
+  const foldGroup = useCallback((group: CatalogLine['id'], folded: boolean) => setCollapsed((c) => (c.includes(group) === folded ? c : parseCollapsed(folded ? [...c, group] : c.filter((id) => id !== group)))), []);
   const showGroup = useCallback((group: CatalogLine['id'], on: boolean) => setAddGroups((g) => (g[group] === on ? g : { ...g, [group]: on })), []);
 
   useShortcuts({

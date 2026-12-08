@@ -135,7 +135,7 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
         <section className="bin-group" key={line.id} aria-label={line.label}>
           <h4>{line.label} <span className="muted">built in: {line.bins.length} sizes, as the maker publishes them</span></h4>
           <BinTypeTable types={rows(line.id)} counts={counts} fixed
-            onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))} onCopy={copy} lids={{ said: sharesLidWith }} />
+            onOwned={(t, owned) => bins.set(setOwned(reg, t.id, owned))} onColor={(t, color) => bins.set(setColor(reg, t.id, color))} onCopy={copy} lids={line.bins.some((b) => b.lid) ? { said: sharesLidWith } : undefined} />
         </section>
       ))}
       <p className="hint">Built-in sizes cannot be changed. If your bin measures differently, <b>Copy to Custom bins</b> and correct the copy.</p>
@@ -390,20 +390,20 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
         </div>
         <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within {lenText(1)}. Dropped on a spot that is taken, a thing pushes its neighbours aside if the shelf has room for them all.</p>
       </div>
-      <h4>Labels &amp; codes</h4>
-      <div className="choices" role="radiogroup" aria-label="Labels and codes">
-        {CODE_STYLES.map((c) => (
-          <label key={c.value} className={'choice' + (s.codes === c.value ? ' on' : '')}>
-            <input type="radio" name="codes" checked={s.codes === c.value} onChange={() => api.commit(touch({ ...structuredClone(api.layout), settings: { ...s, codes: c.value } }))} />
-            <span><b>{c.label}</b><span className="hint">{c.hint}</span></span>
-          </label>
-        ))}
-      </div>
       <h4>Stacking</h4>
       <div className="choices" role="radiogroup" aria-label="Stacking">
         {STACKING.map((c) => (
           <label key={c.value} className={'choice' + (s.stacking === c.value ? ' on' : '')}>
             <input type="radio" name="stacking" checked={s.stacking === c.value} onChange={() => set({ stacking: c.value }, 'the stacking rule')} />
+            <span><b>{c.label}</b><span className="hint">{c.hint}</span></span>
+          </label>
+        ))}
+      </div>
+      <h4>Labels &amp; codes</h4>
+      <div className="choices" role="radiogroup" aria-label="Labels and codes">
+        {CODE_STYLES.map((c) => (
+          <label key={c.value} className={'choice' + (s.codes === c.value ? ' on' : '')}>
+            <input type="radio" name="codes" checked={s.codes === c.value} onChange={() => api.commit(touch({ ...structuredClone(api.layout), settings: { ...s, codes: c.value } }))} />
             <span><b>{c.label}</b><span className="hint">{c.hint}</span></span>
           </label>
         ))}

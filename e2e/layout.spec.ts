@@ -760,11 +760,11 @@ test.describe('the rail', () => {
       await page.setViewportSize(size);
       await openWith(page);
       const cards = addCards(page);
-      // the built-in sizes: 7 ReadySpace and 12 AkroBins, each group under its heading, the checklist above them
-      await expect(cards).toHaveCount(19);
-      await expect(rail(page).locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
+      // the built-in sizes: 7 ReadySpace, 12 AkroBins, 8 SAMLA and 16 Sterilite, each group under its heading, the checklist above them
+      await expect(cards).toHaveCount(43);
+      await expect(rail(page).locator('.add-group-name')).toHaveText(['ReadySpace', 'AkroBins', 'IKEA SAMLA', 'Sterilite']);
       const filter = (await rail(page).getByRole('button', { name: /^Bins shown under Add/ }).boundingBox())!;
-      expect(filter.y + filter.height).toBeLessThanOrEqual((await rail(page).locator('.add-group-title').first().boundingBox())!.y);
+      expect(filter.y + filter.height).toBeLessThanOrEqual((await rail(page).locator('.add-group-name').first().boundingBox())!.y);
       // every card is whole, inside the rail, with nothing on it cut short
       const r = (await rail(page).boundingBox())!;
       for (const card of await cards.all()) {
@@ -798,9 +798,9 @@ test.describe('the rail', () => {
     // the first row of cards is whole even here
     await expect(addCard(page, 'XL')).toBeInViewport({ ratio: 1 });
     // the title and the checklist stay where they are, and the last card can still be reached and used
-    await expect(addCard(page, '30270')).not.toBeInViewport();
+    await expect(addCard(page, '3938')).not.toBeInViewport();
     await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-    await expect(addCard(page, '30270')).toBeInViewport();
+    await expect(addCard(page, '3938')).toBeInViewport();
     await expect(rail(page).locator('.rail-add .rail-title')).toBeInViewport();
     await expect(rail(page).getByRole('button', { name: /^Bins shown under Add/ })).toBeInViewport();
     await gotoShelf(page, SHELF.U2_T2);

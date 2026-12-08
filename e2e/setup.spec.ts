@@ -17,7 +17,7 @@ const shape = (l: Layout) => l.units.map((u) => u.shelves.map((s) => [s.code, s.
 const mine = (reg: BinRegistry | null) => (reg?.mine ?? []).map((t) => [t.code, t.name, t.w, t.d, t.h, t.overlap]);
 const empty = (l: Layout) => l.holding.length === 0 && l.units.every((u) => u.shelves.every((s) => s.columns.length === 0));
 
-const BUILT_IN = 'Bins: the built-in ReadySpace and AkroBins sizes';
+const BUILT_IN = 'Bins: the built-in ReadySpace, AkroBins, IKEA SAMLA and Sterilite sizes';
 
 /** Type into a size field and leave it, as a person would. */
 async function type(page: Page, label: string, value: string) {
@@ -150,7 +150,7 @@ test.describe('first visit', () => {
       expect(l.name).toBe('Default');
       expect(shape(l)).toEqual([unit, unit]);
       expect('binTypes' in l).toBe(false);
-      expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position' });
+      expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position', stacking: 'identical' });
       expect(empty(l)).toBe(true);
     });
     expect((await savedStore(page)).layouts).toHaveLength(1);
@@ -228,13 +228,13 @@ test.describe('first visit', () => {
     const bins = await savedBins(page);
     expect(mine(bins)).toEqual([['TOTE', 'Grey tote', 15, 21.25, 12.5, 0]]);
     expect(bins!.owned).toEqual({});
-    // it is under CUSTOM, not ADD, whose checklist has the two built-in lines and nothing else
+    // it is under CUSTOM, not ADD, whose checklist has the built-in lines and nothing else
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
-    await expect(addCards(page)).toHaveCount(19);
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace', 'AkroBins', 'IKEA SAMLA', 'Sterilite']);
+    await expect(addCards(page)).toHaveCount(43);
     await expect(page.getByRole('region', { name: 'Add bins' }).getByText('TOTE')).toHaveCount(0);
     await addFilter(page).click();
-    await expect(page.getByRole('group', { name: 'Bins shown under Add' }).locator('label')).toHaveText(['ReadySpace (7)', 'AkroBins (12)']);
+    await expect(page.getByRole('group', { name: 'Bins shown under Add' }).locator('label')).toHaveText(['ReadySpace (7)', 'AkroBins (12)', 'IKEA SAMLA (8)', 'Sterilite (16)']);
     await page.keyboard.press('Escape');
   });
 
@@ -278,7 +278,7 @@ test.describe('bins of your own', () => {
 
   test('the step asks only for sizes that are not built in: nothing to pick from, just "Add a bin"', async ({ page }) => {
     const card = setup(page).getByRole('region', { name: 'Your bins' });
-    await expect(card.locator('.setup-lead')).toHaveText('ReadySpace and AkroBins sizes are built in; you’ll find them under Add. Add here only bins that aren’t in those lists: they appear under Custom, in every layout.');
+    await expect(card.locator('.setup-lead')).toHaveText('ReadySpace, AkroBins, IKEA SAMLA and Sterilite sizes are built in; you’ll find them under Add. Add here only bins that aren’t in those lists: they appear under Custom, in every layout.');
     await expect(binRows(page)).toHaveCount(0);
     // one plain button: no menu behind it, and no list of the makers' sizes anywhere
     await expect(card.getByRole('button')).toHaveText(['Add a bin']);
@@ -309,13 +309,13 @@ test.describe('bins of your own', () => {
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Default');
 
-    // both built-in lines are shown to someone new
-    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins']);
-    await expect(addFilter(page)).toHaveText('ReadySpace, AkroBins');
+    // every built-in line is shown to someone new
+    await expect(page.locator('.add-group-name')).toHaveText(['ReadySpace', 'AkroBins', 'IKEA SAMLA', 'Sterilite']);
+    await expect(addFilter(page)).toHaveText('ReadySpace, AkroBins, IKEA SAMLA, Sterilite');
     await expect(addGroup(page, 'ReadySpace').locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
     await expect(addGroup(page, 'AkroBins').locator('.bin-card-code')).toHaveText(['30210', '30220', '30224', '30230', '30234', '30235', '30239', '30240', '30250', '30255', '30260', '30270']);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
-    await expect(addCards(page)).toHaveCount(19);
+    await expect(addCards(page)).toHaveCount(43);
     const tote = (await savedBins(page))!.mine[0];
     expect([tote.code, tote.name, tote.w, tote.d, tote.h]).toEqual(['TOTE', 'Grey tote', 15, 21.25, 12.5]);
 
@@ -337,7 +337,7 @@ test.describe('bins of your own', () => {
     for (const code of ['30239', 'XL', 'TOTE']) await expect(addCard(page, code).locator('.bin-card-n')).toHaveText('1');
     await page.reload();
     await expect(stageBins(page)).toHaveCount(3);
-    await expect(addCards(page)).toHaveCount(19);
+    await expect(addCards(page)).toHaveCount(43);
     await expect(addCard(page, 'TOTE').locator('.bin-card-n')).toHaveText('1');
   });
 
@@ -565,7 +565,7 @@ test.describe('later', () => {
     expect(empty(fresh)).toBe(true);
     expect(fresh.lastRef).toEqual({ bin: 0, item: 0 });
     // the sizes under Add and Custom are the same ones, with the same number owned; the count is this layout's
-    await expect(addCards(page)).toHaveCount(19);
+    await expect(addCards(page)).toHaveCount(43);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     await expect(addCard(page, 'XL').locator('.bin-card-n')).toHaveText('0/6');
     // the first bin placed there is B-001 again, and the layout it came from is untouched

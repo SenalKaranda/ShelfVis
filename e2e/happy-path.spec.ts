@@ -155,7 +155,7 @@ test.describe('bin sizes', () => {
   test.beforeEach(({ page }) => openWith(page));
 
   test('a new size of one’s own appears under CUSTOM, not among the ADD cards', async ({ page }) => {
-    await expect(addCards(page)).toHaveCount(19);
+    await expect(addCards(page)).toHaveCount(43);
     await openSetup(page, 'Bins');
     for (let i = 0; i < 2; i++) await addBinButton(page).click();
     const codes = binsSection(page, 'Custom bins').getByRole('textbox', { name: 'Code' });
@@ -164,7 +164,7 @@ test.describe('bin sizes', () => {
     await expect(codes.nth(1)).toHaveValue('NEW2');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['NEW', 'NEW2']);
-    await expect(addCards(page)).toHaveCount(19);
+    await expect(addCards(page)).toHaveCount(43);
     await addCard(page, 'NEW2').click();
     await expectSaved(page, (l) => expect(binCount(l)).toBe(binCount(DEMO) + 1));
   });

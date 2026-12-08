@@ -255,7 +255,7 @@ test.describe('the Custom library', () => {
     // the item itself is what it was
     await expectSaved(page, (l) => expect(l.units[0].shelves[0].columns).toEqual(DEMO.units[0].shelves[0].columns));
     // resized, it is no longer the saved one
-    await inspector(page).getByRole('button', { name: 'Turn' }).click();
+    await inspector(page).getByRole('button', { name: 'Rotate' }).click();
     await expect(inspector(page).getByRole('button', { name: 'Save to Custom' })).toBeVisible();
   });
 

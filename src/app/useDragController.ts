@@ -25,6 +25,8 @@ export interface DragUI {
   faded: Set<string>;
   /** Depth of the thing being dragged, for the preview in the depth strip. */
   d: number;
+  /** Something new that would go in turned a quarter here, because it is too deep for this shelf the way it is listed. */
+  turned: boolean;
 }
 
 /**
@@ -127,7 +129,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
           s.spring = mini;
           if (mini) s.springTimer = window.setTimeout(() => now().nav.springOpen(mini), SPRING_OPEN_MS);
         }
-        setDrag({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: (s.payload === payload ? info : payloadInfo(L, s.payload) ?? info).d });
+        setDrag({ label: info.label, x: ev.clientX, y: ev.clientY, result: s.result, where: s.where, miniShelfId: mini, faded, d: (s.payload === payload ? info : payloadInfo(L, s.payload) ?? info).d, turned: s.payload !== payload });
       };
 
       const finish = (dropIt: boolean) => {

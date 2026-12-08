@@ -117,7 +117,7 @@ test.describe('not on a phone', () => {
 
 test.describe('the affiliation line', () => {
   test('is at the foot of the first-run setup, of Setup → Bins and of Help, and names the built-in lines', async ({ page }) => {
-    expect(AFFILIATION).toContain('(ReadySpace, AkroBins)');
+    expect(AFFILIATION).toContain('(ReadySpace, AkroBins, IKEA SAMLA, Sterilite)');
     await openFresh(page);
     await expect(setup(page).locator('.affiliation')).toHaveText(AFFILIATION);
     await openWith(page);

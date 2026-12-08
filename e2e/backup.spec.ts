@@ -57,7 +57,7 @@ test.describe('the full backup', () => {
     expect(file.name).toMatch(/^shelfvis-backup-\d{4}-\d{2}-\d{2}\.json$/);
     const backup = JSON.parse(file.text) as BackupFile;
     expect(backup.schema).toBe('shelfvis-backup');
-    expect(backup.version).toBe(2);
+    expect(backup.version).toBe(3);
     // the layouts have no bin sizes of their own: the file has the one registry they all use, and which groups Add shows
     expect(backup.bins).toEqual(DEMO_BINS);
     expect(backup.preferences).toMatchObject({ theme: 'dark', add: ALL_GROUPS });
@@ -263,8 +263,8 @@ test.describe('importing a full backup', () => {
     await expect(says).toHaveText('This file is not valid JSON.');
     await chooseFile(importInput(page), 'other.json', '{"schema":"something-else"}');
     await expect(says).toHaveText('This is not a ShelfVis file: it is neither a full backup nor a layout.');
-    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(OTHER), version: 3 }));
-    await expect(says).toContainText('This backup was made by a newer version of ShelfVis (backup version 3; this one reads up to version 2).');
+    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(OTHER), version: 4 }));
+    await expect(says).toContainText('This backup was made by a newer version of ShelfVis (backup version 4; this one reads up to version 3).');
     await chooseFile(importInput(page), 'hollow.json', JSON.stringify({ ...JSON.parse(OTHER), layouts: [{ schema: 'shelfvis', version: 2, name: 'Hollow' }] }));
     await expect(says).toHaveText('None of the layout in this backup can be read: "Hollow" (Missing shelving units).');
     await expect(pane(page).getByRole('button', { name: /Replace|Add to what/ })).toHaveCount(0);
