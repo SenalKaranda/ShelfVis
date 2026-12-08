@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { DEMO, dialogs, expect, openWith, readDownload, test } from './helpers';
+import { DEMO, DEMO_FILE, dialogs, expect, openWith, readDownload, test } from './helpers';
 import type { Layout } from '../src/model/types';
 
 /** Click a button that starts a download and return the file's bytes. */
@@ -63,7 +63,10 @@ test.describe('exports', () => {
     expect(json.name).toMatch(/\.shelfvis\.json$/);
     const saved = JSON.parse(json.text);
     expect(saved.units).toEqual(DEMO.units);
-    expect(saved.binTypes).toEqual(DEMO.binTypes);
+    // a layout has no bin sizes of its own, so its file carries the ones it uses, with how many are owned
+    const used = new Set([...DEMO.units.flatMap((u) => u.shelves.flatMap((sh) => sh.columns)), ...DEMO.holding].flatMap((c) => (c.kind === 'stack' ? [c.typeId] : [])));
+    expect(saved.binTypes).toEqual(JSON.parse(DEMO_FILE).binTypes.filter((t: { id: string }) => used.has(t.id)));
+    expect(saved.binTypes.find((t: { code: string }) => t.code === 'XL')).toMatchObject({ id: 'rs-xl', w: 16.5, d: 14.75, h: 7, owned: 6 });
     expect(saved.holding).toEqual(DEMO.holding);
   });
 

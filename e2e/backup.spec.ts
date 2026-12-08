@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
-import { buildBackup, exportBackup, type BackupFile } from '../src/model/backup';
+import { ALL_GROUPS, buildBackup, exportBackup, type BackupFile } from '../src/model/backup';
+import { emptyBins } from '../src/model/bins';
 import { defaultLayout } from '../src/model/defaults';
 import { ownerRoom } from '../src/model/setup';
 import {
-  addCard, backedUp, BACKUP_KEY, chooseFile, DEMO, dialogs, downloadFrom, expect, LIBRARY_KEY, openBackupTab, openFresh, openWith, savedStore, setup, stageBins, STORE_KEY, test, toastText,
+  addCard, backedUp, BACKUP_KEY, chooseFile, DEMO, DEMO_BINS, dialogs, downloadFrom, expect, LIBRARY_KEY, openBackupTab, openFresh, openWith, savedBins, savedStore, setup, stageBins, STORE_KEY, test, toastText,
 } from './helpers';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,8 +30,9 @@ async function openWithLibrary(page: Page, library: object[], backup: object | n
 /** A full backup of another browser: the demo room and a garage (which was open), two saved items, dark theme. */
 const OTHER = exportBackup(
   { activeId: garage.id, layouts: [DEMO, garage] },
+  DEMO_BINS,
   [LAPTOP, MONITOR],
-  { theme: 'dark', view: { shelfId: garage.units[1].shelves[2].id, depth: true } },
+  { theme: 'dark', view: { shelfId: garage.units[1].shelves[2].id, depth: true }, add: ALL_GROUPS },
   new Date('2026-11-28T10:00:00Z'),
 );
 
@@ -46,7 +48,7 @@ test.describe('the full backup', () => {
 
     await openBackupTab(page);
     await expect(pane(page).locator('.last-backup')).toHaveText('Last backed up: never');
-    await expect(pane(page)).toContainText('your 2 layouts, your 1 saved custom item and your preferences');
+    await expect(pane(page)).toContainText('your 2 layouts, your bins (your own sizes and how many of each size you own), your 1 saved custom item and your preferences');
     // what the browser says about keeping the data, in plain words, with the Safari caveat
     await expect(pane(page).locator('.storage-note')).toContainText(/This browser (has agreed to keep ShelfVis data|may clear ShelfVis data when space runs low)\./);
     await expect(pane(page).locator('.storage-note')).toContainText('Safari can still delete it after 7 days without a visit. A backup file is the real protection.');
@@ -55,7 +57,10 @@ test.describe('the full backup', () => {
     expect(file.name).toMatch(/^shelfvis-backup-\d{4}-\d{2}-\d{2}\.json$/);
     const backup = JSON.parse(file.text) as BackupFile;
     expect(backup.schema).toBe('shelfvis-backup');
-    expect(backup.version).toBe(1);
+    expect(backup.version).toBe(2);
+    // the layouts have no bin sizes of their own: the file has the one registry they all use, and which groups Add shows
+    expect(backup.bins).toEqual(DEMO_BINS);
+    expect(backup.preferences).toMatchObject({ theme: 'dark', add: ALL_GROUPS });
     expect(Date.now() - Date.parse(backup.exportedAt)).toBeLessThan(60_000);
     expect(backup.layouts.map((l) => l.name)).toEqual(['Demo storage room', 'Demo storage room (copy)']);
     expect(backup.layouts[0]).toEqual(DEMO);
@@ -89,7 +94,7 @@ test.describe('the full backup', () => {
     await addCard(page, 'XL').click();
     await page.keyboard.press('Escape');
     await page.locator('.layout-switch').click();
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
+    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await addCard(page, 'M').click();
     await page.getByRole('button', { name: 'Theme' }).click();
@@ -100,6 +105,7 @@ test.describe('the full backup', () => {
     await openBackupTab(page);
     const file = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download full backup' }).click());
     const before = await savedStore(page);
+    const binsBefore = await savedBins(page);
     const libraryBefore = await stored<object[]>(page, LIBRARY_KEY);
     const shelf = await page.locator('.crumb-shelf .code-badge').textContent();
 
@@ -118,6 +124,7 @@ test.describe('the full backup', () => {
     await expect(libraryNames(page)).toHaveText(['Dell 27in monitor', 'Work laptop']);
     await expect(async () => expect(await savedStore(page)).toEqual(before)).toPass();
     expect(await stored(page, LIBRARY_KEY)).toEqual(libraryBefore);
+    expect(await savedBins(page)).toEqual(binsBefore);
     expect(await stored(page, 'shelfvis.view')).toMatchObject({ depth: false });
   });
 });
@@ -134,7 +141,7 @@ test.describe('importing a full backup', () => {
     const rows = box.locator('.backup-layouts li');
     await expect(rows.nth(0)).toContainText(/^Demo storage room4 units · \d+ bins · \d+ items · changed /);
     await expect(rows.nth(1)).toHaveText('Garagewas open4 units · 0 bins · 0 items · changed Nov 20, 2026');
-    await expect(box.locator('.backup-extras')).toHaveText('Saved custom items: 2 (1 not here yet) · Preferences (theme and view): included');
+    await expect(box.locator('.backup-extras')).toHaveText('My bins: 0 · Saved custom items: 2 (1 not here yet) · Preferences (theme and view): included');
     // nothing has changed yet
     expect((await savedStore(page)).layouts).toHaveLength(1);
     expect(await stored<object[]>(page, LIBRARY_KEY)).toHaveLength(1);
@@ -224,7 +231,7 @@ test.describe('importing a full backup', () => {
 
   test('layouts that cannot be read are named, and the rest are imported only once that is accepted', async ({ page }) => {
     await openWith(page);
-    const file = buildBackup({ activeId: garage.id, layouts: [garage] }, [], { theme: 'light', view: { shelfId: null, depth: false } });
+    const file = buildBackup({ activeId: garage.id, layouts: [garage] }, emptyBins(), [], { theme: 'light', view: { shelfId: null, depth: false }, add: ALL_GROUPS });
     const broken = { ...file, layouts: [{ ...defaultLayout('From the future'), version: 9 }, garage, { ...defaultLayout('No shelves'), units: 'none' }] };
     await openBackupTab(page);
     await chooseFile(importInput(page), 'partly-broken.json', JSON.stringify(broken));
@@ -256,17 +263,17 @@ test.describe('importing a full backup', () => {
     await expect(says).toHaveText('This file is not valid JSON.');
     await chooseFile(importInput(page), 'other.json', '{"schema":"something-else"}');
     await expect(says).toHaveText('This is not a ShelfVis file: it is neither a full backup nor a layout.');
-    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(OTHER), version: 2 }));
-    await expect(says).toContainText('This backup was made by a newer version of ShelfVis (backup version 2; this one reads up to version 1).');
+    await chooseFile(importInput(page), 'newer.json', JSON.stringify({ ...JSON.parse(OTHER), version: 3 }));
+    await expect(says).toContainText('This backup was made by a newer version of ShelfVis (backup version 3; this one reads up to version 2).');
     await chooseFile(importInput(page), 'hollow.json', JSON.stringify({ ...JSON.parse(OTHER), layouts: [{ schema: 'shelfvis', version: 2, name: 'Hollow' }] }));
-    await expect(says).toHaveText('None of the layout in this backup can be read: "Hollow" (Missing bin types).');
+    await expect(says).toHaveText('None of the layout in this backup can be read: "Hollow" (Missing shelving units).');
     await expect(pane(page).getByRole('button', { name: /Replace|Add to what/ })).toHaveCount(0);
     expect(await page.evaluate((key) => localStorage.getItem(key), STORE_KEY)).toBe(before);
 
     // single-layout files, old and new, still import the way they did
     await importInput(page).setInputFiles('e2e/fixtures/demo-v1.shelfvis.json');
     await expect(says).toHaveCount(0);
-    await expect(pane(page).locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units, 7 bin types');
+    await expect(pane(page).locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units');
     await pane(page).getByRole('button', { name: 'Import as a new layout' }).click();
     await expect(toastText(page).last()).toHaveText('Imported "Demo storage room" as a new layout.');
   });

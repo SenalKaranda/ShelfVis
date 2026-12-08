@@ -1,24 +1,24 @@
 import type { Page } from '@playwright/test';
-import { exportBackup } from '../src/model/backup';
-import { PALETTE } from '../src/model/defaults';
+import { ALL_GROUPS, exportBackup } from '../src/model/backup';
+import type { BinRegistry } from '../src/model/bins';
 import { ownerRoom } from '../src/model/setup';
 import type { Layout } from '../src/model/types';
 import {
-  addBinButton, addCard, BACKUP_KEY, binMenu, chooseFile, DEMO, dialogs, expect, expectSaved, expectShelf, gotoShelf, LIBRARY_KEY, openFresh, openSetup, openWith, savedLayout, savedStore, setup, SHELF, stageBins, STORE_KEY, test,
-  knownSize, toastButton, toastText,
+  addBinButton, addCard, addCards, addFilter, addGroup, BACKUP_KEY, BINS_KEY, chooseFile, DEMO, DEMO_BINS, DEMO_BINS_TOTE, dialogs, expect, expectSaved, expectShelf, inspector, LIBRARY_KEY, openFresh, openSetup, openWith, savedBins, savedLayout,
+  savedStore, setup, stageBins, STORE_KEY, test, toastButton, toastText, TOTE, VIEW_KEY,
 } from './helpers';
 
 const next = (page: Page) => setup(page).getByRole('button', { name: 'Next' });
+const skipBins = (page: Page) => setup(page).getByRole('button', { name: 'Skip for now' });
 const nudge = (page: Page) => page.getByRole('status', { name: 'Backup reminder' });
 /** Each unit as [code, width, depth, clear height, open?] per shelf, top to bottom. */
 const shape = (l: Layout) => l.units.map((u) => u.shelves.map((s) => [s.code, s.w, s.d, s.h, s.open]));
-const sizes = (l: Layout) => Object.fromEntries(l.binTypes.map((t) => [t.code, [t.w, t.d, t.h]]));
+/** My bins as [code, name, width, depth, height, stack overlap]; nothing when no registry was ever saved. */
+const mine = (reg: BinRegistry | null) => (reg?.mine ?? []).map((t) => [t.code, t.name, t.w, t.d, t.h, t.overlap]);
 const empty = (l: Layout) => l.holding.length === 0 && l.units.every((u) => u.shelves.every((s) => s.columns.length === 0));
 
-const READYSPACE = {
-  XL: [16.5, 14.75, 7], L: [8.25, 14.75, 7], MW: [11, 11, 5], MT: [8.25, 11, 7], M: [5.5, 11, 5], S: [4.125, 7.375, 3], XS: [4.125, 5.375, 3],
-};
 const OWNER_UNIT = [['TOP', 70, 22, 24, true], ['T3', 70, 22, 17, false], ['T2', 70, 22, 17, false], ['T1', 70, 22, 17, false]];
+const BUILT_IN = 'Bins: the built-in ReadySpace and AkroBins sizes';
 
 /** Type into a size field and leave it, as a person would. */
 async function type(page: Page, label: string, value: string) {
@@ -33,28 +33,13 @@ async function shelving(page: Page, preset: string, clear: string, top: string) 
   await type(page, 'Clear height between tiers', clear);
   await type(page, 'Max stack height on top', top);
   await next(page).click();
-  await expect(setup(page).getByRole('heading', { name: 'Your bins' })).toBeVisible();
+  await expect(setup(page).getByRole('heading', { name: 'Bins of your own' })).toBeVisible();
 }
 
 const binRows = (page: Page) => setup(page).locator('.edit-table tbody tr');
-const custom = (page: Page) => binMenu(page).getByRole('menuitem', { name: 'Custom size…' });
-/** Open "Add a bin" and pick these known sizes, one after the other; the menu is closed again afterwards. */
-async function addKnown(page: Page, ...names: string[]) {
-  await addBinButton(page).click();
-  for (const name of names) await knownSize(page, name).click();
-  await page.keyboard.press('Escape');
-  await expect(binMenu(page)).toHaveCount(0);
-}
-/** Open "Add a bin" and take a whole line ("ReadySpace", "AkroBins"). */
-async function addLine(page: Page, line: string, button: string) {
-  await addBinButton(page).click();
-  await binMenu(page).getByRole('group', { name: line }).getByRole('menuitem', { name: button }).click();
-  await page.keyboard.press('Escape');
-}
-/** A row of one's own: "Custom size…", then its code, name and sizes typed in. */
+/** A row of one's own: "Add a bin", then its code, name and sizes typed in. */
 async function addOwn(page: Page, code: string, name: string, [w, d, h]: [string, string, string]) {
   await addBinButton(page).click();
-  await custom(page).click();
   const row = binRows(page).last();
   await row.getByLabel('Code').fill(code);
   await row.getByLabel('Name').fill(name);
@@ -106,7 +91,6 @@ test.describe('first visit', () => {
     await shelving(page, 'Wire shelving 36 × 18', '14', '20');
     // a size of one's own starts with nothing in it, and is not complained about while it is being typed
     await addBinButton(page).click();
-    await custom(page).click();
     const row = binRows(page).first();
     await expect(row.getByLabel('Code')).toBeFocused();
     for (const label of ['Code', 'Name', 'Width', 'Depth', 'Height']) await expect(row.getByLabel(label)).toHaveValue('');
@@ -114,15 +98,16 @@ test.describe('first visit', () => {
     await next(page).click();
     await expect(setup(page).locator('.field-err')).toHaveText(['Give it a code', 'Needed', 'Needed', 'Needed', 'Fill in what is marked in red.']);
     await expect(row.getByLabel('Code')).toBeFocused();
-    await expect(setup(page).getByRole('heading', { name: 'Your bins' })).toBeVisible();
+    await expect(setup(page).getByRole('heading', { name: 'Bins of your own' })).toBeVisible();
     // half a row is not enough either
     await row.getByLabel('Code').fill('tote');
     await row.getByLabel('Width').fill('15');
     await row.getByLabel('Depth').fill('deep');
     await next(page).click();
     await expect(setup(page).locator('.field-err')).toHaveText(['e.g. 14.75 or 14 3/4', 'Needed', 'Fill in what is marked in red.']);
-    await expect(setup(page).getByRole('heading', { name: 'Your bins' })).toBeVisible();
+    await expect(setup(page).getByRole('heading', { name: 'Bins of your own' })).toBeVisible();
     expect(await page.evaluate((key) => localStorage.getItem(key), STORE_KEY)).toBeNull();
+    expect(await savedBins(page)).toBeNull();
   });
 
   test('a shelving preset and ReadySpace make the room that was described', async ({ page }) => {
@@ -142,10 +127,9 @@ test.describe('first visit', () => {
     await expect(setup(page).locator('.setup-preview-cap')).toHaveText('2 units like this one');
     await next(page).click();
 
-    await addLine(page, 'ReadySpace', 'Add all 7');
-    await expect(binRows(page)).toHaveCount(7);
-    await expect(setup(page)).toContainText('Known sizes are the makers’ published outside dimensions, so measure your own bins where a fit is tight.');
-    await next(page).click();
+    // no bins to type in: the built-in sizes are there anyway
+    await expect(binRows(page)).toHaveCount(0);
+    await skipBins(page).click();
 
     // the last step says where the data lives, in plain words
     await expect(setup(page).locator('.data-notes li')).toHaveText([
@@ -157,7 +141,7 @@ test.describe('first visit', () => {
     await expect(setup(page).locator('.summary-list li')).toHaveText([
       '2 units, 48 × 24″',
       '3 tiers (15.5″ clear), under an open top (up to 20″)',
-      '7 bin sizes: XL, L, MW, MT, M, S, XS',
+      BUILT_IN,
     ]);
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
 
@@ -172,7 +156,7 @@ test.describe('first visit', () => {
     await expectSaved(page, (l) => {
       expect(l.name).toBe('Default');
       expect(shape(l)).toEqual([unit, unit]);
-      expect(sizes(l)).toEqual(READYSPACE);
+      expect('binTypes' in l).toBe(false);
       expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position' });
       expect(empty(l)).toBe(true);
     });
@@ -180,6 +164,12 @@ test.describe('first visit', () => {
     await toastButton(page, 'How it works').click();
     await expect(dialogs(page)).toHaveAccessibleName('How ShelfVis works');
     await page.keyboard.press('Escape');
+
+    // every built-in size is under Add, in its group, and there is a place for one's own
+    await expect(addGroup(page, 'ReadySpace').locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+    await expect(addGroup(page, 'AkroBins').locator('.bin-card')).toHaveCount(12);
+    await expect(addGroup(page, 'My bins')).toContainText('Sizes of your own appear here. Add one in Setup → Bins.');
+    expect(mine(await savedBins(page))).toEqual([]);
 
     // it is an ordinary room, and the setup is done for good
     await addCard(page, 'XL').click();
@@ -192,7 +182,7 @@ test.describe('first visit', () => {
     await expect(stageBins(page)).toHaveCount(1);
   });
 
-  test('tiers with different spacing, no open top, and bin sizes of one’s own', async ({ page }) => {
+  test('tiers with different spacing, no open top, and a bin size of one’s own', async ({ page }) => {
     await openFresh(page);
     await setup(page).getByRole('button', { name: 'Custom' }).click();
     await expect(setup(page).getByLabel('Shelf width')).toBeFocused();
@@ -216,73 +206,69 @@ test.describe('first visit', () => {
     await expect(setup(page).locator('.unit-sketch')).toContainText('Tier 1 · 18″');
     await next(page).click();
 
-    await expect(setup(page).locator('.setup-empty')).toHaveText('Add the bins you own. Pick a known size or type your own.');
     const rows = binRows(page);
+    await expect(rows).toHaveCount(0);
     await addOwn(page, 'tote', 'Grey tote', ['15', '21 1/4', '12.5']);
-    for (let i = 0; i < 2; i++) {
-      await addBinButton(page).click();
-      await custom(page).click();
-    }
+    for (let i = 0; i < 2; i++) await addBinButton(page).click();
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(2).getByLabel('Code')).toBeFocused();
     // the same code twice is said at once, and a row can be taken out again
     await rows.nth(1).getByLabel('Code').fill('TOTE');
     await expect(rows.nth(0).locator('.field-err')).toHaveText('Another size is also called TOTE');
     await next(page).click();
-    await expect(setup(page).getByRole('heading', { name: 'Your bins' })).toBeVisible();
+    await expect(setup(page).getByRole('heading', { name: 'Bins of your own' })).toBeVisible();
     await setup(page).getByRole('button', { name: 'Delete TOTE' }).nth(1).click();
     await setup(page).getByRole('button', { name: 'Delete this size' }).click();
     await expect(rows).toHaveCount(1);
     await expect(setup(page).locator('.field-err')).toHaveCount(0);
     await next(page).click();
 
-    await expect(setup(page).locator('.summary-list li')).toHaveText(['1 unit, 31.5 × 11″', '4 tiers (9, 12, 13.25, 18″ clear, highest first), nothing on top', '1 bin size: TOTE']);
+    await expect(setup(page).locator('.summary-list li')).toHaveText(['1 unit, 31.5 × 11″', '4 tiers (9, 12, 13.25, 18″ clear, highest first), nothing on top', `${BUILT_IN}, and 1 size of your own (TOTE)`]);
     await setup(page).getByLabel('Name').fill('Hall closet');
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Hall closet');
     await expect(page.locator('[data-mini-shelf]')).toHaveCount(4);
     await expectSaved(page, (l) => {
       expect(shape(l)).toEqual([[['T4', 31.5, 11, 9, false], ['T3', 31.5, 11, 12, false], ['T2', 31.5, 11, 13.25, false], ['T1', 31.5, 11, 18, false]]]);
-      expect(l.binTypes.map((t) => [t.code, t.name, t.w, t.d, t.h, t.overlap, t.owned])).toEqual([['TOTE', 'Grey tote', 15, 21.25, 12.5, 0, null]]);
     });
-    await expect(addCard(page, 'TOTE')).toBeVisible();
+    // the size typed in is one of My bins: it is not part of the layout
+    const bins = await savedBins(page);
+    expect(mine(bins)).toEqual([['TOTE', 'Grey tote', 15, 21.25, 12.5, 0]]);
+    expect(bins!.owned).toEqual({});
+    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
   });
 
-  test('a whole line of AkroBins: twelve sizes, each still editable before the room is made; going back keeps what was typed', async ({ page }) => {
+  test('going back keeps what was typed; a row that is a built-in size is not added again, and a built-in code on a size of one’s own is said', async ({ page }) => {
     await openFresh(page);
     await shelving(page, 'Steel garage shelving 48 × 24', '14', '24');
-    await addLine(page, 'AkroBins', 'Add all 12');
+    // the ReadySpace Large, typed in by someone who did not see that it is built in
+    await addOwn(page, 'l', '', ['8 1/4', '14 3/4', '7']);
+    // and a crate of one's own that happens to be called XL
+    await addOwn(page, 'xl', 'Big crate', ['20', '20', '10']);
     const rows = binRows(page);
-    await expect(rows).toHaveCount(12);
-    await expect(rows.nth(0).getByLabel('Code')).toHaveValue('210');
-    await expect(rows.nth(0).getByLabel('Name')).toHaveValue('AkroBin 30210');
-    const depth = rows.nth(0).locator('.inch-wrap input').nth(1);
-    await expect(depth).toHaveValue('5.375');
-    await depth.fill('5.5');
-    await depth.blur();
-    // back a step and forward: the list and the edit are still there
+    await expect(rows.nth(0).locator('.field-note')).toHaveText('This is the built-in ReadySpace L. It is under Add already, so it is not added again.');
+    await expect(rows.nth(1).locator('.field-note')).toHaveText('ReadySpace also uses the code XL. Yours is listed under My bins.');
+    await expect(setup(page).locator('.field-err')).toHaveCount(0);
+    // back a step and forward: the list is still there
     await setup(page).getByRole('button', { name: 'Back' }).click();
     await expect(setup(page).getByLabel('Shelf width')).toHaveValue('48');
     await expect(setup(page).getByRole('button', { name: 'Steel garage shelving 48 × 24' })).toHaveAttribute('aria-pressed', 'true');
     await next(page).click();
-    await expect(rows).toHaveCount(12);
-    await expect(depth).toHaveValue('5.5');
-    // a size corrected to one's own measurement is still that preset: it is not offered a second time
-    await addBinButton(page).click();
-    await expect(knownSize(page, 'AkroBin 30210')).toBeDisabled();
-    await page.keyboard.press('Escape');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(1).getByLabel('Name')).toHaveValue('Big crate');
     await next(page).click();
+    await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 1 size of your own (XL)`);
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
-    await expectSaved(page, (l) => {
-      expect(l.binTypes.map((t) => t.code)).toEqual(['210', '220', '224', '230', '234', '235', '239', '240', '250', '255', '260', '270']);
-      expect(sizes(l)['210']).toEqual([4.125, 5.5, 3]);
-      expect(sizes(l)['270']).toEqual([16.5, 18, 11]);
-      expect(l.binTypes.every((t) => t.overlap === 0 && t.owned === null)).toBe(true);
-    });
-    await expect(addCard(page, '270')).toBeVisible();
+    await expect(page.locator('.layout-switch-name')).toHaveText('Default');
+    expect(mine(await savedBins(page))).toEqual([['XL', 'Big crate', 20, 20, 10, 0]]);
+    // two sizes are called XL now, and Add says which is which
+    await expect(addGroup(page, 'ReadySpace').locator('.bin-card')).toHaveCount(7);
+    await expect(addGroup(page, 'My bins').locator('.bin-card')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Add XL bin \(ReadySpace\), 16\.5 by 14\.75 by 7 inches/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Add XL bin \(My bins\), 20 by 20 by 10 inches/ })).toBeVisible();
   });
 
-  test('the developer’s shortcut loads the owner’s room: 4 units of 70 × 22, open top 24 over three tiers of 17, ReadySpace sizes', async ({ page }) => {
+  test('the developer’s shortcut loads the owner’s room: 4 units of 70 × 22, open top 24 over three tiers of 17, ReadySpace and My bins under Add', async ({ page }) => {
     await openFresh(page);
     await setup(page).getByRole('button', { name: 'Wire shelving 36 × 14' }).click();
     await setup(page).getByRole('button', { name: 'dev: load defaults' }).click();
@@ -292,14 +278,25 @@ test.describe('first visit', () => {
     await expect(dialogs(page)).toHaveCount(0);
     await expectSaved(page, (l) => {
       expect(shape(l)).toEqual([OWNER_UNIT, OWNER_UNIT, OWNER_UNIT, OWNER_UNIT]);
-      expect(sizes(l)).toEqual(READYSPACE);
       expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position' });
       expect(empty(l)).toBe(true);
       expect(l.lastRef).toEqual({ bin: 0, item: 0 });
     });
+    // Add shows the ReadySpace sizes and one's own; AkroBins are a tick away
+    const add = async () => {
+      await expect(addGroup(page, 'ReadySpace').locator('.bin-card')).toHaveCount(7);
+      await expect(addGroup(page, 'My bins')).toBeVisible();
+      await expect(addGroup(page, 'AkroBins')).toHaveCount(0);
+      await expect(addFilter(page)).toHaveText('ReadySpace, My bins');
+    };
+    await add();
+    await expect(async () => {
+      expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).add, VIEW_KEY)).toEqual({ readyspace: true, akrobins: false, mine: true });
+    }).toPass();
     await page.reload();
     await expect(page.locator('.room-unit')).toHaveCount(4);
     await expect(setup(page)).toHaveCount(0);
+    await add();
   });
 
   test('the link is there on the later steps too', async ({ page }) => {
@@ -314,254 +311,128 @@ test.describe('first visit', () => {
 });
 
 test.describe('your bins', () => {
+test.describe('bins of your own', () => {
   test.beforeEach(async ({ page }) => {
     await openFresh(page);
     await shelving(page, 'Wire shelving 48 × 24', '15', '20');
   });
 
-  test('sizes from two makers and one of one’s own make one list, each with its own colour', async ({ page }) => {
-    await expect(setup(page).locator('.setup-empty')).toHaveText('Add the bins you own. Pick a known size or type your own.');
-    await addBinButton(page).click();
-    // a size of one's own comes first, then each maker's sizes with their code, name and size
-    await expect(binMenu(page).getByRole('menuitem').first()).toHaveText(/^Custom size…/);
-    await expect(binMenu(page).getByRole('group')).toHaveCount(2);
-    await expect(binMenu(page).getByRole('group', { name: 'ReadySpace' }).getByRole('menuitem')).toHaveCount(8);
-    await expect(binMenu(page).getByRole('group', { name: 'AkroBins' }).getByRole('menuitem')).toHaveCount(13);
-    await expect(knownSize(page, 'ReadySpace Extra-Large')).toHaveText('XLReadySpace Extra-Large16.5 × 14.75 × 7″');
-    await expect(knownSize(page, 'AkroBin 30239')).toHaveText('239AkroBin 302398.25 × 10.875 × 7″');
-    // the menu stays open, so one size after another can be picked
-    await knownSize(page, 'ReadySpace Extra-Large').click();
+  test('the step asks only for sizes that are not built in: nothing to pick from, just "Add a bin"', async ({ page }) => {
+    const card = setup(page).getByRole('region', { name: 'Your bins' });
+    await expect(card.locator('.setup-lead')).toHaveText('ReadySpace and AkroBins sizes are built in; you’ll find them under Add. Add here only bins that aren’t in those lists.');
+    await expect(binRows(page)).toHaveCount(0);
+    // one plain button: no menu behind it, and no list of the makers' sizes anywhere
+    await expect(card.getByRole('button')).toHaveText(['Add a bin']);
+    expect(await addBinButton(page).getAttribute('aria-haspopup')).toBeNull();
+    await addBinButton(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+    await expect(card).not.toContainText('Extra-Large');
+    await expect(card).not.toContainText('30210');
+    // it added an empty row, with the cursor in its code
     await expect(binRows(page)).toHaveCount(1);
-    await expect(binMenu(page)).toBeVisible();
-    await knownSize(page, 'AkroBin 30239').click();
-    await expect(binRows(page)).toHaveCount(2);
-    // "Custom size…" closes it and puts the cursor in the new row's code
-    await custom(page).click();
-    await expect(binMenu(page)).toHaveCount(0);
-    const own = binRows(page).nth(2);
+    const own = binRows(page).first();
     await expect(own.getByLabel('Code')).toBeFocused();
-    await page.keyboard.type('tote');
-    await own.getByLabel('Name').fill('Grey tote');
-    for (const [label, v] of [['Width', '15'], ['Depth', '21 1/4'], ['Height', '12.5']]) await own.getByLabel(label).fill(v);
-    await own.getByLabel('Height').blur();
-    // rows from a preset are filled in, and editable like any other
-    await expect(binRows(page).nth(0).getByLabel('Name')).toHaveValue('ReadySpace Extra-Large');
-    await expect(binRows(page).nth(1).getByLabel('Depth')).toHaveValue('10.875');
-    await binRows(page).nth(1).getByLabel('Name').fill('Red AkroBin');
+    for (const label of ['Code', 'Name', 'Width', 'Depth', 'Height']) await expect(own.getByLabel(label)).toHaveValue('');
+    // each press is another row; a row can be taken out again
+    await addBinButton(page).click();
+    await expect(binRows(page)).toHaveCount(2);
+    await expect(binRows(page).nth(1).getByLabel('Code')).toBeFocused();
+    await setup(page).getByRole('button', { name: 'Delete this size' }).first().click();
+    await expect(binRows(page)).toHaveCount(1);
+  });
 
+  test('one size of one’s own: Add then has ReadySpace, AkroBins and My bins, and a bin of each goes on the same shelf', async ({ page }) => {
+    await addOwn(page, 'tote', 'Grey tote', ['15', '21 1/4', '12.5']);
     await next(page).click();
-    await expect(setup(page).locator('.summary-list li').last()).toHaveText('3 bin sizes: XL, 239, TOTE');
+    await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 1 size of your own (TOTE)`);
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Default');
-    await expectSaved(page, (l) => {
-      expect(l.binTypes.map((t) => [t.code, t.name, t.w, t.d, t.h, t.overlap, t.owned])).toEqual([
-        ['XL', 'ReadySpace Extra-Large', 16.5, 14.75, 7, 0, null],
-        ['239', 'Red AkroBin', 8.25, 10.875, 7, 0, null],
-        ['TOTE', 'Grey tote', 15, 21.25, 12.5, 0, null],
-      ]);
-      const colours = l.binTypes.map((t) => t.color);
-      expect(new Set(colours).size).toBe(3);
-      for (const c of colours) expect(PALETTE.map((x) => x.hex)).toContain(c);
-      expect(new Set(l.binTypes.map((t) => t.id)).size).toBe(3);
-    });
-    for (const code of ['XL', '239', 'TOTE']) await expect(addCard(page, code)).toBeVisible();
+
+    // every group is shown to someone new
+    await expect(page.locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins', 'My bins']);
+    await expect(addFilter(page)).toHaveText('All bins');
+    await expect(addGroup(page, 'ReadySpace').locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+    await expect(addGroup(page, 'AkroBins').locator('.bin-card-code')).toHaveText(['210', '220', '224', '230', '234', '235', '239', '240', '250', '255', '260', '270']);
+    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
+    await expect(addCards(page)).toHaveCount(20);
+    const tote = (await savedBins(page))!.mine[0];
+    expect([tote.code, tote.name, tote.w, tote.d, tote.h]).toEqual(['TOTE', 'Grey tote', 15, 21.25, 12.5]);
+
+    // the shelf in view is 48 wide under 15 of clear height: an AkroBin, a ReadySpace bin and the tote stand side by side
+    await addCard(page, '239').click();
+    await expect(inspector(page)).toContainText('239 bin · AkroBins');
+    await addCard(page, 'XL').click();
+    await expect(inspector(page)).toContainText('XL bin · ReadySpace');
     await addCard(page, 'TOTE').click();
-    await expect(stageBins(page)).toHaveCount(1);
+    await expect(inspector(page)).toContainText('TOTE bin · My bins');
+    await expect(stageBins(page)).toHaveCount(3);
+    await expectSaved(page, (l) => {
+      expect(l.units[0].shelves[1].columns.map((c) => (c.kind === 'stack' ? [c.typeId, c.x] : null))).toEqual([['akro-30239', 0], ['rs-xl', 8.25], [tote.id, 24.75]]);
+      expect(l.lastRef.bin).toBe(3);
+    });
+    // nothing is wrong with any of them
+    await expect(page.locator('.rail .problems li')).toHaveCount(0);
+    // the cards count what is planned
+    for (const code of ['239', 'XL', 'TOTE']) await expect(addCard(page, code).locator('.bin-card-n')).toHaveText('1');
+    await page.reload();
+    await expect(stageBins(page)).toHaveCount(3);
+    await expect(addCards(page)).toHaveCount(20);
   });
 
-  test('a known size that is in the list says so in the menu and cannot be added twice', async ({ page }) => {
-    await addBinButton(page).click();
-    const xl = knownSize(page, 'ReadySpace Extra-Large');
-    await expect(xl).toBeEnabled();
-    await xl.click();
-    await expect(xl).toBeDisabled();
-    await expect(xl).toHaveText('XLReadySpace Extra-Large Added');
-    await expect(xl).toHaveAttribute('aria-disabled', 'true');
-    // by mouse or by keyboard: nothing more is added
-    await xl.click({ force: true });
-    await xl.press('Enter');
-    await expect(binRows(page)).toHaveCount(1);
-    // the same size from the other maker is another bin, and still on offer
-    await expect(knownSize(page, 'AkroBin 30250')).toBeEnabled();
-    await expect(binMenu(page).getByRole('group', { name: 'ReadySpace' }).getByRole('menuitem').first()).toHaveText('Add the other 6');
-    // still so after the menu was closed and opened again
-    await page.keyboard.press('Escape');
-    await expect(addBinButton(page)).toBeFocused();
-    await addBinButton(page).click();
-    await expect(knownSize(page, 'ReadySpace Extra-Large')).toBeDisabled();
-    await expect(knownSize(page, 'ReadySpace Large')).toBeEnabled();
-  });
-
-  test('"Add all" takes a whole line; deleting a row puts that size back on offer', async ({ page }) => {
-    await addBinButton(page).click();
-    const line = binMenu(page).getByRole('group', { name: 'ReadySpace' });
-    await line.getByRole('menuitem', { name: 'Add all 7' }).click();
-    await expect(binRows(page).getByLabel('Code')).toHaveCount(7);
-    expect(await binRows(page).getByLabel('Code').evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value))).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
-    await expect(line.getByRole('menuitem').first()).toHaveText('All added');
-    await expect(line.getByRole('menuitem').first()).toBeDisabled();
-    for (const item of await line.getByRole('menuitem').all()) await expect(item).toBeDisabled();
-    await expect(knownSize(page, 'AkroBin 30210')).toBeEnabled();
-    await page.keyboard.press('Escape');
-
-    await setup(page).getByRole('button', { name: 'Delete MT' }).click();
-    await expect(binRows(page)).toHaveCount(6);
-    await addBinButton(page).click();
-    await expect(knownSize(page, 'ReadySpace Medium-Tall')).toBeEnabled();
-    await expect(knownSize(page, 'ReadySpace Medium-Tall')).toHaveText('MTReadySpace Medium-Tall8.25 × 11 × 7″');
-    await expect(knownSize(page, 'ReadySpace Medium-Wide')).toBeDisabled();
-    await expect(line.getByRole('menuitem').first()).toHaveText('Add the other 1');
-    await line.getByRole('menuitem').first().click();
-    await expect(binRows(page)).toHaveCount(7);
-    await expect(binRows(page).last().getByLabel('Code')).toHaveValue('MT');
-    await expect(line.getByRole('menuitem').first()).toHaveText('All added');
-  });
-
-  test('a known size whose code is taken gets a code of its own; a code typed twice still stops Next', async ({ page }) => {
-    await addOwn(page, 'xl', 'My big crate', ['20', '20', '10']);
-    await addKnown(page, 'ReadySpace Extra-Large', 'ReadySpace Large');
+  test('a code typed twice stops Next; a code that a built-in size has is allowed', async ({ page }) => {
+    await addOwn(page, 'crate', 'Crate', ['20', '20', '10']);
+    await addOwn(page, 'Crate', '', ['12', '12', '6']);
     const codes = binRows(page).getByLabel('Code');
-    await expect(codes.nth(0)).toHaveValue('XL');
-    await expect(codes.nth(1)).toHaveValue('XL-2');
-    await expect(codes.nth(2)).toHaveValue('L');
-    await expect(binRows(page).nth(1).getByLabel('Name')).toHaveValue('ReadySpace Extra-Large');
-    await expect(setup(page).locator('.field-err')).toHaveCount(0);
-
-    await codes.nth(2).fill('xl');
-    await expect(setup(page).locator('.field-err')).toHaveText(['Another size is also called XL', 'Another size is also called XL']);
+    await expect(setup(page).locator('.field-err')).toHaveText(['Another size is also called CRATE', 'Another size is also called CRATE']);
     await next(page).click();
-    await expect(setup(page).getByRole('heading', { name: 'Your bins' })).toBeVisible();
+    await expect(setup(page).getByRole('heading', { name: 'Bins of your own' })).toBeVisible();
     await expect(setup(page).locator('.setup-foot .field-err')).toHaveText('Fill in what is marked in red.');
     // the cursor goes to the first of the two
     await expect(codes.nth(0)).toBeFocused();
-    await codes.nth(2).fill('L');
+    await codes.nth(1).fill('239');
+    await expect(setup(page).locator('.field-err')).toHaveCount(0);
+    await expect(binRows(page).nth(1).locator('.field-note')).toHaveText('AkroBins also uses the code 239. Yours is listed under My bins.');
     await next(page).click();
-    await expect(setup(page).locator('.summary-list li').last()).toHaveText('3 bin sizes: XL, XL-2, L');
+    await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 2 sizes of your own (CRATE, 239)`);
   });
 
-  test('the menu works from the keyboard, and Esc closes the menu, not what is around it', async ({ page }) => {
-    await addBinButton(page).focus();
-    await page.keyboard.press('Enter');
-    await expect(custom(page)).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(binMenu(page).getByRole('menuitem', { name: 'Add all 7' })).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(knownSize(page, 'ReadySpace Extra-Large')).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(binRows(page)).toHaveCount(1);
-    await page.keyboard.press('End');
-    await expect(knownSize(page, 'AkroBin 30270')).toBeFocused();
-    await page.keyboard.press(' ');
-    await expect(binRows(page)).toHaveCount(2);
-    await page.keyboard.press('ArrowDown');
-    await expect(custom(page)).toBeFocused();
-    await page.keyboard.press('Home');
-    await page.keyboard.press('ArrowUp');
-    await expect(knownSize(page, 'AkroBin 30270')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(binMenu(page)).toHaveCount(0);
-    await expect(addBinButton(page)).toBeFocused();
-    await expect(addBinButton(page)).toHaveAttribute('aria-expanded', 'false');
-    // a click elsewhere closes it as well
-    await addBinButton(page).click();
-    await setup(page).getByRole('heading', { name: 'Your bins' }).click();
-    await expect(binMenu(page)).toHaveCount(0);
-    await expect(binRows(page)).toHaveCount(2);
-  });
-
-  test('no bins at all is allowed: "Skip for now", and they can be added in the app', async ({ page }) => {
+  test('no bins of one’s own is fine: "Skip for now", and one can be added in the app later', async ({ page }) => {
     await expect(next(page)).toHaveCount(0);
-    await expect(setup(page).locator('.setup-foot-hint')).toHaveText('You can add bins later in Setup → Bin sizes.');
-    // with a bin in the list it is "Next" again, and without it "Skip for now"
-    await addKnown(page, 'ReadySpace Small');
+    await expect(setup(page).locator('.setup-foot-hint')).toHaveText('You can add your own sizes later in Setup → Bins.');
+    // with a row in the list it is "Next" again, and without it "Skip for now"
+    await addBinButton(page).click();
     await expect(next(page)).toBeVisible();
     await expect(setup(page).locator('.setup-foot-hint')).toHaveCount(0);
-    await setup(page).getByRole('button', { name: 'Delete S' }).click();
-    await setup(page).getByRole('button', { name: 'Skip for now' }).click();
+    await setup(page).getByRole('button', { name: 'Delete this size' }).click();
+    await skipBins(page).click();
 
-    await expect(setup(page).locator('.summary-list li').last()).toHaveText('No bins yet');
-    await expect(setup(page)).toContainText('Next, add your bins in Setup → Bin sizes; they then appear under Add.');
+    await expect(setup(page).locator('.summary-list li').last()).toHaveText(BUILT_IN);
+    await expect(setup(page)).toContainText('Next, click a size under Add to put a bin on the shelf.');
     await setup(page).getByRole('button', { name: 'Create my room' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Default');
-    await expect(toastText(page)).toHaveText(['Your room is ready. Add your bins in Setup → Bin sizes. The ? button explains the rest.']);
+    await expect(toastText(page)).toHaveText(['Your room is ready. Click a size under Add to place a bin. The ? button explains the rest.']);
     await expectSaved(page, (l) => {
-      expect(l.binTypes).toEqual([]);
+      expect('binTypes' in l).toBe(false);
       expect(shape(l)).toEqual([[['TOP', 48, 24, 20, true], ['T3', 48, 24, 15, false], ['T2', 48, 24, 15, false], ['T1', 48, 24, 15, false]]]);
     });
-    await expect(page.getByRole('region', { name: 'Add bins' })).toContainText('No bins yet. Add them in Setup → Bin sizes.');
-    // and that is where the same picker is
-    await openSetup(page, 'Bin sizes');
+    expect(mine(await savedBins(page))).toEqual([]);
+    // My bins says where sizes of one's own are added, and goes there
+    await addGroup(page, 'My bins').getByRole('button', { name: 'Add one in Setup → Bins' }).click();
+    await expect(dialogs(page)).toHaveAccessibleName('Bins');
     await addBinButton(page).click();
-    await knownSize(page, 'ReadySpace Medium').click();
-    await page.keyboard.press('Escape');
+    const code = dialogs(page).getByRole('textbox', { name: 'Code' });
+    await expect(code).toBeFocused();
+    await expect(code).toHaveValue('NEW');
+    await page.keyboard.type('crate');
+    await expect(code).toHaveValue('CRATE');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await addCard(page, 'M').click();
+    await addCard(page, 'CRATE').click();
     await expect(stageBins(page)).toHaveCount(1);
   });
 });
 
-test.describe('Setup → Bin sizes', () => {
-  test('the same picker adds a known size, or one of one’s own, to a layout in use', async ({ page }) => {
-    await openWith(page);
-    await openSetup(page, 'Bin sizes');
-    const codes = dialogs(page).getByRole('textbox', { name: 'Code' });
-    await expect(codes).toHaveCount(7);
-    await expect(dialogs(page)).toContainText('Known sizes are the makers’ published outside dimensions, so measure your own bins where a fit is tight.');
-    await addBinButton(page).click();
-    // the bins a room started with are the ReadySpace sizes: they are in the list
-    const ready = binMenu(page).getByRole('group', { name: 'ReadySpace' });
-    await expect(ready.getByRole('menuitem').first()).toHaveText('All added');
-    await expect(knownSize(page, 'ReadySpace Extra-Large')).toBeDisabled();
-    // the menu is not cut off by the dialog
-    const box = (await binMenu(page).boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
-    expect(box.height).toBeGreaterThan(250);
-
-    await knownSize(page, 'AkroBin 30270').click();
-    await expect(codes).toHaveCount(8);
-    await expect(knownSize(page, 'AkroBin 30270')).toBeDisabled();
-    await knownSize(page, 'AkroBin 30250').click();
-    // Esc closes the menu and leaves the dialog open
-    await page.keyboard.press('Escape');
-    await expect(binMenu(page)).toHaveCount(0);
-    await expect(dialogs(page)).toHaveAccessibleName('Bin sizes');
-    await expect(codes.nth(7)).toHaveValue('270');
-    await expect(codes.nth(8)).toHaveValue('250');
-    // here a size of one's own starts with placeholder sizes: a layout in use has no room for a size that is missing
-    await addBinButton(page).click();
-    await binMenu(page).getByRole('menuitem', { name: 'Custom size…' }).click();
-    await expect(codes.nth(9)).toBeFocused();
-    await expect(codes.nth(9)).toHaveValue('NEW');
-    await page.keyboard.type('crate');
-    await expect(codes.nth(9)).toHaveValue('CRATE');
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
-
-    await expectSaved(page, (l) => {
-      expect(l.binTypes.slice(0, 7)).toEqual(DEMO.binTypes);
-      expect(l.binTypes.slice(7).map((t) => [t.code, t.name, t.w, t.d, t.h, t.overlap, t.owned])).toEqual([
-        ['270', 'AkroBin 30270', 16.5, 18, 11, 0, null],
-        ['250', 'AkroBin 30250', 16.5, 14.75, 7, 0, null],
-        ['CRATE', 'New bin type', 10, 10, 5, 0, null],
-      ]);
-      // ten sizes, ten colours: the 30250 is blue in its own line, and blue is the XL's here
-      expect(new Set(l.binTypes.map((t) => t.color)).size).toBe(10);
-    });
-    for (const code of ['270', '250', 'CRATE']) await expect(addCard(page, code)).toBeVisible();
-    await gotoShelf(page, SHELF.U3_T2);
-    await addCard(page, '250').click();
-    await expect(stageBins(page)).toHaveCount(1);
-    await expectSaved(page, (l) => expect(l.lastRef.bin).toBe(DEMO.lastRef.bin + 1));
-    // each addition is one step to undo
-    await openSetup(page, 'Bin sizes');
-    await addBinButton(page).click();
-    await binMenu(page).getByRole('group', { name: 'AkroBins' }).getByRole('menuitem', { name: 'Add the other 10' }).click();
-    await expect(codes).toHaveCount(20);
-    await page.keyboard.press('Escape');
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await page.keyboard.press('ControlOrMeta+z');
-    await expectSaved(page, (l) => expect(l.binTypes).toHaveLength(10));
-  });
 });
 
 /** The hidden input behind "Have a backup file? Restore it". */
@@ -570,11 +441,14 @@ const fileInput = (page: Page) => setup(page).locator('input[type=file]');
 test.describe('first visit, with a backup file', () => {
   const LIBRARY = [{ id: 't-monitor', label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#475569' }];
   const garage = { ...ownerRoom('Garage'), id: 'l-garage', updatedAt: '2026-11-20T09:00:00.000Z' };
+  /** The demo room's owned counts, and a size of one's own. */
+  const BINS = DEMO_BINS_TOTE;
 
   const BACKUP = exportBackup(
     { activeId: garage.id, layouts: [DEMO, garage] },
+    BINS,
     LIBRARY,
-    { theme: 'dark', view: { shelfId: garage.units[2].shelves[3].id, depth: true } },
+    { theme: 'dark', view: { shelfId: garage.units[2].shelves[3].id, depth: true }, add: { ...ALL_GROUPS, akrobins: false } },
     new Date('2026-11-28T10:00:00Z'),
   );
 
@@ -590,7 +464,7 @@ test.describe('first visit, with a backup file', () => {
     await expect(rows.nth(0)).toContainText('Demo storage room');
     await expect(rows.nth(0)).toContainText(/4 units · \d+ bins · \d+ items · changed /);
     await expect(rows.nth(1)).toContainText('Garagewas open4 units · 0 bins · 0 items · changed Nov 20, 2026');
-    await expect(setup(page).locator('.backup-extras')).toHaveText('Saved custom items: 1 · Preferences (theme and view): included');
+    await expect(setup(page).locator('.backup-extras')).toHaveText('My bins: 1 · Saved custom items: 1 · Preferences (theme and view): included');
     // nothing has happened yet
     expect(await page.evaluate((key) => localStorage.getItem(key), STORE_KEY)).toBeNull();
 
@@ -609,6 +483,11 @@ test.describe('first visit, with a backup file', () => {
       expect(store.layouts).toEqual([DEMO, garage]);
     }).toPass();
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), LIBRARY_KEY)).toEqual(LIBRARY);
+    // the bin sizes of one's own, how many are owned, and which groups Add shows are back as well
+    expect(await savedBins(page)).toEqual(BINS);
+    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
+    await expect(addGroup(page, 'ReadySpace').locator('.bin-card')).toHaveCount(7);
+    await expect(addGroup(page, 'AkroBins')).toHaveCount(0);
     // the file counts as the last backup, and nothing has changed since: no reminder, now or on the next visit
     await expect(async () => {
       expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), BACKUP_KEY)).toEqual({ lastBackupAt: '2026-11-28T10:00:00.000Z', changes: false, snoozedUntil: null });
@@ -631,6 +510,7 @@ test.describe('first visit, with a backup file', () => {
     await setup(page).getByRole('button', { name: 'Back to setup' }).click();
     await expect(setup(page).getByLabel('Shelf width')).toHaveValue('60');
     expect(await page.evaluate((key) => localStorage.getItem(key), STORE_KEY)).toBeNull();
+    expect(await page.evaluate((key) => localStorage.getItem(key), BINS_KEY)).toBeNull();
   });
 
   test('a single-layout file from an older version restores too, as the room', async ({ page }, testInfo) => {
@@ -645,8 +525,8 @@ test.describe('first visit, with a backup file', () => {
 });
 
 test.describe('later', () => {
-  test('"Run setup again" can be closed, and what it makes is a new layout beside the old one', async ({ page }) => {
-    await openWith(page);
+  test('"Run setup again" can be closed, and what it makes is a new layout beside the old one; a size that is there already is not added twice', async ({ page }) => {
+    await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
     await openSetup(page, 'Run setup again…');
     await expect(setup(page).getByRole('heading', { name: 'Set up a new layout' })).toBeVisible();
     // this time it can be put aside: Esc, or the button
@@ -661,11 +541,22 @@ test.describe('later', () => {
     // restoring over existing data is not offered here: that is what Export → Backup & import is for
     await expect(setup(page).getByRole('button', { name: /Restore it/ })).toHaveCount(0);
     await shelving(page, 'Wire shelving 72 × 24', '16', '18');
-    // the bins start from an empty list here too, whatever the open layout has
-    await expect(setup(page).locator('.setup-empty')).toBeVisible();
+    // the bins step is the same as the first time: only for sizes that are not there yet, and it says which of one's own there are
     await expect(binRows(page)).toHaveCount(0);
-    await addLine(page, 'AkroBins', 'Add all 12');
+    await expect(setup(page).getByRole('button', { name: 'Skip for now' })).toBeVisible();
+    await expect(setup(page).getByRole('region', { name: 'Your bins' })).toContainText('You have 1 size of your own already (TOTE); it is in every layout.');
+    // the same code on another size is refused at once
+    await addOwn(page, 'tote', 'Tote again', ['10', '10', '10']);
+    await expect(setup(page).locator('.field-err')).toHaveText(['You already have a TOTE (15 × 21.25 × 12.5″). Give this one another code.']);
+    // the very same tote is not an error, and not a second tote
+    const row = binRows(page).first();
+    for (const [label, v] of [['Width', '15'], ['Depth', '21 1/4'], ['Height', '12.5']]) await row.getByLabel(label).fill(v);
+    await row.getByLabel('Height').blur();
+    await expect(setup(page).locator('.field-err')).toHaveCount(0);
+    await expect(row.locator('.field-note')).toHaveText('You have this size already, under My bins. It is not added again.');
+    await addOwn(page, 'crate', 'Parts crate', ['12', '12', '8']);
     await next(page).click();
+    await expect(setup(page).locator('.summary-list li').last()).toHaveText(`${BUILT_IN}, and 1 size of your own (CRATE)`);
     await expect(setup(page)).toContainText('This adds a new layout and opens it. “Demo storage room” stays as it is.');
     await setup(page).getByRole('button', { name: 'Create the layout' }).click();
 
@@ -679,9 +570,15 @@ test.describe('later', () => {
       // the old one is exactly as it was
       expect(store.layouts[0]).toEqual(DEMO);
       expect(shape(store.layouts[1])).toEqual([[['TOP', 72, 24, 18, true], ['T3', 72, 24, 16, false], ['T2', 72, 24, 16, false], ['T1', 72, 24, 16, false]]]);
-      expect(store.layouts[1].binTypes).toHaveLength(12);
+      expect('binTypes' in store.layouts[1]).toBe(false);
       expect(store.activeId).toBe(store.layouts[1].id);
     }).toPass();
+    // My bins: the tote as it was, and the crate; what is owned is untouched
+    const bins = (await savedBins(page))!;
+    expect(bins.mine[0]).toEqual(TOTE);
+    expect(mine(bins)).toEqual([['TOTE', 'Grey tote', 15, 21.25, 12.5, 0], ['CRATE', 'Parts crate', 12, 12, 8, 0]]);
+    expect(bins.owned).toEqual(DEMO_BINS.owned);
+    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE', 'CRATE']);
 
     // the developer's shortcut, there, also makes a new layout: with a name of its own
     await openSetup(page, 'Run setup again…');
@@ -692,37 +589,41 @@ test.describe('later', () => {
       expect(store.layouts.map((l) => l.name)).toEqual(['Demo storage room', 'Default', 'Default 2']);
       expect(shape(store.layouts[2])).toEqual([OWNER_UNIT, OWNER_UNIT, OWNER_UNIT, OWNER_UNIT]);
     }).toPass();
+    expect(mine(await savedBins(page))).toHaveLength(2);
   });
 
-  test('"New layout" copies the shelves, bin sizes and rules of the current one, and nothing that is on them', async ({ page }) => {
-    const mine = structuredClone(DEMO);
-    mine.units[1].name = 'Back wall';
-    mine.units[1].shelves[2] = { ...mine.units[1].shelves[2], name: 'Paint', code: 'P', h: 12.5, columns: [] };
-    mine.binTypes[0].owned = 6;
-    await openWith(page, mine);
+  test('"New layout" copies the shelves and rules of the current one, and nothing that is on them; the bin sizes are the same ones', async ({ page }) => {
+    const room = structuredClone(DEMO);
+    room.units[1].name = 'Back wall';
+    room.units[1].shelves[2] = { ...room.units[1].shelves[2], name: 'Paint', code: 'P', h: 12.5, columns: [] };
+    await openWith(page, room, undefined, DEMO_BINS_TOTE);
+    await expect(addCard(page, 'XL').locator('.bin-card-n')).toHaveText('9/6');
     await page.locator('.layout-switch').click();
-    await expect(dialogs(page)).toContainText('A new layout has the same shelves and bin sizes as this one, with nothing on them.');
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
+    await expect(dialogs(page)).toContainText('A new layout has the same shelves as this one, with nothing on them. Bin sizes and how many you own are the same in every layout.');
+    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
     await expect(toastText(page)).toHaveText(['Now editing "Layout 2".']);
     await expect(page.locator('[data-mini-shelf]')).toHaveCount(16);
     await expect(stageBins(page)).toHaveCount(0);
-    const copy = await savedLayout(page);
     await expectSaved(page, (l) => expect(l.name).toBe('Layout 2'));
     const fresh = await savedLayout(page);
-    expect(fresh.units.map((u) => [u.name, shape({ ...fresh, units: [u] })[0]])).toEqual(mine.units.map((u) => [u.name, shape({ ...mine, units: [u] })[0]]));
-    expect(fresh.units.map((u) => u.shelves.map((s) => [s.name, s.code]))).toEqual(mine.units.map((u) => u.shelves.map((s) => [s.name, s.code])));
+    expect(fresh.units.map((u) => [u.name, shape({ ...fresh, units: [u] })[0]])).toEqual(room.units.map((u) => [u.name, shape({ ...room, units: [u] })[0]]));
+    expect(fresh.units.map((u) => u.shelves.map((s) => [s.name, s.code]))).toEqual(room.units.map((u) => u.shelves.map((s) => [s.name, s.code])));
     expect(fresh.units[1].shelves[2]).toMatchObject({ name: 'Paint', code: 'P', h: 12.5 });
-    expect(fresh.binTypes).toEqual(mine.binTypes);
-    expect(fresh.binTypes[0].owned).toBe(6);
-    expect(fresh.settings).toEqual(mine.settings);
+    expect('binTypes' in fresh).toBe(false);
+    expect(fresh.settings).toEqual(room.settings);
     expect(empty(fresh)).toBe(true);
     expect(fresh.lastRef).toEqual({ bin: 0, item: 0 });
-    expect(copy).toBeTruthy();
+    // the sizes under Add are the same ones, one's own included, with the same number owned; the count is this layout's
+    await expect(addCards(page)).toHaveCount(20);
+    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['TOTE']);
+    await expect(addCard(page, 'XL').locator('.bin-card-n')).toHaveText('0/6');
     // the first bin placed there is B-001 again, and the layout it came from is untouched
     await addCard(page, 'XL').click();
     await expect(page.locator('.inspector-pane .bin-id')).toHaveText('B-001');
-    expect((await savedStore(page)).layouts[0]).toEqual(mine);
+    await expect(addCard(page, 'XL').locator('.bin-card-n')).toHaveText('1/6');
+    expect((await savedStore(page)).layouts[0]).toEqual(room);
+    expect(await savedBins(page)).toEqual(DEMO_BINS_TOTE);
   });
 });

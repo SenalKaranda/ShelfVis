@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import type { ItemColumn } from '../src/model/types';
 import {
-  centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
+  addCard, centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
 } from './helpers';
 
 const LIBRARY_KEY = 'shelfvis.custom.v1';
@@ -262,7 +262,7 @@ test.describe('the Custom library', () => {
   test('is the same list in every layout', async ({ page }) => {
     await openWithLibrary(page, [LAPTOP]);
     await page.locator('.layout-switch').click();
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
+    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
     await expect(names(page)).toHaveText(['Work laptop']);
@@ -289,7 +289,7 @@ test.describe('the Custom library', () => {
     await openWithLibrary(page, [MONITOR, LAPTOP]);
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Backup & import' }).click();
-    await expect(dialogs(page)).toContainText('A file with just “Demo storage room” and your 2 saved custom items');
+    await expect(dialogs(page)).toContainText('A file with just “Demo storage room”, the bin sizes it uses and your 2 saved custom items');
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download this layout (.json)' }).click()]);
     const file = testInfo.outputPath('backup.shelfvis.json');
     await download.saveAs(file);
@@ -304,7 +304,7 @@ test.describe('the Custom library', () => {
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Backup & import' }).click();
     await page.locator('input[type=file]').setInputFiles(file);
-    await expect(page.locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units, 7 bin types');
+    await expect(page.locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units');
     await expect(page.locator('.import-library')).toHaveText('The file also has 2 saved custom items: 1 of them will be added to Custom.');
     await page.getByRole('button', { name: 'Import as a new layout' }).click();
     await expect(toastText(page).last()).toHaveText('Imported "Demo storage room" as a new layout. 1 saved item added to Custom.');
@@ -332,14 +332,14 @@ test.describe('the Custom library', () => {
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Backup & import' }).click();
     await page.locator('input[type=file]').setInputFiles(`${testInfo.project.testDir}/fixtures/demo.shelfvis.json`);
-    await expect(page.locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units, 7 bin types');
+    await expect(page.locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units');
     await expect(page.locator('.import-library')).toHaveCount(0);
     await page.getByRole('button', { name: 'Import as a new layout' }).click();
     await expect(toastText(page).last()).toHaveText('Imported "Demo storage room" as a new layout.');
     await expect(names(page)).toHaveText(['Work laptop']);
   });
 
-  test('a long list scrolls inside CUSTOM: the rail stays the height of the window and ADD stays whole', async ({ page }) => {
+  test('a long list scrolls inside CUSTOM: the rail stays the height of the window and ADD keeps its rows', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const many = Array.from({ length: 14 }, (_, i) => ({ ...LAPTOP, id: `t-${i}`, label: `Thing ${i + 1}`, w: 6 + i }));
     await openWithLibrary(page, many);
@@ -352,8 +352,9 @@ test.describe('the Custom library', () => {
     await expect(entry(page, 'Thing 2')).toBeInViewport({ ratio: 0.5 });
     await expect(custom(page).getByRole('button', { name: 'New item' })).toBeInViewport();
     await expect(entry(page, 'Thing 14')).not.toBeInViewport();
-    // the bin sizes above did not give up their room for it
-    expect(await page.locator('.add-grid').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(4);
+    // the list takes its two rows and no more: the bin sizes above keep three rows of cards in view
+    expect((await custom(page).boundingBox())!.height).toBeLessThanOrEqual(110);
+    for (const code of ['XL', 'MT', 'S']) await expect(addCard(page, code)).toBeInViewport({ ratio: 1 });
     // the last one can be reached and used
     await gotoShelf(page, SHELF.U3_T2);
     await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));

@@ -4,7 +4,7 @@
 import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
-  binCount, centre, DEMO, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  binCount, binRow, centre, DEMO, DEMO_BINS_TOTE, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, addCard,
 } from './helpers';
 
@@ -137,28 +137,34 @@ test.describe('dialogs', () => {
   test.beforeEach(({ page }) => openWith(page));
 
   test('Esc closes only the dialog on top', async ({ page }) => {
-    await openSetup(page, 'Bin sizes');
-    await dialogs(page).getByRole('button', { name: 'Delete XL' }).click();
+    // a size of one's own with a bin of it on a shelf: deleting the size is refused, in a dialog over the first
+    await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
+    await gotoShelf(page, SHELF.U3_T2);
+    await addCard(page, 'TOTE').click();
+    await page.keyboard.press('Escape');
+    await openSetup(page, 'Bins');
+    await dialogs(page).getByRole('button', { name: 'Delete TOTE' }).click();
     await expect(dialogs(page)).toHaveCount(2);
-    await expect(dialogs(page).last()).toHaveAccessibleName('Delete XL bins?');
+    await expect(dialogs(page).last()).toHaveAccessibleName('TOTE is in use');
 
     await page.keyboard.press('Escape');
     await expect(dialogs(page)).toHaveCount(1);
-    await expect(dialogs(page)).toHaveAccessibleName('Bin sizes');
+    await expect(dialogs(page)).toHaveAccessibleName('Bins');
     // nothing was deleted
-    await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveCount(7);
+    await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveValue('TOTE');
 
     await page.keyboard.press('Escape');
     await expect(dialogs(page)).toHaveCount(0);
   });
 
   test('Esc in a size field that was changed puts the number back and keeps the dialog open', async ({ page }) => {
-    await openSetup(page, 'Bin sizes');
-    const width = dialogs(page).locator('tbody tr').first().locator('.inch-wrap input').first();
-    await expect(width).toHaveValue('16.5');
+    await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
+    await openSetup(page, 'Bins');
+    const width = binRow(page, 'My bins', 'TOTE').locator('.inch-wrap input').first();
+    await expect(width).toHaveValue('15');
     await width.fill('99');
     await width.press('Escape');
-    await expect(width).toHaveValue('16.5');
+    await expect(width).toHaveValue('15');
     await expect(dialogs(page)).toHaveCount(1);
     await width.press('Escape');
     await expect(dialogs(page)).toHaveCount(0);
@@ -192,7 +198,8 @@ test.describe('dialogs', () => {
     });
   });
 
-  test('number fields in Rack setup and Bin sizes show their whole value', async ({ page }) => {
+  test('number fields in Rack setup and Bins show their whole value', async ({ page }) => {
+    await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
     /** Inputs whose text is wider than the box, or whose unit label sits outside it. */
     const clipped = () =>
       page.evaluate(() =>
@@ -219,12 +226,12 @@ test.describe('dialogs', () => {
       await page.keyboard.press('Escape');
       await expect(dialogs(page)).toHaveCount(0);
 
-      await openSetup(page, 'Bin sizes');
-      expect(await clipped(), `Bin sizes at ${viewport.width}px`).toEqual([]);
-      const row = dialogs(page).locator('tbody tr').first().locator('.inch-wrap input');
+      await openSetup(page, 'Bins');
+      expect(await clipped(), `Bins at ${viewport.width}px`).toEqual([]);
+      const row = binRow(page, 'My bins', 'TOTE').locator('.inch-wrap input');
       for (const [field, text] of [[1, '14 3/4'], [3, '0.375']] as const) {
         await row.nth(field).fill(text);
-        expect(await clipped(), `Bin sizes at ${viewport.width}px, typing ${text}`).toEqual([]);
+        expect(await clipped(), `Bins at ${viewport.width}px, typing ${text}`).toEqual([]);
         await row.nth(field).press('Escape'); // put the old number back
       }
       await page.keyboard.press('Escape');
@@ -240,7 +247,7 @@ test.describe('keyboard shortcuts', () => {
   });
 
   test('do nothing while a menu is open', async ({ page }) => {
-    await page.getByRole('button', { name: 'Setup' }).click();
+    await page.getByRole('button', { name: 'Setup', exact: true }).click();
     await expect(page.getByRole('menu')).toBeVisible();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');

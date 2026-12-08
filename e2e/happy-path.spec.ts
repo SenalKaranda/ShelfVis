@@ -1,6 +1,6 @@
 import {
-  addBinButton, binMenu, centre, columnCount, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
-  savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, topBar, addCard,
+  addBinButton, addCards, addGroup, binCount, binsSection, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, addCard,
 } from './helpers';
 
 test.describe('a room of one unit', () => {
@@ -26,7 +26,7 @@ test.describe('a room of one unit', () => {
 
     await page.locator('.layout-switch').click();
     await expect(dialogs(page).locator('.layout-list li')).toContainText('1 unit · 0 bins');
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
+    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
     await expect(shelves).toHaveCount(4);
@@ -47,7 +47,7 @@ test.describe('a room of one unit', () => {
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Backup & import' }).click();
     await page.locator('input[type=file]').setInputFiles(`${testInfo.project.testDir}/fixtures/demo.shelfvis.json`);
-    await expect(page.locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units, 7 bin types');
+    await expect(page.locator('.import-ok')).toContainText('Ready to import Demo storage room: 4 units');
     await page.getByRole('button', { name: 'Import as a new layout' }).click();
 
     await expect(dialogs(page)).toHaveCount(0);
@@ -138,11 +138,14 @@ test.describe('getting around', () => {
     expect(r + g + b, `body background ${bg} should be dark`).toBeLessThan(150);
   });
 
-  test('Setup → Bin sizes lists every bin type', async ({ page }) => {
-    await openSetup(page, 'Bin sizes');
-    await expect(dialogs(page)).toHaveAccessibleName('Bin sizes');
-    await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveCount(7);
-    await expect(dialogs(page).getByRole('textbox', { name: 'Code' }).first()).toHaveValue('XL');
+  test('Setup → Bins lists every bin size: one’s own, and the two built-in lines', async ({ page }) => {
+    await openSetup(page, 'Bins');
+    await expect(dialogs(page)).toHaveAccessibleName('Bins');
+    await expect(binsSection(page, 'My bins')).toContainText('Add a bin here only if it is not in the lists below.');
+    await expect(binsSection(page, 'ReadySpace').locator('.fixed-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+    await expect(binsSection(page, 'AkroBins').locator('.fixed-code')).toHaveCount(12);
+    // the built-in sizes are as the maker publishes them: there is nothing to type a code or a size into
+    await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(dialogs(page)).toHaveCount(0);
   });
@@ -151,44 +154,19 @@ test.describe('getting around', () => {
 test.describe('bin sizes', () => {
   test.beforeEach(({ page }) => openWith(page));
 
-  test('a new bin type appears among the ADD cards', async ({ page }) => {
-    await openSetup(page, 'Bin sizes');
-    for (let i = 0; i < 2; i++) {
-      await addBinButton(page).click();
-      await binMenu(page).getByRole('menuitem', { name: 'Custom size…' }).click();
-    }
-    const codes = dialogs(page).getByRole('textbox', { name: 'Code' });
-    await expect(codes).toHaveCount(9);
-    await expect(codes.nth(7)).toHaveValue('NEW');
-    await expect(codes.nth(8)).toHaveValue('NEW2');
+  test('a new size of one’s own appears among the ADD cards, under My bins', async ({ page }) => {
+    await expect(addCards(page)).toHaveCount(19);
+    await openSetup(page, 'Bins');
+    for (let i = 0; i < 2; i++) await addBinButton(page).click();
+    const codes = binsSection(page, 'My bins').getByRole('textbox', { name: 'Code' });
+    await expect(codes).toHaveCount(2);
+    await expect(codes.nth(0)).toHaveValue('NEW');
+    await expect(codes.nth(1)).toHaveValue('NEW2');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await expect(addCard(page, 'NEW2')).toBeVisible();
-  });
-
-  test('deleting a type asks first, removes its bins everywhere, and can be undone', async ({ page }) => {
-    await gotoShelf(page, SHELF.U1_T3);
-    await expect(stageBins(page)).toHaveCount(17);
-    await openSetup(page, 'Bin sizes');
-    await dialogs(page).getByRole('button', { name: 'Delete XL' }).click();
-    await expect(dialogs(page).last()).toContainText('9 XL bins are in this layout');
-    await dialogs(page).last().getByRole('button', { name: 'Delete type and 9 bins' }).click();
-    await expect(toastText(page)).toHaveText('Deleted XL and its 9 bins');
-    await expect(dialogs(page)).toHaveCount(1);
-    await expect(dialogs(page).getByRole('textbox', { name: 'Code' })).toHaveCount(6);
-    await page.keyboard.press('Escape');
-
-    await expect(addCard(page, 'XL')).toHaveCount(0);
-    await expect(stageBins(page)).toHaveCount(15); // the two XL bins on this shelf are gone
-    await expectSaved(page, (l) => {
-      expect(l.binTypes.map((t) => t.code)).toEqual(['L', 'MW', 'MT', 'M', 'S', 'XS']);
-      expect(columnCount(l)).toBe(columnCount(DEMO) - 4);
-    });
-
-    await topBar(page).getByRole('button', { name: 'Undo' }).click();
-    await expect(addCard(page, 'XL')).toBeVisible();
-    await expect(stageBins(page)).toHaveCount(17);
-    // bins came back on several shelves, so the message says what was undone rather than where
-    await expect(toastText(page)).toHaveText(['Undone: bin sizes']);
+    await expect(addGroup(page, 'My bins').locator('.bin-card-code')).toHaveText(['NEW', 'NEW2']);
+    await expect(addCards(page)).toHaveCount(21);
+    await addCard(page, 'NEW2').click();
+    await expectSaved(page, (l) => expect(binCount(l)).toBe(binCount(DEMO) + 1));
   });
 });
 
@@ -332,12 +310,12 @@ test.describe('working on a shelf', () => {
   test('a drop that cannot work says why, and changes nothing', async ({ page }) => {
     await gotoShelf(page, SHELF.U1_T3);
     await expect(stageBins(page)).toHaveCount(17);
-    // a third MT (8" tall) on the stack of two would be 24" on a shelf that allows 16.5"
+    // a third MT (7" tall) on the stack of two would be 21" on a shelf that allows 16.5"
     const mice = page.locator('.stage-host [data-bin-id]', { hasText: 'Mice' });
     await dragTo(page, await centre(addCard(page, 'MT')), await centre(mice));
     const ghost = page.locator('.drag-ghost');
     await expect(ghost).toHaveClass(/bad/);
-    await expect(ghost).toContainText('Too tall: 3 × MT = 24", this shelf allows 16.5"');
+    await expect(ghost).toContainText('Too tall: 3 × MT = 21", this shelf allows 16.5"');
     await page.mouse.up();
     await expect(ghost).toHaveCount(0);
     await expect(toasts(page)).toContainText('Too tall: 3 × MT');
@@ -345,28 +323,28 @@ test.describe('working on a shelf', () => {
   });
 
   test('dropping on an occupied spot pushes the neighbour aside, in one undo step', async ({ page }) => {
-    await gotoShelf(page, SHELF.U2_T3); // an XL stack at 0–16.5 and the MT "Paper" at 16.75–27.75
+    await gotoShelf(page, SHELF.U2_T3); // an XL stack at 0–16.5 and the MT "Paper" at 16.75–25
     const paper = page.locator('.stage-host [data-bin-id]', { hasText: 'Paper' });
     const spot = await centre(paper);
     const inch = await pxPerInch(page);
-    // an L bin (8" wide) aimed 2" left of the middle of "Paper": squarely on its spot
+    // an L bin (8¼" wide) aimed 2" left of the middle of "Paper": on its spot, and a little over the XL beside it
     await dragTo(page, await centre(addCard(page, 'L')), { x: spot.x - 2 * inch, y: spot.y });
     const ghost = page.locator('.drag-ghost');
     await expect(ghost).toHaveClass(/ok/);
     await expect(ghost).toContainText('16.75″ from the left · pushes its neighbour aside');
-    // the neighbour is outlined where it would end up: 8¼" to the right of where it is
+    // the neighbour is outlined where it would end up: 8½" to the right of where it is (the bin and the gap)
     const outline = page.locator('.stage-host [data-pushed]');
     await expect(outline).toHaveCount(1);
     const [from, to] = [(await paper.boundingBox())!, (await outline.boundingBox())!];
     expect((to.x - from.x) / inch).toBeCloseTo(8.25, 0);
-    expect(to.width / inch).toBeCloseTo(11, 0);
+    expect(to.width / inch).toBeCloseTo(8.25, 0);
     await page.mouse.up();
 
     await expect(outline).toHaveCount(0);
     await expect(stageBins(page)).toHaveCount(4);
     await expect(inspector(page).locator('.eyebrow').first()).toContainText('L bin');
-    // XL untouched, "Paper" pushed from 16.75 to 25, the new L where it was dropped
-    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 25, 16.75]));
+    // XL untouched, "Paper" pushed from 16.75 to 25.25, the new L where it was dropped
+    await expectSaved(page, (l) => expect(lefts(l)).toEqual([0, 25.25, 16.75]));
 
     await page.keyboard.press('Escape'); // leave the new bin's label
     await page.keyboard.press('Control+z');
@@ -375,13 +353,13 @@ test.describe('working on a shelf', () => {
   });
 
   test('a drop with nowhere to push the neighbours is refused, and says how much room is missing', async ({ page }) => {
-    await gotoShelf(page, SHELF.U1_T3); // seven stacks; 2.75" free
+    await gotoShelf(page, SHELF.U1_T3); // seven stacks; 5" free
     const before = await savedLayout(page);
     const spot = await centre(page.locator('.stage-host [data-bin-id]', { hasText: 'Mice' }));
     await dragTo(page, await centre(addCard(page, 'L')), { x: spot.x - 2 * (await pxPerInch(page)), y: spot.y });
     const ghost = page.locator('.drag-ghost');
     await expect(ghost).toHaveClass(/bad/);
-    const reason = 'Bins only stack on identical bins: L can\'t go on MT. No room to push things aside: L bin needs 8", and only 2.75" is free on this shelf.';
+    const reason = 'Bins only stack on identical bins: L can\'t go on MT. No room to push things aside: L bin needs 8.25", and only 5" is free on this shelf.';
     await expect(ghost).toContainText(reason);
     await expect(page.locator('.stage-host [data-pushed]')).toHaveCount(0);
     await page.mouse.up();

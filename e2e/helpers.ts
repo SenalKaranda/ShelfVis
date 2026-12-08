@@ -1,4 +1,5 @@
 import { expect, test as base, type Download, type Locator, type Page } from '@playwright/test';
+import { adoptTypes, emptyBins, type BinRegistry, type MyBin } from '../src/model/bins';
 import { defaultLayout } from '../src/model/defaults';
 import type { Layout } from '../src/model/types';
 import demoLayout from './fixtures/demo.shelfvis.json' with { type: 'json' };
@@ -6,6 +7,10 @@ import demoLayout from './fixtures/demo.shelfvis.json' with { type: 'json' };
 /** Keys the app keeps in localStorage. */
 export const STORE_KEY = 'shelfvis.v1';
 export const LIBRARY_KEY = 'shelfvis.custom.v1';
+/** The bin registry: My bins, how many of each size are owned, colours chosen for built-in sizes. One for every layout. */
+export const BINS_KEY = 'shelfvis.bins.v1';
+/** Where you were and what is switched on, including which groups ADD shows. */
+export const VIEW_KEY = 'shelfvis.view';
 /** What the app remembers about backups: when the last full one was, whether anything changed since, and a snooze. */
 export const BACKUP_KEY = 'shelfvis.backup';
 
@@ -13,8 +18,21 @@ const DAY = 24 * 60 * 60 * 1000;
 /** What BACKUP_KEY holds for someone whose last full backup was `days` ago. */
 export const backedUp = (days: number, changes = false) => ({ lastBackupAt: new Date(Date.now() - days * DAY).toISOString(), changes, snoozedUntil: null });
 
-/** The demo room: 4 units × 4 shelves, bins and items on Unit 1 and Unit 2 › T3, one stack in holding. */
-export const DEMO = demoLayout as unknown as Layout;
+const { binTypes: demoTypes, ...demoRoom } = demoLayout;
+/**
+ * The demo room: 4 units × 4 shelves, bins and items on Unit 1 and Unit 2 › T3, one stack in holding.
+ * Its bins are built-in ReadySpace sizes. This is the layout as the app keeps it: without bin sizes.
+ */
+export const DEMO = demoRoom as unknown as Layout;
+/** What the demo room's file says about bins, as the registry holds it: 6 XL and 20 S are owned, no sizes of one's own. */
+export const DEMO_BINS: BinRegistry = adoptTypes(emptyBins(), demoTypes).registry;
+/** The demo room as a layout file: an exported layout carries the sizes it uses. */
+export const DEMO_FILE = JSON.stringify(demoLayout);
+
+/** A bin size of one's own, as My bins hold it: a grey tote, 15 × 21.25 × 12.5. */
+export const TOTE: MyBin = { id: 'mb-tote', code: 'TOTE', name: 'Grey tote', w: 15, d: 21.25, h: 12.5, overlap: 0, color: '#475569' };
+/** The demo room's registry with that tote among My bins. */
+export const DEMO_BINS_TOTE: BinRegistry = { ...DEMO_BINS, mine: [TOTE] };
 
 /** Position of a shelf on the room map (units left → right, shelves top → bottom). */
 export const SHELF = {
@@ -56,26 +74,28 @@ export async function openFresh(page: Page) {
 /**
  * Open the app as someone who has been here before: storage holds this layout (the demo room
  * unless given) and nothing else. Their last full backup was today, so the backup reminder
- * stays out of the way unless `backup` says otherwise.
+ * stays out of the way unless `backup` says otherwise. `bins` is the registry they have: the
+ * demo room's own (6 XL and 20 S owned) for the demo room or a copy of it, an empty one otherwise.
  */
-export async function openWith(page: Page, layout: Layout = DEMO, backup: object | null = backedUp(0)) {
+export async function openWith(page: Page, layout: Layout = DEMO, backup: object | null = backedUp(0), bins: BinRegistry = layout.id === DEMO.id ? DEMO_BINS : emptyBins()) {
   await page.goto('/');
   await page.evaluate(
-    ([storeKey, backupKey, l, b]) => {
+    ([storeKey, backupKey, binsKey, l, b, r]) => {
       localStorage.clear();
       localStorage.setItem(storeKey, JSON.stringify({ activeId: l.id, layouts: [l] }));
+      localStorage.setItem(binsKey, JSON.stringify(r));
       if (b) localStorage.setItem(backupKey, JSON.stringify(b));
     },
-    [STORE_KEY, BACKUP_KEY, layout, backup] as const,
+    [STORE_KEY, BACKUP_KEY, BINS_KEY, layout, backup, bins] as const,
   );
   await page.reload();
   await expect(page.locator('.layout-switch-name')).toHaveText(layout.name);
 }
 
 /**
- * Open the app with an empty room: one unit of 70 × 22 (three 17" tiers under an open top), the
- * ReadySpace bin sizes, nothing placed. It is what someone has who went through the setup with
- * those answers; the setup itself is not shown.
+ * Open the app with an empty room: one unit of 70 × 22 (three 17" tiers under an open top),
+ * nothing placed, no bin sizes of one's own. It is what someone has who went through the setup
+ * with those answers; the setup itself is not shown.
  */
 export async function openEmpty(page: Page) {
   await openWith(page, defaultLayout());
@@ -119,18 +139,39 @@ export async function openShelfSettings(page: Page) {
 }
 export const dialogs = (page: Page): Locator => page.getByRole('dialog');
 
-export async function openSetup(page: Page, item: 'Bin sizes' | 'Rack & shelves' | 'Placement rules' | 'Run setup again…') {
-  await page.getByRole('button', { name: 'Setup' }).click();
+export async function openSetup(page: Page, item: 'Bins' | 'Rack & shelves' | 'Placement rules' | 'Run setup again…') {
+  await page.getByRole('button', { name: 'Setup', exact: true }).click();
   await page.getByRole('menuitem', { name: item }).click();
   await expect(dialogs(page)).toHaveCount(1);
 }
 
-/** The "Add a bin" button under a list of bin sizes (in the setup, and in Setup → Bin sizes). */
-export const addBinButton = (page: Page): Locator => page.getByRole('button', { name: 'Add a bin' });
-/** The menu that button opens. */
-export const binMenu = (page: Page): Locator => page.getByRole('menu', { name: 'Add a bin' });
-/** A known size in that menu, by its name ("ReadySpace Extra-Large", "AkroBin 30239"). Its row starts with its code. */
-export const knownSize = (page: Page, name: string): Locator => binMenu(page).getByRole('menuitem', { name: new RegExp(`^\\S+ ${name} `) });
+/** The "Add a bin" button under a list of one's own bin sizes (in the setup, and under My bins in Setup → Bins): it adds a row. */
+export const addBinButton = (page: Page): Locator => page.getByRole('button', { name: 'Add a bin', exact: true });
+
+/** A group of sizes under ADD ("ReadySpace", "AkroBins", "My bins"): its heading and its cards. */
+export const addGroup = (page: Page, name: string): Locator => page.getByRole('region', { name: 'Add bins' }).getByRole('group', { name, exact: true });
+/** The cards under ADD, all groups. */
+export const addCards = (page: Page): Locator => page.locator('.rail-add .bin-card');
+/** The button at the top of ADD that opens the checklist of groups. */
+export const addFilter = (page: Page): Locator => page.getByRole('button', { name: /^Bins shown under Add/ });
+/** Tick or untick a group in ADD's checklist, and close the list again. */
+export async function showGroup(page: Page, label: RegExp, on: boolean) {
+  await addFilter(page).click();
+  await page.getByRole('group', { name: 'Bins shown under Add' }).getByRole('checkbox', { name: label }).setChecked(on);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('group', { name: 'Bins shown under Add' })).toHaveCount(0);
+}
+
+/** A section of Setup → Bins: "My bins", "ReadySpace" or "AkroBins". */
+export const binsSection = (page: Page, name: string): Locator => page.getByRole('dialog', { name: 'Bins' }).getByRole('region', { name, exact: true });
+/** The row of a size in Setup → Bins, by its code. */
+export const binRow = (page: Page, section: string, code: string): Locator =>
+  binsSection(page, section).locator('tbody tr').filter({ has: page.locator(`input[aria-label="Code"][value="${code}"], .fixed-code:text-is("${code}")`) });
+
+/** The bin registry as storage holds it right now; null when nothing was ever saved. */
+export function savedBins(page: Page): Promise<BinRegistry | null> {
+  return page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), BINS_KEY);
+}
 
 /** Everything the app has saved, as storage holds it right now. */
 export function savedStore(page: Page): Promise<{ activeId: string; layouts: Layout[] }> {
@@ -159,8 +200,6 @@ export async function expectSaved(page: Page, check: (l: Layout) => void) {
 /** How many bins are on shelves (custom items are not counted). */
 export const binCount = (l: Layout) =>
   l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.reduce((k, c) => k + (c.kind === 'stack' ? c.bins.length : 0), 0), 0), 0);
-
-export const columnCount = (l: Layout) => l.units.reduce((n, u) => n + u.shelves.reduce((m, s) => m + s.columns.length, 0), 0);
 
 /** Screen pixels per inch of the shelf drawing. */
 export function pxPerInch(page: Page): Promise<number> {

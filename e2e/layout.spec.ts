@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
-  addCard, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
+  addCard, addGroup, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
   SHELF, shelfSettings, stageBins, stageColumns, test, toastText, topBar,
 } from './helpers';
 
@@ -232,10 +232,10 @@ test.describe('the depth strip', () => {
     await depthToggle(page).click();
     const bars = depthStrip(page).locator('[data-depth-col]');
     await expect(bars).toHaveCount(7);
-    await expect(bars.first()).toContainText('7″');
+    await expect(bars.first()).toContainText('7.375″');
     await expect(depthStrip(page).locator('[data-too-deep]')).toHaveCount(3);
     await expect(depthStrip(page).locator('[data-too-deep]').first().locator('title')).toHaveText('Work laptop: 10″ deep — 1″ too deep for this shelf');
-    await expect(bars.first().locator('title')).toHaveText('S ×5: 7″ deep — 2″ left behind it');
+    await expect(bars.first().locator('title')).toHaveText('S ×5: 7.375″ deep — 1.625″ left behind it');
 
     // the full depth of the shelf is always the same few px tall
     const height = async () => (await depthStrip(page).locator('[data-too-deep] rect').first().boundingBox())!.height;
@@ -260,7 +260,7 @@ test.describe('the depth strip', () => {
     await expect(page.locator('.drag-ghost')).toContainText('from the left');
     await page.mouse.up();
     await expectSaved(page, (l) => {
-      const added = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'bt-l');
+      const added = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'rs-l');
       expect(added?.x).toBeGreaterThan(40);
       expect(added?.x).toBeLessThan(52);
     });
@@ -270,7 +270,7 @@ test.describe('the depth strip', () => {
     await expect(page.locator('.drag-ghost')).toContainText('Stack it here');
     await page.mouse.up();
     await expectSaved(page, (l) => {
-      const stack = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'bt-mt');
+      const stack = l.units[1].shelves[1].columns.find((c) => c.kind === 'stack' && c.typeId === 'rs-mt');
       expect(stack?.kind === 'stack' && stack.bins.length).toBe(2);
     });
   });
@@ -674,12 +674,13 @@ test.describe('lining up a shelf', () => {
     await gotoShelf(page, SHELF.U1_T2);
     const before = lefts(DEMO);
     await expect(alignGroup(page).getByRole('button')).toHaveCount(4);
-    // Unit 1 › Tier 2: four S stacks (4"), two laptops (14") and an MW stack (11") on 70", with a ¼" gap
+    // Unit 1 › Tier 2: four stacks of S and XS (4⅛"), two laptops (14") and an MW stack (11") on 70", with a ¼" gap
     const expected: Array<[string, number[]]> = [
-      ['Push all left', [0, 4.25, 8.5, 12.75, 17, 31.25, 45.5]],
-      ['Center', [6.75, 11, 15.25, 19.5, 23.75, 38, 52.25]],
-      ['Push all right', [13.5, 17.75, 22, 26.25, 30.5, 44.75, 59]],
-      ['Spread evenly', [0, 6.5, 13, 19.5, 26, 42.5, 59]],
+      ['Push all left', [0, 4.375, 8.75, 13.125, 17.5, 31.75, 46]],
+      ['Center', [6.5, 10.875, 15.25, 19.625, 24, 38.25, 52.5]],
+      ['Push all right', [13, 17.375, 21.75, 26.125, 30.5, 44.75, 59]],
+      // 14.5" to share between six gaps
+      ['Spread evenly', [0, 6.542, 13.083, 19.625, 26.167, 42.583, 59]],
     ];
     for (const [name, xs] of expected) {
       const button = alignGroup(page).getByRole('button', { name });
@@ -734,7 +735,7 @@ test.describe('the rail', () => {
   test('says so when everything fits, and each ADD card counts its kind of bin', async ({ page }) => {
     await openWith(page);
     await expect(rail(page).locator('.all-good')).toHaveText('Everything fits');
-    const cards = addCards(page);
+    const cards = addGroup(page, 'ReadySpace').locator('.bin-card');
     await expect(cards.locator('.bin-card-code')).toHaveText(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
     // planned, and out of how many owned where that is known; more planned than owned stands out
     await expect(cards.locator('.bin-card-n')).toHaveText(['9/6', '6', '5', '3', '6', '11/20', '8']);
@@ -745,6 +746,9 @@ test.describe('the rail', () => {
     expect(colours[5]).toBe(colours[1]);
     await expect(addCard(page, 'XL')).toHaveAccessibleName(/9 in the plan \(9 on shelves, 0 in holding\), 6 owned: 3 more needed/);
     await expect(rail(page)).not.toContainText(/buy/i);
+    // a size that is not in the plan says 0, quietly
+    await expect(addGroup(page, 'AkroBins').locator('.bin-card-n')).toHaveText(Array.from({ length: 12 }, () => '0'));
+    await expect(addGroup(page, 'AkroBins').locator('.bin-card.none')).toHaveCount(12);
     // the count follows the plan
     await gotoShelf(page, SHELF.U2_T2);
     await addCard(page, 'L').click();
@@ -756,7 +760,11 @@ test.describe('the rail', () => {
       await page.setViewportSize(size);
       await openWith(page);
       const cards = addCards(page);
-      await expect(cards).toHaveCount(7);
+      // the built-in sizes: 7 ReadySpace and 12 AkroBins, each group under its heading, the checklist above them
+      await expect(cards).toHaveCount(19);
+      await expect(rail(page).locator('.add-group-title')).toHaveText(['ReadySpace', 'AkroBins', 'My bins']);
+      const filter = (await rail(page).getByRole('button', { name: /^Bins shown under Add/ }).boundingBox())!;
+      expect(filter.y + filter.height).toBeLessThanOrEqual((await rail(page).locator('.add-group-title').first().boundingBox())!.y);
       // every card is whole, inside the rail, with nothing on it cut short
       const r = (await rail(page).boundingBox())!;
       for (const card of await cards.all()) {
@@ -785,15 +793,18 @@ test.describe('the rail', () => {
     await openWith(page);
     const fits = await rail(page).evaluate((el) => ({ inner: el.scrollHeight <= el.clientHeight, bottom: el.getBoundingClientRect().bottom <= innerHeight }));
     expect(fits).toEqual({ inner: true, bottom: true });
-    const grid = rail(page).locator('.add-grid');
+    const grid = rail(page).locator('.add-groups');
     expect(await grid.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    // the title stays where it is, and the last card can still be reached and used
-    await expect(addCard(page, 'XS')).not.toBeInViewport();
+    // the first row of cards is whole even here
+    await expect(addCard(page, 'XL')).toBeInViewport({ ratio: 1 });
+    // the title and the checklist stay where they are, and the last card can still be reached and used
+    await expect(addCard(page, '270')).not.toBeInViewport();
     await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-    await expect(addCard(page, 'XS')).toBeInViewport();
+    await expect(addCard(page, '270')).toBeInViewport();
     await expect(rail(page).locator('.rail-add .rail-title')).toBeInViewport();
+    await expect(rail(page).getByRole('button', { name: /^Bins shown under Add/ })).toBeInViewport();
     await gotoShelf(page, SHELF.U2_T2);
-    await addCard(page, 'XS').click();
+    await addCard(page, '270').click();
     await expect(stageBins(page)).toHaveCount(1);
   });
 

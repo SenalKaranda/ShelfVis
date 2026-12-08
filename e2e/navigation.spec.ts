@@ -265,7 +265,7 @@ test('undoing a change that is on no single shelf stays put and says what it was
 
 test('removing the shelf you are on falls back to the first shelf with something on it', async ({ page }) => {
   await gotoShelf(page, SHELF.U4_T2);
-  await page.getByRole('button', { name: 'Setup' }).click();
+  await page.getByRole('button', { name: 'Setup', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Rack & shelves' }).click();
   await dialogs(page).getByRole('button', { name: 'Remove Unit 4' }).click();
   await page.keyboard.press('Escape');
@@ -277,7 +277,7 @@ test('switching to another layout clears the selection and opens that layout’s
   await gotoShelf(page, SHELF.U1_T3);
   await bin(page, 'Mice').click();
   await page.locator('.layout-switch').click();
-  await dialogs(page).getByRole('button', { name: 'New layout (same shelves & bins)' }).click();
+  await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
   await dialogs(page).getByRole('button', { name: 'Done' }).click();
 
   await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');

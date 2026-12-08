@@ -121,9 +121,15 @@ test.describe('permanent IDs', () => {
     await gotoShelf(page, SHELF.U1_T3);
     await stageBins(page).filter({ hasText: 'Network gear' }).click();
     await expect(binId(page)).toHaveText('B-004');
-    // nothing is rewritten until something changes; the IDs are the same on every load until then
-    expect((await savedLayout(page)).version).toBe(1);
+    // its bin sizes moved out of it when it was opened, so it was saved again at once, in today's shape and with its IDs
+    await expectSaved(page, (l) => {
+      expect(l.version).toBe(3);
+      expect(l.lastRef).toEqual({ bin: 48, item: 6 });
+    });
+    const opened = await savedLayout(page);
+    // the IDs are the same on every load
     await page.reload();
+    expect(await savedLayout(page)).toEqual(opened);
     await gotoShelf(page, SHELF.U1_T3);
     await stageBins(page).filter({ hasText: 'Network gear' }).click();
     await expect(binId(page)).toHaveText('B-004');
@@ -132,7 +138,7 @@ test.describe('permanent IDs', () => {
     await addCard(page, 'L').click();
     await expect(binId(page)).toHaveText('B-049');
     await expectSaved(page, (l) => {
-      expect(l.version).toBe(2);
+      expect(l.version).toBe(3);
       expect(l.lastRef).toEqual({ bin: 49, item: 6 });
       expect(l.settings.codes).toBe('id+position');
       expect(l.settings.gap).toBe(0.25); // an existing layout keeps its own rules
