@@ -328,7 +328,11 @@ function CopyLabel({ item, labelRef, onCommit }: { item: CustomItem; labelRef: R
   return (
     <input ref={labelRef} className="title-input" value={text} placeholder="Name this item…" aria-label="Label" onChange={(e) => setText(e.target.value)} onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Enter') {
+          // Prevented: leaving the field may open a dialog, and the same key press must not then press the button that has the focus in it.
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
         if (e.key === 'Escape') setText(item.label);
       }} />
   );

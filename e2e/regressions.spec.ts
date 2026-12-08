@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
   binCount, binRow, centre, DEMO, DEMO_BINS_TOTE, customNew, dialogs, dragTo, expect, expectSaved, expectShelf, depthStrip, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
-  savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, addCard,
+  railSearch, savedLayout, SHELF, stageBins, stageColumns, STORE_KEY, test, addCard,
 } from './helpers';
 
 const banner = (page: Page) => page.locator('.banner');
@@ -292,6 +292,61 @@ test.describe('keyboard shortcuts', () => {
     await page.keyboard.press('ArrowLeft');
     await expectShelf(page, 'Unit 1', 'T3');
     expect(await savedLayout(page)).toEqual(before);
+  });
+
+  test('R turns what is selected straight after a click on an inspector button, and is a letter in every kind of field', async ({ page }) => {
+    const turned = async () => {
+      const l = await savedLayout(page);
+      return l.units[0].shelves[1].columns.filter((c) => c.turned).length;
+    };
+    await stageBins(page).filter({ hasText: 'Mice' }).click();
+    // the button is clicked, and keeps the focus: R still means the shelf
+    await inspector(page).getByRole('button', { name: 'Rotate' }).click();
+    await expect.poll(turned).toBe(1);
+    await expect(inspector(page).getByRole('button', { name: 'Rotate' })).toBeFocused();
+    await page.keyboard.press('r');
+    await expect.poll(turned).toBe(0);
+    await page.keyboard.press('r');
+    await expect.poll(turned).toBe(1);
+    // after a colour, a level of the stack, and the stage header's buttons too
+    await inspector(page).locator('.levels .level').first().click();
+    await page.keyboard.press('r');
+    await expect.poll(turned).toBe(0);
+    await page.getByRole('button', { name: 'Depth', exact: true }).click();
+    await page.keyboard.press('r');
+    await expect.poll(turned).toBe(1);
+
+    // in a field, r is a letter: a text field, a number, a text area, a list to choose from, and both search boxes
+    const fields = [
+      inspector(page).getByRole('textbox', { name: 'Label' }),
+      inspector(page).getByPlaceholder('Type an item, press Enter'),
+      inspector(page).locator('textarea').first(),
+      railSearch(page),
+      page.getByRole('searchbox', { name: 'Search bins and items' }),
+    ];
+    for (const field of fields) {
+      await field.click();
+      await page.keyboard.type('r');
+      await page.keyboard.type('R');
+      await expect(field).toHaveValue(/rR$/);
+    }
+    await page.keyboard.press('Escape');
+    await stageBins(page).filter({ hasText: 'Mice' }).click();
+    const move = inspector(page).getByRole('combobox').first();
+    await move.focus();
+    await page.keyboard.press('r');
+    await expect.poll(turned).toBe(1);
+    expect(await turned()).toBe(1);
+    // a size, in a dialog: a number field
+    await page.keyboard.press('Escape');
+    await openSetup(page, 'Rack & shelves');
+    const width = dialogs(page).locator('.unit-card').first().locator('.length-wrap input').first();
+    await width.click();
+    await page.keyboard.type('r');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(dialogs(page)).toHaveCount(0);
+    expect(await turned()).toBe(1);
   });
 
   test('typing in a field is just typing', async ({ page }) => {

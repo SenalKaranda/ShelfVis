@@ -313,7 +313,7 @@ export default function App() {
       return tell(`${bin.code} is in use`, (
         <>
           <p>{plural(total, 'bin')} of this size {total === 1 ? 'is' : 'are'} in your layouts:</p>
-          <ul className="usage">
+          <ul className="usage copies-where">
             {usage.map((u) => <li key={u.name}>“{u.name}”: {plural(u.bins, 'bin')}</li>)}
           </ul>
           <p>Nothing was deleted. Delete or replace those bins first (search for <b>{bin.code}</b> to find them), then delete the size.</p>
@@ -351,7 +351,7 @@ export default function App() {
   // ------------------------------------------------------------------ saved items and their copies
   /** Where the copies of a saved item are, as a list for a dialog. */
   const copiesList = (usage: ReturnType<typeof copyUsage>) => (
-    <ul className="usage">
+    <ul className="usage copies-where">
       {usage.map((u) => <li key={u.id}>“{u.name}”: {copyWord(u.copies)}{u.id === layout.id && st.layouts.length > 1 ? ' (this layout)' : ''}</li>)}
     </ul>
   );
