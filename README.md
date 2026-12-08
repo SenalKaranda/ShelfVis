@@ -2,7 +2,7 @@
 
 A planner for shelving units and front-opening stacking bins. You work on one shelf at a time:
 
-- See the shelf from the front, and optionally from the top to check depth.
+- See the shelf from the front, as large as the window allows. A depth strip underneath shows how far back each thing reaches.
 - Add bins from the tray at the bottom.
 - Send things to other shelves by dropping them on the room map.
 - Label each bin and list what's inside.
@@ -20,7 +20,10 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 
 - **Bin sizes:** an editable table, pre-filled with XL / L / MW / MT / M / S / XS. Accepts tape-measure fractions such as `14 3/4`.
 - **Custom items:** laptops, monitors, bags and so on, with your own dimensions. Nothing stacks on them.
-- **Rack setup:** any number of units, each with any number of shelves. An open top can go up to the ceiling.
+- **Rack setup:** any number of units, each with any number of shelves. An open top can go up to the ceiling. The size in the shelf's header opens the settings for that one shelf.
+- **Readable labels:** nothing on the shelf is drawn smaller than 10 px. A label that does not fit is cut with an ellipsis (hover for all of it); something too thin to write on, such as a laptop lying flat, is named just above it.
+- **Depth strip:** press **Depth** or `V`. One bar per stack or item, with its depth; red if it is deeper than the shelf. It is off until you switch it on.
+- **Problems and totals:** listed under the room map. Click a problem to go to the stack it is about.
 - **Room map:** click a shelf to open it. Drag a bin onto the map to send it to that shelf, or hover there to open the shelf. Sending something away (by a drop or with "Move to…") keeps you where you are; the message that says where it went has a **Go there** button.
 - **Holding area:** things that are off the shelves while you rearrange.
 - **Permanent IDs:** every bin is `B-001`, `B-002`… and every custom item `I-001`… The ID stays with it wherever it moves and is never used again, so it can be written on the bin. It shows next to the location code (`U2-T1-C3-L2`), which says where the thing is now. Setup › Placement rules can hide the IDs.
@@ -31,6 +34,13 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
   - PNG, SVG, or print / PDF (one page per unit plus a summary).
   - Plain text, or CSV for Excel / Sheets.
   - JSON backup and import.
+
+## Screen sizes
+
+The layout is made for a laptop, 1280 to 1440 px wide, and has room to spare on anything larger.
+
+- The panel for the selected bin opens over the right edge of the shelf and closes when nothing is selected. Opening it never changes the size of the drawing: the shelf slides, if it has to, so that what you selected stays in view.
+- In a window narrower than 1280 px the room rail (map, problems, totals) folds away behind the button at the left of the top bar, and the shelf takes the full width. There is no phone layout.
 
 ## Develop
 
@@ -69,7 +79,7 @@ Then:
 npm run e2e
 ```
 
-- The specs are in `e2e/`. They cover the everyday paths, the exports, and one test for each bug fixed so far.
+- The specs are in `e2e/`. They cover the everyday paths, the exports, the layout rules (text size, nothing rescaling the drawing), and one test for each bug fixed so far.
 - Each run makes its own build in `dist-e2e` and serves it on port 4317, so it does not disturb `npm run dev` or `npm run preview`.
 - Run one file or one test with `npm run e2e -- regressions` or `npm run e2e -- -g "two tabs"`.
 - To use a Chromium that is already on the machine instead of downloading one, set `PW_CHROMIUM_PATH` to its executable.
@@ -88,4 +98,4 @@ The app has no client-side routes, so no `vercel.json` rewrite is needed.
 
 - **The checks are only as good as your measurements.** Use outside dimensions, including rims and lips.
 - **Data lives in one browser profile.** Clearing site data deletes it, and so can some browsers' storage eviction (Safari can clear script-written storage for sites you haven't visited in 7 days). Download a backup.
-- **Front-row only.** Nothing is planned behind anything else. The top-down view shows the depth each thing uses, but you can't place a second row.
+- **Front-row only.** Nothing is planned behind anything else. The depth strip shows the depth each thing uses, but you can't place a second row.
