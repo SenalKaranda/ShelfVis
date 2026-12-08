@@ -9,8 +9,20 @@
  *    or for an open top, the usable height up to the ceiling).
  */
 
+/**
+ * Where a bin size comes from: one of the built-in lines (catalog.ts), which nobody edits, or the
+ * owner's own sizes ("My bins"). Every layout sees all of them.
+ */
+export type BinGroup = 'readyspace' | 'akrobins' | 'mine';
+
+/**
+ * A bin size as the rules, the drawing and the exports see it. It is made by bins.ts from the
+ * catalog and the bin registry of this browser; no layout holds one.
+ */
 export interface BinType {
+  /** The same in every layout: "rs-xl", "akro-30210", or the id of one of My bins. */
   id: string;
+  group: BinGroup;
   /** Short code shown on bins and in location codes, e.g. "XL". */
   code: string;
   name: string;
@@ -22,7 +34,7 @@ export interface BinType {
    * Stack height = n·h − (n−1)·overlap. 0 for bins that sit fully on top.
    */
   overlap: number;
-  /** How many of this bin you own; null = not tracked. */
+  /** How many of this bin you own, in all: one count shared by every layout. null = not tracked. */
   owned: number | null;
   color: string;
 }
@@ -61,6 +73,7 @@ export interface StackColumn {
   kind: 'stack';
   /** Left edge, inches from the shelf's left side. Ignored in the holding area. */
   x: number;
+  /** The id of its bin size (see BinType). The size itself is not kept here. */
   typeId: string;
   bins: Bin[];
 }
@@ -112,14 +125,17 @@ export interface Settings {
  */
 export type CodeStyle = 'id+position' | 'position';
 
+/**
+ * A layout as it is saved: the shelves and what is on them. It holds no bin sizes: a stack names
+ * its size by id, and the sizes live in one place for every layout (bins.ts).
+ */
 export interface Layout {
   schema: 'shelfvis';
   /** Version of this shape. Older files are brought up to date by migrate.ts. */
-  version: 2;
+  version: 3;
   id: string;
   name: string;
   settings: Settings;
-  binTypes: BinType[];
   units: Unit[];
   /** Holding area: things that exist but are not on a shelf yet. */
   holding: Column[];
@@ -129,6 +145,16 @@ export interface Layout {
    */
   lastRef: { bin: number; item: number };
   updatedAt: string;
+}
+
+/**
+ * A layout together with the bin sizes in force: what the rules, the drawing and the exports work
+ * on. `binTypes` is the one list every layout shares (the catalog and My bins), put beside the
+ * layout when it is read from the store (sized.ts). It is never saved with a layout and never
+ * changed through one.
+ */
+export interface SizedLayout extends Layout {
+  readonly binTypes: ReadonlyArray<BinType>;
 }
 
 /** Where a column lives. shelfId null = holding area. */

@@ -1,5 +1,4 @@
-import { presetBinTypes } from './presets';
-import type { BinType, Layout, Settings, Shelf, Unit } from './types';
+import type { Layout, Settings, Shelf, Unit } from './types';
 
 export function uid(prefix = ''): string {
   const c = globalThis.crypto as Crypto | undefined;
@@ -41,9 +40,6 @@ export const DEFAULT_SETTINGS: Settings = { gap: 0, headroom: 0, snap: 0.25, cod
 export const binRef = (n: number) => `B-${String(n).padStart(3, '0')}`;
 export const itemRef = (n: number) => `I-${String(n).padStart(3, '0')}`;
 
-/** What a layout starts with unless its owner picks something else: the ReadySpace sizes. Editable in the app. */
-const defaultBinTypes = (): BinType[] => presetBinTypes('readyspace');
-
 export function makeShelf(name: string, code: string, w: number, d: number, h: number, open = false): Shelf {
   return { id: uid('s-'), name, code, w, d, h, open, columns: [] };
 }
@@ -69,18 +65,16 @@ export function makeUnit(name: string, shape: UnitShape): Unit {
 export const DEFAULT_UNIT: UnitShape = { w: 70, d: 22, tiers: [17, 17, 17], top: 24 };
 
 /**
- * A layout nobody set up: one unit of three tiers under an open top, the ReadySpace bin sizes,
- * and nothing placed. It is what the app falls back on (saved data that cannot be read, the last
+ * A layout nobody set up: one unit of three tiers under an open top, and nothing placed. It is what the app falls back on (saved data that cannot be read, the last
  * layout deleted); a new visitor describes their own room in the setup instead (see setup.ts).
  */
 export function defaultLayout(name = DEFAULT_LAYOUT_NAME): Layout {
   return {
     schema: 'shelfvis',
-    version: 2,
+    version: 3,
     id: uid('l-'),
     name,
     settings: { ...DEFAULT_SETTINGS },
-    binTypes: defaultBinTypes(),
     units: [makeUnit('Unit 1', DEFAULT_UNIT)],
     holding: [],
     lastRef: { bin: 0, item: 0 },

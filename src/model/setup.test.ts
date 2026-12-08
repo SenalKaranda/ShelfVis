@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { adoptTypes, binTypes, emptyBin, emptyBins, type MyBin } from './bins';
 import { DEFAULT_SETTINGS, defaultLayout } from './defaults';
 import { parseLayout } from './io';
-import { blankBinType, emptyBinType, presetRows } from './binSizes';
-import { addBin, addItem, newItem, updateBinType } from './ops';
-import { BIN_PRESETS, presetBinTypes } from './presets';
-import { countBins, validateLayout } from './rules';
+import { addBin, addItem, newItem } from './ops';
+import { validateLayout } from './rules';
 import {
-  binProblems, blankDraft, buildRoom, emptyCopy, freeName, ownerRoom, SETUP_LIMITS, shelvingProblems, tierHeights, withPerTier, withTiers, type RoomDraft,
+  binProblems, binRowNote, blankDraft, buildRoom, catalogCodeNote, emptyCopy, freeName, ownerRoom, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
+  type RoomDraft,
 } from './setup';
+import { sized } from './sized';
 
 const wire: RoomDraft = { ...blankDraft(), w: 48, d: 24, clearH: 15, topH: 20 };
 const shape = (l: ReturnType<typeof buildRoom>) => l.units.map((u) => u.shelves.map((s) => [s.code, s.w, s.d, s.h, s.open]));
@@ -53,121 +54,153 @@ describe('the setup draft', () => {
   });
 });
 
+/** With nothing of one's own: the catalog. */
+const CATALOG_SIZES = binTypes(emptyBins());
+
 describe('the room a setup makes', () => {
-  it('has as many identical units as asked for, tiers under an open top, the chosen bins, and nothing on it', () => {
-    const room = buildRoom('Garage', { ...wire, units: 3 }, presetBinTypes('akrobins'));
+  it('has as many identical units as asked for, tiers under an open top, and nothing on it', () => {
+    const room = buildRoom('Garage', { ...wire, units: 3 });
     expect(room.name).toBe('Garage');
+    expect(room.version).toBe(3);
     expect(room.units.map((u) => u.name)).toEqual(['Unit 1', 'Unit 2', 'Unit 3']);
     const unit = [['TOP', 48, 24, 20, true], ['T3', 48, 24, 15, false], ['T2', 48, 24, 15, false], ['T1', 48, 24, 15, false]];
     expect(shape(room)).toEqual([unit, unit, unit]);
     expect(room.units[0].shelves.map((s) => s.name)).toEqual(['Top', 'Tier 3', 'Tier 2', 'Tier 1']);
-    expect(room.binTypes).toEqual(presetBinTypes('akrobins'));
     expect(room.settings).toEqual(DEFAULT_SETTINGS);
     expect(room.holding).toEqual([]);
     expect(room.lastRef).toEqual({ bin: 0, item: 0 });
-    expect(validateLayout(room)).toEqual([]);
+    expect(validateLayout(sized(room, CATALOG_SIZES))).toEqual([]);
     // every unit, shelf and the layout have ids of their own
     const ids = [room.id, ...room.units.flatMap((u) => [u.id, ...u.shelves.map((s) => s.id)])];
     expect(new Set(ids).size).toBe(ids.length);
-    // and it is a layout like any other: it survives a save and a load
-    expect(shape(parseLayout(JSON.stringify(room)))).toEqual(shape(room));
+  });
+
+  it('holds no bin sizes: those are not a layout’s, and every built-in size can be placed in it at once', () => {
+    const room = buildRoom('Garage', wire);
+    expect('binTypes' in room).toBe(false);
+    const l = sized(room, CATALOG_SIZES);
+    for (const id of ['rs-xl', 'akro-30239']) expect(addBin(l, id, room.units[0].shelves[1].id).ok).toBe(true);
+    // and it is a layout like any other: it survives a save and a load, without sizes in it
+    const saved = parseLayout(JSON.stringify(room), { lenient: true });
+    expect(shape(saved.layout)).toEqual(shape(room));
+    expect(saved.types).toEqual([]);
   });
 
   it('per-tier spacing puts each height on its own tier, Tier 1 at the bottom', () => {
-    const room = buildRoom('', { ...withPerTier(wire, true), tierH: [22, 14, 10] }, []);
+    const room = buildRoom('', { ...withPerTier(wire, true), tierH: [22, 14, 10] });
     expect(shape(room)).toEqual([[['TOP', 48, 24, 20, true], ['T3', 48, 24, 10, false], ['T2', 48, 24, 14, false], ['T1', 48, 24, 22, false]]]);
     expect(room.name).toBe('Default');
-    expect(room.binTypes).toEqual([]);
   });
 
   it('without an open top the highest tier is the top shelf, and it is closed', () => {
-    const room = buildRoom('Closet', { ...withTiers(wire, 2), openTop: false }, []);
+    const room = buildRoom('Closet', { ...withTiers(wire, 2), openTop: false });
     expect(shape(room)).toEqual([[['T2', 48, 24, 15, false], ['T1', 48, 24, 15, false]]]);
-  });
-
-  it('tidies the codes and names of the bin sizes', () => {
-    const [a] = presetBinTypes('readyspace');
-    const room = buildRoom('x', wire, [{ ...a, code: ' xl ', name: '  ' }]);
-    expect(room.binTypes[0]).toMatchObject({ code: 'XL', name: 'XL' });
   });
 });
 
-describe('bin sizes in the setup', () => {
-  it('an empty list and the presets are fine', () => {
+/** A finished row of the bins step. */
+const row = (patch: Partial<MyBin>): MyBin => ({ ...emptyBin([]), code: 'TOTE', name: 'Grey tote', w: 15, d: 21.25, h: 12.5, ...patch });
+const TOTE = row({ id: 'mb-tote' });
+
+describe('the bins step: only sizes of one’s own', () => {
+  it('no rows at all is fine: the built-in sizes are there anyway', () => {
     expect(binProblems([])).toEqual(new Map());
-    expect(binProblems(presetBinTypes('readyspace'))).toEqual(new Map());
-    expect(binProblems(presetBinTypes('akrobins'))).toEqual(new Map());
+    expect(binProblems([TOTE])).toEqual(new Map());
   });
 
   it('names what is wrong with a row: no code, a code used twice, a size that is missing', () => {
-    const [xl, l, mw] = presetBinTypes('readyspace');
-    const twin = { ...l, id: 'twin', code: 'xl' };
-    const blank = { ...mw, code: ' ' };
-    const flat = { ...blankBinType([]), id: 'flat', h: 0 };
-    const taken = 'Another size is also called XL';
-    expect(binProblems([xl, twin, blank, flat])).toEqual(
+    const twin = row({ id: 'twin', code: 'tote', w: 9 });
+    const blank = row({ id: 'blank', code: ' ' });
+    const flat = row({ id: 'flat', code: 'FLAT', h: 0 });
+    const taken = 'Another size is also called TOTE';
+    expect(binProblems([TOTE, twin, blank, flat])).toEqual(
       new Map([
-        [xl.id, { code: taken, sizes: false, unfinished: false }],
+        ['mb-tote', { code: taken, sizes: false, unfinished: false }],
         ['twin', { code: taken, sizes: false, unfinished: false }],
-        [mw.id, { code: 'Give it a code', sizes: false, unfinished: true }],
+        ['blank', { code: 'Give it a code', sizes: false, unfinished: true }],
         ['flat', { sizes: true, unfinished: true }],
       ]),
     );
   });
 
   it('two rows with no code yet are unfinished, not twins of each other', () => {
-    const [a, b] = [emptyBinType([]), emptyBinType([])];
+    const [a, b] = [emptyBin([]), emptyBin([])];
     expect(binProblems([a, b])).toEqual(
       new Map([[a.id, { code: 'Give it a code', sizes: true, unfinished: true }], [b.id, { code: 'Give it a code', sizes: true, unfinished: true }]]),
     );
   });
 
-  it('a mix of makers and sizes of one’s own makes the room with exactly those bins', () => {
-    const [READYSPACE, AKROBINS] = BIN_PRESETS;
-    let bins = presetRows([], [READYSPACE.bins[0]]);
-    bins = [...bins, ...presetRows(bins, [AKROBINS.bins[6]])];
-    bins = [...bins, { ...emptyBinType(bins), code: 'TOTE', name: 'Grey tote', w: 15, d: 21.25, h: 12.5 }];
-    expect(binProblems(bins)).toEqual(new Map());
-    const room = buildRoom('Mixed', wire, bins);
-    expect(room.binTypes.map((t) => [t.code, t.w, t.d, t.h])).toEqual([['XL', 16.5, 14.75, 7], ['239', 8.25, 10.875, 7], ['TOTE', 15, 21.25, 12.5]]);
-    expect(new Set(room.binTypes.map((t) => t.color)).size).toBe(3);
-    expect(validateLayout(room)).toEqual([]);
-    expect(validateLayout(buildRoom('Bare', wire, []))).toEqual([]);
+  it('a code that one of My bins has already, for another size, is refused with that size named', () => {
+    const mine = [TOTE];
+    const other = row({ id: 'r', code: 'tote', w: 20 });
+    expect(binProblems([other], mine)).toEqual(new Map([['r', { code: 'You already have a TOTE (15 × 21.25 × 12.5″). Give this one another code.', sizes: false, unfinished: false }]]));
+    // the very same size again is fine: it is that one
+    expect(binProblems([row({ id: 'r', code: 'tote' })], mine)).toEqual(new Map());
+    // and nothing is said while the sizes are still being typed
+    expect(binProblems([row({ id: 'r', h: 0 })], mine)).toEqual(new Map([['r', { sizes: true, unfinished: true }]]));
+  });
+
+  it('a catalog code is allowed, with a note that says where each is listed', () => {
+    const xl = row({ id: 'r', code: 'xl', w: 17 });
+    expect(binProblems([xl])).toEqual(new Map());
+    expect(binRowNote(xl)).toBe('ReadySpace also uses the code XL. Yours is listed under My bins.');
+    expect(catalogCodeNote('250')).toBe('AkroBins also uses the code 250. Yours is listed under My bins.');
+    expect(catalogCodeNote('TOTE')).toBeUndefined();
+    // the note is there as soon as the code is, before the sizes are
+    expect(binRowNote(row({ code: 'XL', w: 0, d: 0, h: 0 }))).toBe('ReadySpace also uses the code XL. Yours is listed under My bins.');
+    expect(binRowNote(row({ code: '', w: 0 }))).toBeUndefined();
+    expect(binRowNote(TOTE)).toBeUndefined();
+  });
+
+  it('a row that is a built-in size, or one of My bins, says it will not be added again', () => {
+    expect(binRowNote(row({ code: 'XL', w: 16.5, d: 14.75, h: 7 }))).toBe('This is the built-in ReadySpace XL. It is under Add already, so it is not added again.');
+    expect(binRowNote(row({ code: '239', w: 8.25, d: 10.875, h: 7 }))).toBe('This is the built-in AkroBins 239. It is under Add already, so it is not added again.');
+    expect(binRowNote(row({ id: 'again' }), [TOTE])).toBe('You have this size already, under My bins. It is not added again.');
+  });
+
+  it('the rows go to My bins tidied: codes in capitals, a name for each; an identical one is not doubled', () => {
+    const rows = tidyRows([row({ id: 'a', code: ' tote ', name: '  ' }), row({ id: 'b', code: 'xl', name: 'Mine', w: 16.5, d: 14.75, h: 7 }), row({ id: 'c', code: 'CRATE', name: 'Milk crate', w: 13, d: 13, h: 11 })]);
+    expect(rows.map((r) => [r.code, r.name])).toEqual([['TOTE', 'TOTE'], ['XL', 'Mine'], ['CRATE', 'Milk crate']]);
+    const adopt = (mine: MyBin[]) => adoptTypes({ ...emptyBins(), mine }, rows.map((r) => ({ ...r, owned: null })));
+    // first time: the tote and the crate are new; the XL is the catalog's
+    expect(adopt([]).added.map((m) => m.code)).toEqual(['TOTE', 'CRATE']);
+    // running the setup again with the same tote: only the crate is new
+    const again = adopt([TOTE]);
+    expect(again.added.map((m) => m.code)).toEqual(['CRATE']);
+    expect(again.registry.mine.map((m) => m.id)).toEqual(['mb-tote', 'c']);
   });
 });
 
 describe('the developer’s room', () => {
-  it('is four units of 70 × 22, each an open top (24") over three 17" tiers, with the ReadySpace sizes and nothing placed', () => {
+  it('is four units of 70 × 22, each an open top (24") over three 17" tiers, with nothing placed', () => {
     const room = ownerRoom();
     const unit = [['TOP', 70, 22, 24, true], ['T3', 70, 22, 17, false], ['T2', 70, 22, 17, false], ['T1', 70, 22, 17, false]];
     expect(shape(room)).toEqual([unit, unit, unit, unit]);
     expect(room.units.map((u) => u.name)).toEqual(['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4']);
-    expect(room.binTypes).toEqual(presetBinTypes('readyspace'));
     expect(room.settings).toEqual(DEFAULT_SETTINGS);
     expect(room.name).toBe('Default');
-    expect([...countBins(room).values()].every((n) => n.total === 0)).toBe(true);
+    expect(room.units.every((u) => u.shelves.every((s) => s.columns.length === 0))).toBe(true);
     expect(room.holding).toEqual([]);
   });
 });
 
-/** A room in use: its own rules and names, an owned count, a unit without an open top, things on a shelf and in holding. */
+/** A room in use: its own rules and names, a unit without an open top, things on a shelf and in holding. */
 function busy() {
-  let l = ownerRoom('Garage');
+  let l = sized(ownerRoom('Garage'), CATALOG_SIZES);
   l = { ...l, settings: { gap: 0.5, headroom: 1, snap: 0.5, codes: 'position' } };
-  l = updateBinType(l, 'bt-xl', { owned: 6, w: 17 });
   l.units[1].name = 'Back wall';
   l.units[1].shelves[2] = { ...l.units[1].shelves[2], name: 'Paint', code: 'P', h: 12 };
   l.units[2].shelves.shift(); // no open top on the third unit
   const tier = l.units[0].shelves[1].id;
-  l = addBin(l, 'bt-xl', tier).layout;
-  l = addBin(l, 'bt-s', tier).layout;
+  l = addBin(l, 'rs-xl', tier).layout;
+  l = addBin(l, 'rs-s', tier).layout;
   l = addItem(l, newItem({ label: 'Monitor', w: 24, d: 8, h: 16 }), tier).layout;
-  l = addBin(l, 'bt-m', null).layout;
+  l = addBin(l, 'rs-m', null).layout;
   return l;
 }
 
-describe('a new layout with the same shelves and bins', () => {
-  it('copies units, shelves, bin sizes (with owned counts) and rules; nothing is placed and IDs start again', () => {
+describe('a new layout with the same shelves', () => {
+  it('copies units, shelves and rules; nothing is placed and IDs start again', () => {
     const from = busy();
     expect(from.lastRef).toEqual({ bin: 3, item: 1 });
     const copy = emptyCopy(from, 'Layout 2');
@@ -178,13 +211,13 @@ describe('a new layout with the same shelves and bins', () => {
     );
     expect(copy.units[1].shelves[2]).toMatchObject({ name: 'Paint', code: 'P', h: 12 });
     expect(copy.units[2].shelves[0].open).toBe(false);
-    expect(copy.binTypes).toEqual(from.binTypes);
-    expect(copy.binTypes[0]).toMatchObject({ owned: 6, w: 17 });
     expect(copy.settings).toEqual(from.settings);
     expect(copy.units.every((u) => u.shelves.every((s) => s.columns.length === 0))).toBe(true);
     expect(copy.holding).toEqual([]);
     expect(copy.lastRef).toEqual({ bin: 0, item: 0 });
-    expect(validateLayout(copy)).toEqual([]);
+    // bin sizes are not copied, because they are not a layout's: the copy has them all, like any layout
+    expect('binTypes' in copy).toBe(false);
+    expect(validateLayout(sized(copy, CATALOG_SIZES))).toEqual([]);
   });
 
   it('shares nothing with the layout it was copied from', () => {
@@ -193,7 +226,6 @@ describe('a new layout with the same shelves and bins', () => {
     const copy = emptyCopy(from, 'Layout 2');
     const fromIds = new Set(from.units.flatMap((u) => [u.id, ...u.shelves.map((s) => s.id)]));
     for (const u of copy.units) for (const id of [u.id, ...u.shelves.map((s) => s.id)]) expect(fromIds.has(id)).toBe(false);
-    copy.binTypes[0].w = 1;
     copy.settings.gap = 9;
     copy.units[0].shelves[0].w = 1;
     expect(JSON.stringify(from)).toBe(before);

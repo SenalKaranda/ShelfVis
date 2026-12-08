@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayout } from '../model/defaults';
-import { addBin, moveToHolding, moveToShelf, removeBinType, removeSelection, removeShelf, updateBinType, updateShelf, updateUnit } from '../model/ops';
-import { fourUnits } from '../model/testing';
-import type { Layout, Selection } from '../model/types';
+import { addBin, moveToHolding, moveToShelf, removeSelection, removeShelf, updateShelf, updateUnit } from '../model/ops';
+import { fourUnits, testRoom } from '../model/testing';
+import type { SizedLayout, Selection } from '../model/types';
 import {
   afterHistory, afterMove, changedShelves, firstShelfId, goThere, initialView, neighbourShelf, neighbourUnitShelf, openShelf, pick, reconcile, reveal,
   sentAway, shelfOf, springOpen,
@@ -16,7 +16,7 @@ import {
 
 const XL = 'bt-xl';
 
-function add(layout: Layout, shelfId: string | null) {
+function add(layout: SizedLayout, shelfId: string | null) {
   const r = addBin(layout, XL, shelfId);
   if (!r.ok || !r.select || r.select.kind !== 'bin') throw new Error('could not add a bin');
   return { layout: r.layout, bin: r.select };
@@ -229,17 +229,14 @@ describe('afterHistory (undo and redo)', () => {
   });
 
   it('a change that belongs to no shelf: stay and say what it was', () => {
-    const say = (after: Layout) => afterHistory(layout, after, view, 'Undone');
+    const say = (after: SizedLayout) => afterHistory(layout, after, view, 'Undone');
     expect(say({ ...layout, settings: { ...layout.settings, gap: 1 } })).toEqual({ view, message: 'Undone: placement rules' });
     expect(say({ ...layout, name: 'Garage' })).toEqual({ view, message: 'Undone: layout name' });
-    expect(say(updateBinType(layout, 'bt-s', { w: 5 })).message).toBe('Undone: bin sizes');
     expect(say(updateUnit(layout, layout.units[0].id, { name: 'Left' })).message).toBe('Undone: rack setup');
-    // deleting a bin type takes its bins off their shelves too: still one thing to say, and no trip
-    expect(say(removeBinType(layout, XL))).toEqual({ view, message: 'Undone: bin sizes' });
     // a removed shelf cannot be gone to
     expect(say(removeShelf(layout, onU2))).toEqual({ view, message: 'Undone: rack setup' });
     // everything at once (an import that replaced the layout): no short way to put it
-    expect(say({ ...defaultLayout(), name: 'Other' })).toEqual({ view, message: 'Undone' });
+    expect(say({ ...testRoom(), name: 'Other' })).toEqual({ view, message: 'Undone' });
   });
 
   it('a change only in the holding area, which is always on screen: stay, say nothing', () => {

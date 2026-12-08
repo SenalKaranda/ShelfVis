@@ -1,11 +1,16 @@
 /**
  * Making a layout from scratch: what the first-run setup asks for, the checks on it, and the
  * layouts that come out. Also the two shortcuts beside it: the developer's own room, and a new
- * layout with the same shelves and bins as an existing one.
+ * layout with the same shelves as an existing one.
+ *
+ * The setup also asks for the owner's own bin sizes. Those do not go into the layout: they are
+ * added to My bins (bins.ts), where every layout finds them.
  */
+import { catalogTwin, codeKey, sameSize, type MyBin } from './bins';
+import { catalogLinesWithCode, groupLabel } from './catalog';
 import { DEFAULT_LAYOUT_NAME, DEFAULT_SETTINGS, DEFAULT_UNIT, layoutName, makeShelf, makeUnit, uid } from './defaults';
-import { presetBinTypes } from './presets';
-import type { BinType, Layout } from './types';
+import { fmt } from './rules';
+import type { Layout } from './types';
 
 /** The most the setup accepts. Generous, but enough to catch a slipped decimal point or feet typed as inches. */
 export const SETUP_LIMITS = { units: 20, tiers: 12, w: 240, d: 96, h: 120 } as const;
@@ -78,9 +83,6 @@ export function shelvingProblems(draft: RoomDraft): Partial<Record<ShelvingField
   return out;
 }
 
-/** A code as it is compared: codes differ by more than case and spaces. */
-const key = (t: BinType) => t.code.trim().toUpperCase();
-
 export interface BinRowProblem {
   /** What is wrong with the code, to say under it. */
   code?: string;
@@ -93,37 +95,65 @@ export interface BinRowProblem {
   unfinished: boolean;
 }
 
+const sizesOf = (t: Pick<MyBin, 'w' | 'd' | 'h'>) => `${fmt(t.w)} × ${fmt(t.d)} × ${fmt(t.h)}″`;
+
 /**
- * What stops each bin size from being used, by type id: no code, a code another size also has
- * (codes are what tell sizes apart on the shelf), or a size that is missing. Rows with nothing
- * wrong are not in the map.
+ * What stops each row of the setup's bins step from being used, by row id: no code, a code
+ * another row has, a code one of My bins has for a different size (codes are what tell My bins
+ * apart), or a size that is missing. Rows with nothing wrong are not in the map.
+ *
+ * A row that is exactly one of My bins is fine: it is that one, and is not added again.
  */
-export function binProblems(types: ReadonlyArray<BinType>): Map<string, BinRowProblem> {
+export function binProblems(rows: ReadonlyArray<MyBin>, mine: ReadonlyArray<MyBin> = []): Map<string, BinRowProblem> {
   const out = new Map<string, BinRowProblem>();
   const seen = new Map<string, number>();
-  for (const t of types) if (key(t)) seen.set(key(t), (seen.get(key(t)) ?? 0) + 1);
-  for (const t of types) {
-    const twin = (seen.get(key(t)) ?? 0) > 1;
-    const code = !key(t) ? 'Give it a code' : twin ? `Another size is also called ${key(t)}` : undefined;
+  for (const t of rows) if (codeKey(t.code)) seen.set(codeKey(t.code), (seen.get(codeKey(t.code)) ?? 0) + 1);
+  for (const t of rows) {
+    const key = codeKey(t.code);
+    const twin = (seen.get(key) ?? 0) > 1;
     const sizes = ![t.w, t.d, t.h].every((n) => Number.isFinite(n) && n > 0);
-    if (code || sizes) out.set(t.id, { ...(code ? { code } : {}), sizes, unfinished: !twin });
+    const taken = sizes ? undefined : mine.find((m) => codeKey(m.code) === key && !sameSize(m, t));
+    const code = !key ? 'Give it a code' : twin ? `Another size is also called ${key}` : taken ? `You already have a ${key} (${sizesOf(taken)}). Give this one another code.` : undefined;
+    if (code || sizes) out.set(t.id, { ...(code ? { code } : {}), sizes, unfinished: !twin && !taken });
   }
   return out;
 }
 
 /**
- * The layout a finished setup describes: `units` identical units and these bin sizes, nothing placed.
+ * Something worth knowing about a row, though nothing is wrong with it: it is a size the app
+ * has already (so it will not be added again), or its code is also a catalog code.
+ */
+export function binRowNote(row: MyBin, mine: ReadonlyArray<MyBin> = []): string | undefined {
+  if (!codeKey(row.code)) return undefined;
+  // The code alone already says this much, while the sizes are still being typed.
+  if (![row.w, row.d, row.h].every((n) => n > 0)) return catalogCodeNote(row.code);
+  const builtIn = catalogTwin(row);
+  if (builtIn) return `This is the built-in ${groupLabel(builtIn.group)} ${builtIn.code}. It is under Add already, so it is not added again.`;
+  if (mine.some((m) => sameSize(m, row))) return `You have this size already, under My bins. It is not added again.`;
+  return catalogCodeNote(row.code);
+}
+
+/** What to say about a code of one's own that a catalog size has too; undefined when none has it. */
+export function catalogCodeNote(code: string): string | undefined {
+  const lines = catalogLinesWithCode(code);
+  return lines.length ? `${lines.map((l) => l.label).join(' and ')} also ${lines.length === 1 ? 'uses' : 'use'} the code ${codeKey(code)}. Yours is listed under My bins.` : undefined;
+}
+
+/** The rows of the setup's bins step as My bins take them: codes in capitals, and a name for each. */
+export const tidyRows = (rows: ReadonlyArray<MyBin>): MyBin[] => rows.map((t) => ({ ...t, code: codeKey(t.code), name: t.name.trim() || codeKey(t.code) }));
+
+/**
+ * The layout a finished setup describes: `units` identical units, nothing placed.
  * Call it only for a draft that shelvingProblems has nothing to say about.
  */
-export function buildRoom(name: string, draft: RoomDraft, binTypes: BinType[]): Layout {
+export function buildRoom(name: string, draft: RoomDraft): Layout {
   const shape = { w: draft.w!, d: draft.d!, tiers: tierHeights(draft).map((h) => h!), top: draft.openTop ? draft.topH! : null };
   return {
     schema: 'shelfvis',
-    version: 2,
+    version: 3,
     id: uid('l-'),
     name: name.trim() || DEFAULT_LAYOUT_NAME,
     settings: { ...DEFAULT_SETTINGS },
-    binTypes: binTypes.map((t) => ({ ...t, code: t.code.trim().toUpperCase(), name: t.name.trim() || t.code.trim().toUpperCase() })),
     units: Array.from({ length: draft.units }, (_, i) => makeUnit(`Unit ${i + 1}`, shape)),
     holding: [],
     lastRef: { bin: 0, item: 0 },
@@ -133,28 +163,27 @@ export function buildRoom(name: string, draft: RoomDraft, binTypes: BinType[]): 
 
 /**
  * The room this app was first made for, for the developer's shortcut past the setup: four units,
- * each 70 × 22 with three 17" tiers under an open top (24"), and the ReadySpace bin sizes.
+ * each 70 × 22 with three 17" tiers under an open top (24").
  */
 export function ownerRoom(name = DEFAULT_LAYOUT_NAME): Layout {
   const draft: RoomDraft = {
     units: 4, w: DEFAULT_UNIT.w, d: DEFAULT_UNIT.d, tiers: 3, clearH: 17, perTier: false, tierH: [17, 17, 17], openTop: true, topH: 24,
   };
-  return buildRoom(name, draft, presetBinTypes('readyspace'));
+  return buildRoom(name, draft);
 }
 
 /**
  * A new layout with the same room as `layout`: its units and shelves (names, codes, sizes, open
- * tops), its bin sizes (with how many are owned) and its rules. Nothing is placed, the holding
- * area is empty, and bin and item IDs start again from 1.
+ * tops) and its rules. Nothing is placed, the holding area is empty, and bin and item IDs start
+ * again from 1. (Bin sizes are not a layout's to copy: every layout has them all.)
  */
 export function emptyCopy(layout: Layout, name: string): Layout {
   return {
     schema: 'shelfvis',
-    version: 2,
+    version: 3,
     id: uid('l-'),
     name,
     settings: { ...layout.settings },
-    binTypes: layout.binTypes.map((t) => ({ ...t })),
     units: layout.units.map((u) => ({ id: uid('u-'), name: u.name, shelves: u.shelves.map((s) => makeShelf(s.name, s.code, s.w, s.d, s.h, s.open)) })),
     holding: [],
     lastRef: { bin: 0, item: 0 },

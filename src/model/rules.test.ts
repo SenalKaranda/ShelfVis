@@ -6,11 +6,11 @@ import {
   autoPlace, columnDims, errorColumnIds, findBin, freeIntervals, freeWidth, locationCode, resolveDrop, stackHeight, structuralProblems, usableHeight, validateLayout,
   type DragPayload, type DropTarget,
 } from './rules';
-import { fourUnits, testRoom } from './testing';
-import type { Layout, Selection, Settings, StackColumn } from './types';
+import { fourUnits, reopen, testRoom } from './testing';
+import type { SizedLayout, Selection, Settings, StackColumn } from './types';
 
 /** Resolve a drop at a target and apply it, as the drag controller does. */
-const drop = (layout: Layout, payload: DragPayload, target: DropTarget) => applyDrop(layout, payload, resolveDrop(layout, payload, target));
+const drop = (layout: SizedLayout, payload: DragPayload, target: DropTarget) => applyDrop(layout, payload, resolveDrop(layout, payload, target));
 
 const T = { XL: 'bt-xl', L: 'bt-l', MW: 'bt-mw', MT: 'bt-mt', M: 'bt-m', S: 'bt-s', XS: 'bt-xs' };
 
@@ -26,7 +26,7 @@ function setup(settings = SPACED) {
 }
 
 /** Put `n` new bins of one type side by side on the floor of a shelf, starting at the left. */
-function sideBySide(layout: Layout, typeId: string, shelfId: string, n: number): Layout {
+function sideBySide(layout: SizedLayout, typeId: string, shelfId: string, n: number): SizedLayout {
   const w = layout.binTypes.find((t) => t.id === typeId)!.w;
   for (let i = 0; i < n; i++) {
     const r = drop(layout, { kind: 'new-bin', typeId }, { area: 'shelf', shelfId, x: i * (w + layout.settings.gap), y: 0 });
@@ -36,19 +36,20 @@ function sideBySide(layout: Layout, typeId: string, shelfId: string, n: number):
   return layout;
 }
 
-const shelfOf = (layout: Layout, shelfId: string) => layout.units.flatMap((u) => u.shelves).find((s) => s.id === shelfId)!;
+const shelfOf = (layout: SizedLayout, shelfId: string) => layout.units.flatMap((u) => u.shelves).find((s) => s.id === shelfId)!;
 /** What is on a shelf, left to right: "S×5" for a stack, "item" for a custom item. */
-const row = (layout: Layout, shelfId: string) =>
+const row = (layout: SizedLayout, shelfId: string) =>
   [...shelfOf(layout, shelfId).columns].sort((a, b) => a.x - b.x).map((c) => (c.kind === 'stack' ? `${c.typeId.slice(3).toUpperCase()}×${c.bins.length}` : 'item'));
 
-function must<T extends { ok: boolean; layout: Layout; reason?: string }>(r: T): T {
+function must<T extends { ok: boolean; layout: SizedLayout; reason?: string }>(r: T): T {
   if (!r.ok) throw new Error('expected ok, got: ' + r.reason);
   return r;
 }
 
 describe('defaults', () => {
   it('a new layout is one unit: 3 tiers under an open top', () => {
-    const l = defaultLayout();
+    const l = testRoom();
+    expect(defaultLayout().units).toEqual([expect.objectContaining({ name: 'Unit 1' })]);
     expect(l.units).toHaveLength(1);
     const [u] = l.units;
     expect(u.name).toBe('Unit 1');
@@ -58,7 +59,8 @@ describe('defaults', () => {
     expect(u.shelves[1]).toMatchObject({ w: 70, d: 22, h: 17 });
     expect(l.holding).toEqual([]);
     expect(validateLayout(l)).toEqual([]);
-    expect(l.binTypes.map((t) => t.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+    // the layout itself holds no bin sizes: they are beside it
+    expect('binTypes' in defaultLayout()).toBe(false);
   });
 
   it('a second unit copies the first, so a bigger room is a few clicks in Rack setup', () => {
@@ -131,7 +133,7 @@ describe('floor placement', () => {
 });
 
 /** Click an ADD card with `sel` selected, as the app does: the new bin goes on the selected stack if it can. */
-function click(layout: Layout, typeId: string, shelfId: string, sel: Selection = null) {
+function click(layout: SizedLayout, typeId: string, shelfId: string, sel: Selection = null) {
   const prefer = sel?.kind === 'bin' ? findBin(layout, sel.binId)?.ref.column.id : sel?.kind === 'column' ? sel.columnId : null;
   return must(addBin(layout, typeId, shelfId, prefer));
 }
@@ -400,7 +402,7 @@ function shelfWith(things: Array<[typeId: string, x: number]>, settings = DEFAUL
 const at = (shelfId: string, x: number, y = 0): DropTarget => ({ area: 'shelf', shelfId, x, y });
 const newL: DragPayload = { kind: 'new-bin', typeId: T.L }; // 8" wide
 /** Left edges on the tier, by column id. */
-const leftEdges = (layout: Layout, shelfId: string) => Object.fromEntries(shelfOf(layout, shelfId).columns.map((c) => [c.id, c.x]));
+const leftEdges = (layout: SizedLayout, shelfId: string) => Object.fromEntries(shelfOf(layout, shelfId).columns.map((c) => [c.id, c.x]));
 
 describe('dropping on an occupied spot shoves the neighbours', () => {
   it('right push: a neighbour whose centre is right of the drop slides right, just far enough', () => {
@@ -739,9 +741,10 @@ describe('import / export', () => {
 
   it('round-trips JSON', () => {
     const { layout } = sample();
-    const back = parseLayout(exportJSON(layout));
+    const back = reopen(exportJSON(layout));
     expect(back.units[0].shelves[1].columns).toEqual(layout.units[0].shelves[1].columns);
-    expect(back.binTypes).toEqual(layout.binTypes);
+    // the file carries the sizes it uses, and only those
+    expect(back.binTypes).toEqual(layout.binTypes.filter((t) => t.id === T.XL));
   });
 
   it('rejects junk with a readable message', () => {
@@ -756,12 +759,12 @@ describe('import / export', () => {
   it('rejects files whose sizes make no physical sense, but still opens its own saved data', () => {
     const { layout } = sample();
     const sunk = JSON.parse(exportJSON(layout));
-    sunk.binTypes[5].overlap = 3; // S is 3" tall
-    expect(() => parseLayout(JSON.stringify(sunk))).toThrow(/S: stack overlap \(3"\) must be less than the bin height \(3"\)/);
+    sunk.binTypes[0].overlap = 7; // XL (the one size in use) is 7" tall
+    expect(() => parseLayout(JSON.stringify(sunk))).toThrow(/XL: stack overlap \(7"\) must be less than the bin height \(7"\)/);
     const roomy = JSON.parse(exportJSON(layout));
     roomy.settings.headroom = 20; // tiers are 17" clear
     expect(() => parseLayout(JSON.stringify(roomy))).toThrow(/Headroom \(20"\) must be less than the shortest shelf/);
-    const kept = parseLayout(JSON.stringify(roomy), { lenient: true });
+    const kept = reopen(JSON.stringify(roomy), { lenient: true });
     expect(kept.settings.headroom).toBe(20);
     expect(validateLayout(kept).some((p) => p.level === 'error' && /Headroom/.test(p.message))).toBe(true);
   });

@@ -132,7 +132,6 @@ export function changedShelves(before: Layout, after: Layout): string[] {
 const WHOLE_LAYOUT: Array<[what: string, part: (l: Layout) => unknown]> = [
   ['layout name', (l) => l.name],
   ['placement rules', (l) => l.settings],
-  ['bin sizes', (l) => l.binTypes],
   ['rack setup', (l) => l.units.map((u) => [u.id, u.name, u.shelves.map((s) => s.id)])],
 ];
 
@@ -153,7 +152,7 @@ export interface HistoryStep {
  * The view after an undo or redo that turned `before` into `after`, and what to say about it.
  *  - The change was on exactly one shelf: go to that shelf and say so ("Undone on Unit 2 › Tier 3"),
  *    unless it is the shelf on the stage already, where the change is plain to see.
- *  - It was on several shelves, or on none (a setting, a bin size, the rack): stay, and say
+ *  - It was on several shelves, or on none (a setting, the rack): stay, and say
  *    "Undone", with what changed when there is a short way to put it.
  *  - It was only in the holding area, which is always on screen: stay, say nothing.
  */

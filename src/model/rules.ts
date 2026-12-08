@@ -12,7 +12,7 @@
  *     they never go on top of bins.
  */
 import type { Template } from './library';
-import type { BinType, Column, ColumnRef, Layout, Shelf, StackColumn, Unit } from './types';
+import type { BinType, Column, ColumnRef, Layout, Shelf, SizedLayout, StackColumn, Unit } from './types';
 
 export const EPS = 1e-6;
 
@@ -28,7 +28,7 @@ function roundTo(n: number, step: number): number {
   return Math.round(n / step) * step;
 }
 
-export function getType(layout: Layout, typeId: string): BinType | undefined {
+export function getType(layout: SizedLayout, typeId: string): BinType | undefined {
   return layout.binTypes.find((t) => t.id === typeId);
 }
 
@@ -44,15 +44,16 @@ export interface Dims {
   h: number;
 }
 
+/** What a stack is taken for when its size is not among the bin sizes: drawn small and grey, and reported as a problem. */
 const MISSING_TYPE: BinType = {
-  id: '?', code: '?', name: 'Unknown bin type', w: 1, d: 1, h: 1, overlap: 0, owned: null, color: '#999999',
+  id: '?', group: 'mine', code: '?', name: 'Unknown bin size', w: 1, d: 1, h: 1, overlap: 0, owned: null, color: '#999999',
 };
 
-export function typeOf(layout: Layout, col: StackColumn): BinType {
+export function typeOf(layout: SizedLayout, col: StackColumn): BinType {
   return getType(layout, col.typeId) ?? MISSING_TYPE;
 }
 
-export function columnDims(layout: Layout, col: Column): Dims {
+export function columnDims(layout: SizedLayout, col: Column): Dims {
   if (col.kind === 'item') return { w: col.item.w, d: col.item.d, h: col.item.h };
   const t = typeOf(layout, col);
   return { w: t.w, d: t.d, h: stackHeight(t, col.bins.length) };
@@ -75,7 +76,7 @@ export function gapNote(layout: Layout): string {
   return gap > 0 ? `, after keeping the ${inch(gap)} gap between neighbours` : '';
 }
 
-export function describeColumn(layout: Layout, col: Column): string {
+export function describeColumn(layout: SizedLayout, col: Column): string {
   if (col.kind === 'item') return `"${col.item.label || 'custom item'}"`;
   const t = typeOf(layout, col);
   return col.bins.length === 1 ? `${t.code} bin` : `${t.code} stack ×${col.bins.length}`;
@@ -174,7 +175,7 @@ interface Candidate extends Dims {
 }
 
 /** Free horizontal intervals [start, end] on a shelf, respecting the gap rule. */
-export function freeIntervals(layout: Layout, shelf: Shelf, exclude: ReadonlySet<string> = new Set()): Array<[number, number]> {
+export function freeIntervals(layout: SizedLayout, shelf: Shelf, exclude: ReadonlySet<string> = new Set()): Array<[number, number]> {
   const gap = layout.settings.gap;
   const cols = sortedColumns(shelf).filter((c) => !exclude.has(c.id));
   const out: Array<[number, number]> = [];
@@ -193,7 +194,7 @@ export function freeIntervals(layout: Layout, shelf: Shelf, exclude: ReadonlySet
   return out;
 }
 
-export function largestFree(layout: Layout, shelf: Shelf, exclude?: ReadonlySet<string>): number {
+export function largestFree(layout: SizedLayout, shelf: Shelf, exclude?: ReadonlySet<string>): number {
   return freeIntervals(layout, shelf, exclude).reduce((m, [a, b]) => Math.max(m, b - a), 0);
 }
 
@@ -202,7 +203,7 @@ export function largestFree(layout: Layout, shelf: Shelf, exclude?: ReadonlySet<
  * can still place things in, i.e. what is left after keeping the gap from
  * every neighbour.
  */
-export function freeWidth(layout: Layout, shelf: Shelf): number {
+export function freeWidth(layout: SizedLayout, shelf: Shelf): number {
   return freeIntervals(layout, shelf).reduce((s, [a, b]) => s + (b - a), 0);
 }
 
@@ -220,7 +221,7 @@ function checkFit(layout: Layout, shelf: Shelf, c: Dims & { label: string }): Ch
   return { ok: true };
 }
 
-export function checkFloor(layout: Layout, shelf: Shelf, c: Candidate, exclude: ReadonlySet<string>): Check {
+export function checkFloor(layout: SizedLayout, shelf: Shelf, c: Candidate, exclude: ReadonlySet<string>): Check {
   const fit = checkFit(layout, shelf, c);
   if (!fit.ok) return fit;
   if (c.x < -EPS || c.x + c.w > shelf.w + EPS) return { ok: false, reason: `${c.label} would hang off the edge of the shelf.` };
@@ -244,7 +245,7 @@ export function checkFloor(layout: Layout, shelf: Shelf, c: Candidate, exclude: 
 }
 
 /** Leftmost x where something `w` wide fits, or null. */
-function findFreeX(layout: Layout, shelf: Shelf, w: number, exclude?: ReadonlySet<string>): number | null {
+function findFreeX(layout: SizedLayout, shelf: Shelf, w: number, exclude?: ReadonlySet<string>): number | null {
   for (const [a, b] of freeIntervals(layout, shelf, exclude)) if (b - a >= w - EPS) return a;
   return null;
 }
@@ -272,7 +273,7 @@ export interface PayloadInfo extends Dims {
   vacates: Set<string>;
 }
 
-export function payloadInfo(layout: Layout, p: DragPayload): PayloadInfo | null {
+export function payloadInfo(layout: SizedLayout, p: DragPayload): PayloadInfo | null {
   if (p.kind === 'new-bin') {
     const t = getType(layout, p.typeId);
     if (!t) return null;
@@ -349,7 +350,7 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
  * Returns where the new thing lands and which columns move, or how much room
  * could be freed when all of it cannot fit on the shelf at once.
  */
-function shove(layout: Layout, shelf: Shelf, others: Column[], w: number, x: number): { ok: true; x: number; moves: ColumnMove[] } | { ok: false; free: number } {
+function shove(layout: SizedLayout, shelf: Shelf, others: Column[], w: number, x: number): { ok: true; x: number; moves: ColumnMove[] } | { ok: false; free: number } {
   const gap = layout.settings.gap;
   const mid = x + w / 2;
   const cols = others.map((c) => ({ c, w: columnDims(layout, c).w })).sort((a, b) => a.c.x + a.w / 2 - (b.c.x + b.w / 2));
@@ -380,7 +381,7 @@ function shove(layout: Layout, shelf: Shelf, others: Column[], w: number, x: num
   return { ok: true, x: at, moves };
 }
 
-export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTarget): DropResult {
+export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: DropTarget): DropResult {
   const info = payloadInfo(layout, payload);
   if (!info) return { ok: false, mode: 'holding', reason: 'Nothing to move.' };
   if (target.area === 'holding') return { ok: true, mode: 'holding' };
@@ -483,7 +484,7 @@ export function resolveDrop(layout: Layout, payload: DragPayload, target: DropTa
  * Whole stacks and custom items take the first free floor spot; a stack that
  * finds none may still go on top of an identical stack that has room for it.
  */
-export function autoPlace(layout: Layout, payload: DragPayload, shelfId: string, preferColumnId?: string | null): DropResult {
+export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: string, preferColumnId?: string | null): DropResult {
   const info = payloadInfo(layout, payload);
   const found = findShelf(layout, shelfId);
   if (!info || !found) return { ok: false, mode: 'floor', reason: 'Nothing to place.' };
@@ -546,8 +547,9 @@ export function problemKey(p: Problem): string {
 /**
  * Settings and bin sizes that make no physical sense. The UI and file import
  * refuse to create these; data saved by older versions may still contain them.
+ * (Only My bins can be wrong this way: catalog sizes have no stack overlap.)
  */
-export function structuralProblems(layout: Layout): string[] {
+export function structuralProblems(layout: SizedLayout): string[] {
   const out: string[] = [];
   for (const t of layout.binTypes) {
     if (t.overlap >= t.h)
@@ -562,7 +564,7 @@ export function structuralProblems(layout: Layout): string[] {
   return out;
 }
 
-export function validateLayout(layout: Layout): Problem[] {
+export function validateLayout(layout: SizedLayout): Problem[] {
   const out: Problem[] = [];
   for (const message of structuralProblems(layout)) out.push({ level: 'error', message });
   for (const { unit, shelf } of allShelves(layout)) {
@@ -573,7 +575,7 @@ export function validateLayout(layout: Layout): Problem[] {
       const dims = columnDims(layout, c);
       const label = describeColumn(layout, c);
       if (c.kind === 'stack' && !getType(layout, c.typeId))
-        out.push({ level: 'error', message: `${where}: stack uses a bin type that no longer exists.`, shelfId: shelf.id, columnId: c.id });
+        out.push({ level: 'error', message: `${where}: this stack is of a bin size that no longer exists. Delete it, or put the size back in Setup → Bins.`, shelfId: shelf.id, columnId: c.id });
       const others = new Set([c.id]);
       const chk = checkFloor(layout, shelf, { ...dims, x: c.x, label }, others);
       if (!chk.ok) out.push({ level: 'error', message: `${where}: ${chk.reason}`, shelfId: shelf.id, columnId: c.id });
@@ -595,7 +597,8 @@ export function validateLayout(layout: Layout): Problem[] {
   });
 }
 
-export function countBins(layout: Layout): Map<string, { placed: number; holding: number; total: number }> {
+/** How many bins of each size the layout has, by size id: every size there is, in the order of the list, most of them with 0. */
+export function countBins(layout: SizedLayout): Map<string, { placed: number; holding: number; total: number }> {
   const m = new Map<string, { placed: number; holding: number; total: number }>();
   for (const t of layout.binTypes) m.set(t.id, { placed: 0, holding: 0, total: 0 });
   const add = (cols: Column[], key: 'placed' | 'holding') => {
