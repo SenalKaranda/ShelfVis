@@ -130,7 +130,7 @@ export function fitLabel(title: string, id: string | null, extra: string | null,
   let size = min;
   let lines: string[] | null = null;
   // 1. one line, without shrinking much; 2. two lines; 3. one line however small; 4. cut.
-  const oneLine = (f: number) => (emWidth(title) * f <= w ? [title] : null);
+  const oneLine = (f: number) => (emWidth(title) * f <= w && f * 1.05 <= h ? [title] : null);
   for (const f of sizes) {
     if (f < top * 0.7) break;
     if ((lines = oneLine(f))) { size = f; break; }

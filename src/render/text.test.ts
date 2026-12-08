@@ -51,6 +51,13 @@ describe('fitLabel', () => {
     expect(l[0]).toMatchObject({ s: 'Mice', size: 1.2, kind: 'title', dy: 0 });
   });
 
+  it('is no taller than the box, however wide the box is', () => {
+    const l = fitLabel('Work laptop', null, null, 13, 0.85, fit)!;
+    expect(lines(l)).toEqual(['Work laptop']);
+    expect(l[0].size).toBeLessThanOrEqual(0.85 / 1.05);
+    expect(l[0].size).toBeGreaterThanOrEqual(0.7);
+  });
+
   it('never goes under the smallest size, and never over the largest', () => {
     expect(fitLabel('Mice', null, null, 10, 4, { min: 0.7, max: 1.5, ideal: 0.3 })![0].size).toBe(0.7);
     expect(fitLabel('Mice', null, null, 10, 4, { min: 0.7, max: 1.5, ideal: 9 })![0].size).toBe(1.5);

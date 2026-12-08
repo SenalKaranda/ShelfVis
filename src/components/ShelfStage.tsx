@@ -61,6 +61,8 @@ const PX = {
   strip: 48,
   /** No text on the stage is drawn smaller than this. */
   text: 10,
+  /** Labels on small bins are this size where they fit, and shrink towards `text` where they do not. */
+  label: 12,
   /** Labels on bins stop growing here (at Fit; they scale up with the zoom). */
   labelMax: 17,
 };
@@ -282,7 +284,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   const text = (PX.text + 0.01) * u;
   const st: ColumnStyle = {
     theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, ids: showsIds(layout),
-    minFont: text, maxFont: Math.max(text, Math.min(1.5, (PX.labelMax * zoom) * u)),
+    minFont: text, baseFont: PX.label * u, maxFont: Math.max(PX.label * u, Math.min(1.5, PX.labelMax * zoom * u)),
   };
 
   // ticks for the ruler

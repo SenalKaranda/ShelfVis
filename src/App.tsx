@@ -152,6 +152,7 @@ export default function App() {
    */
   function land(r: OpResult, target: string | null, isNew = false): boolean {
     commit(r.layout);
+    if (isNew) learned('tray');
     const move = { shelfId: target, select: r.select };
     const away = nav.afterMove(move);
     if (away) {

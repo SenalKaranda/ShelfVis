@@ -37,6 +37,11 @@ export interface ColumnStyle {
   minFont: number;
   /** Largest label size (inches). */
   maxFont: number;
+  /**
+   * The size labels are drawn at when a bin is too small to ask for more (inches). A label that
+   * does not fit at this size shrinks towards `minFont`. Leave out to go by the bin's size alone.
+   */
+  baseFont?: number;
   /** Draw each bin's and item's permanent ID under its label, where it fits. */
   ids?: boolean;
   /**
@@ -84,7 +89,7 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: C
     const strip = Math.min(0.5, it.w / 6);
     const name = it.label || 'Custom item';
     const lines = fitLabel(name, st.ids ? it.ref : null, st.extras ? `${fmt(it.w)} × ${fmt(it.d)} × ${fmt(it.h)}` : null, it.w - strip - 0.6, it.h - 0.15, {
-      min, max: Math.min(st.maxFont, 1.4), ideal: Math.min(it.h * 0.42, it.w * 0.13),
+      min, max: Math.min(st.maxFont, 1.4), ideal: Math.max(st.baseFont ?? 0, Math.min(it.h * 0.42, it.w * 0.13)),
     });
     // Too thin to write on (a laptop lying flat): the name goes just above it, tied to it by a short leader.
     const above = lines ? '' : truncate(name, (it.w - 0.2) / min);
@@ -118,7 +123,7 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: Layout; c: C
   const mouth = Math.max(Math.min(t.h * 0.12, 0.5), Math.min(t.h * 0.3, 2, t.h - min * 1.3));
   const inset = Math.min(0.45, t.w * 0.08);
   const body = t.h - mouth;
-  const fit = { min, max: st.maxFont, ideal: Math.min(body * 0.4, t.w * 0.15) };
+  const fit = { min, max: st.maxFont, ideal: Math.max(st.baseFont ?? 0, Math.min(body * 0.4, t.w * 0.15)) };
   return (
     <g data-col-id={c.id} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
       {c.bins.map((b, i) => {
