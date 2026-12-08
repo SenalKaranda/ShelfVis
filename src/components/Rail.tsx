@@ -1,10 +1,12 @@
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import { forwardRef, useImperativeHandle, useRef } from 'react';
 import type { StartDrag } from '../app/useDragController';
+import type { LibraryEntry } from '../model/library';
 import type { Problem } from '../model/rules';
 import type { Layout, Selection } from '../model/types';
 import type { DrawTheme } from '../render/theme';
 import { AddPanel } from './AddPanel';
+import { CustomPanel } from './CustomPanel';
 import { RoomMap, type MiniDrop } from './RoomMap';
 
 export interface RailHandle {
@@ -28,13 +30,18 @@ interface Props {
   onSelect: (s: Selection) => void;
   onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
-  onAddItem: () => void;
+  /** The Custom library: saved custom items, and what can be done with them. */
+  custom: LibraryEntry[];
+  onPlaceCustom: (entry: LibraryEntry) => void;
+  onNewCustom: () => void;
+  onEditCustom: (entry: LibraryEntry) => void;
+  onDeleteCustom: (entry: LibraryEntry) => void;
 }
 
 /**
- * The left rail, top to bottom: the room map, what is wrong, then ADD (a card per bin size, with
- * how many of each the plan uses). The rail is never taller than the window: a section that
- * does not fit scrolls inside itself.
+ * The left rail, top to bottom: the room map, what is wrong, ADD (a card per bin size, with how
+ * many of each the plan uses), then CUSTOM (the saved custom items). The rail is never taller
+ * than the window: a section that does not fit scrolls inside itself.
  */
 export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
   const { layout, problems } = p;
@@ -90,7 +97,8 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
         )}
       </section>
 
-      <AddPanel layout={layout} counts={p.counts} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} onAddItem={p.onAddItem} />
+      <AddPanel layout={layout} counts={p.counts} hint={p.addHint} onStartDrag={p.onStartDrag} onAdd={p.onAdd} />
+      <CustomPanel entries={p.custom} onStartDrag={p.onStartDrag} onPlace={p.onPlaceCustom} onNew={p.onNewCustom} onEdit={p.onEditCustom} onDelete={p.onDeleteCustom} />
     </aside>
   );
 });

@@ -40,7 +40,7 @@ interface Deps {
   stageRef: RefObject<StageHandle | null>;
   /**
    * Commit a successful drop and settle the view. `target` is the shelf it landed on (null for the
-   * holding area); `isNew` says the thing came from the ADD cards. Returns true if it went to a shelf that is not in view.
+   * holding area); `isNew` says the thing came from the rail (an ADD card or a saved custom item). Returns true if it went to a shelf that is not in view.
    */
   land: (r: OpResult, target: string | null, isNew: boolean) => boolean;
   toast: ShowToast;
@@ -56,7 +56,7 @@ const SPRING_OPEN_MS = 650;
 const WONT_FIT = 'That won’t fit there.';
 
 /**
- * Drag and drop for bins, stacks and items: from the ADD cards in the rail, the
+ * Drag and drop for bins, stacks and items: from the rail (ADD and CUSTOM), the
  * stage or the holding area, onto the stage, a room-map shelf or the holding area.
  *
  * One drag lives across many renders (every pointer move re-renders, and a
@@ -79,6 +79,8 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
       blurActive();
       const info = payloadInfo(layoutNow(), payload);
       if (!info) return;
+      /** From the rail: an ADD card or a saved custom item, not something that is in the layout already. */
+      const isNew = payload.kind === 'new-bin' || payload.kind === 'new-item';
       const faded = new Set<string>(payload.kind === 'bin' ? [payload.binId] : payload.kind === 'column' ? [payload.columnId] : []);
       const s = {
         active: false, result: null as DropResult | null, where: null as DragUI['where'], spring: null as string | null, springTimer: 0,
@@ -90,7 +92,7 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
           if (Math.hypot(ev.clientX - s.sx, ev.clientY - s.sy) < DRAG_THRESHOLD) return;
           s.active = true;
           document.body.classList.add('is-dragging');
-          if (payload.kind === 'new-bin') now().onLeaveRail();
+          if (isNew) now().onLeaveRail();
         }
         stage()?.edgeScroll(ev.clientX, ev.clientY);
         const L = layoutNow();
@@ -139,7 +141,6 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         if (!s.result.ok) return void toast(s.result.reason ?? WONT_FIT, 'error');
         const r = applyDrop(layoutNow(), payload, s.result);
         if (!r.ok) return void toast(r.reason ?? WONT_FIT, 'error');
-        const isNew = payload.kind === 'new-bin';
         const away = land(r, s.result.shelfId ?? null, isNew);
         if (isNew && !away) nav.focusLabel();
       };

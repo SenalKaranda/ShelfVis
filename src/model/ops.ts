@@ -49,6 +49,9 @@ type Lifted =
 /** Remove the payload from the draft and return it. */
 function lift(draft: Layout, payload: DragPayload, keepColumnId?: string): Lifted | null {
   if (payload.kind === 'new-bin') return { kind: 'bins', typeId: payload.typeId, bins: [newBin(draft)], columnId: null };
+  if (payload.kind === 'new-item') {
+    return { kind: 'item', column: { id: uid('c-'), kind: 'item', x: 0, item: { ...newItem(payload.item), ref: nextItemRef(draft) } } };
+  }
   if (payload.kind === 'bin') {
     for (const arr of [draft.holding, ...draft.units.flatMap((u) => u.shelves.map((s) => s.columns))]) {
       for (let ci = 0; ci < arr.length; ci++) {
@@ -80,7 +83,7 @@ function selectionFor(l: Lifted, columnId: string): Selection {
 
 /** The selection to keep if a drop puts the payload back exactly where it already is; null if it moves. */
 function unchangedDrop(layout: Layout, payload: DragPayload, result: DropResult): Selection {
-  if (payload.kind === 'new-bin' || result.mode === 'holding' || result.moves?.length) return null;
+  if (payload.kind === 'new-bin' || payload.kind === 'new-item' || result.mode === 'holding' || result.moves?.length) return null;
   if (payload.kind === 'bin') {
     const f = findBin(layout, payload.binId);
     if (!f) return null;
@@ -166,7 +169,10 @@ export function newItem(patch: Partial<Omit<CustomItem, 'id' | 'ref'>> = {}): Cu
   return { label: 'Custom item', w: 12, d: 10, h: 4, contents: '', notes: '', color: '#475569', ...patch, id: uid('i-'), ref: '' };
 }
 
-/** Add a custom item to a shelf (auto-placed) or to the holding area. It is given the next item ID. */
+/**
+ * Add a custom item to a shelf (auto-placed on its floor: items never stack) or to the holding
+ * area. It is given the next item ID.
+ */
 export function addItem(layout: Layout, item: CustomItem, shelfId: string | null): OpResult {
   const draft = clone(layout);
   const col: ItemColumn = { id: uid('c-'), kind: 'item', x: 0, item: { ...item, ref: nextItemRef(draft) } };

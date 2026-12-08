@@ -1,4 +1,3 @@
-import { Plus } from 'lucide-react';
 import type { StartDrag } from '../app/useDragController';
 import { fmt } from '../model/rules';
 import type { Layout } from '../model/types';
@@ -12,7 +11,6 @@ interface Props {
   hint: boolean;
   onStartDrag: StartDrag;
   onAdd: (typeId: string) => void;
-  onAddItem: () => void;
 }
 
 /** Clicks on the cards are handled by onClick, not by the drag controller. */
@@ -25,7 +23,7 @@ const NO_CLICK = () => {};
  * Each card also says how many of that size the plan uses, and out of how many owned when that is
  * known ("9/6", in the warning colour when the plan needs more than there are).
  */
-export function AddPanel({ layout, counts, hint, onStartDrag, onAdd, onAddItem }: Props) {
+export function AddPanel({ layout, counts, hint, onStartDrag, onAdd }: Props) {
   const maxW = Math.max(...layout.binTypes.map((t) => t.w), 1);
   const maxH = Math.max(...layout.binTypes.map((t) => t.h), 1);
   return (
@@ -59,13 +57,6 @@ export function AddPanel({ layout, counts, hint, onStartDrag, onAdd, onAddItem }
             </button>
           );
         })}
-        <button className="bin-card bin-card-item" onClick={onAddItem} title="Add a laptop, monitor, bag or anything else with your own dimensions">
-          <span className="bin-card-line">
-            <span className="item-plus"><Plus size={16} /></span>
-            <span className="bin-card-code">Item</span>
-          </span>
-          <span className="bin-card-dims">custom size</span>
-        </button>
       </div>
     </section>
   );

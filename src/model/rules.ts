@@ -11,6 +11,7 @@
  *  6. Custom items sit directly on the shelf; nothing stacks on them and
  *     they never go on top of bins.
  */
+import type { Template } from './library';
 import type { BinType, Column, ColumnRef, Layout, Shelf, StackColumn, Unit } from './types';
 
 export const EPS = 1e-6;
@@ -254,6 +255,8 @@ function findFreeX(layout: Layout, shelf: Shelf, w: number, exclude?: ReadonlySe
 
 export type DragPayload =
   | { kind: 'new-bin'; typeId: string }
+  /** A custom item that does not exist yet: one saved in the Custom library, about to be placed. */
+  | { kind: 'new-item'; item: Template }
   | { kind: 'bin'; binId: string }
   | { kind: 'column'; columnId: string };
 
@@ -274,6 +277,10 @@ export function payloadInfo(layout: Layout, p: DragPayload): PayloadInfo | null 
     const t = getType(layout, p.typeId);
     if (!t) return null;
     return { w: t.w, d: t.d, h: t.h, label: `${t.code} bin`, typeId: t.id, count: 1, sourceColumnId: null, vacates: new Set() };
+  }
+  if (p.kind === 'new-item') {
+    const { w, d, h, label } = p.item;
+    return { w, d, h, label: label.trim() || 'Custom item', typeId: null, count: 0, sourceColumnId: null, vacates: new Set() };
   }
   if (p.kind === 'bin') {
     const f = findBin(layout, p.binId);

@@ -2,6 +2,7 @@
  * Import / export: JSON (full backup), plain text and CSV.
  */
 import { binRef, DEFAULT_SETTINGS, itemRef, layoutName, uid } from './defaults';
+import { LIBRARY_FIELD, type LibraryEntry } from './library';
 import { ImportError, LAYOUT_VERSION, migrate } from './migrate';
 import {
   allColumns, columnDims, countBins, fmt, freeWidth, getType, inch, largestFree, locationCode, shelfLabel, sortedColumns,
@@ -13,8 +14,13 @@ import type { Bin, BinType, Column, CustomItem, Layout, Shelf, Unit } from './ty
 // JSON
 // ---------------------------------------------------------------------------
 
-export function exportJSON(layout: Layout): string {
-  return JSON.stringify(layout, null, 2);
+/**
+ * A backup file: the layout, and with it the Custom library (saved custom items) when there is
+ * one. The library is not part of the layout; it rides along under its own field, which
+ * parseLayout leaves alone (see libraryFromFile).
+ */
+export function exportJSON(layout: Layout, library: LibraryEntry[] = []): string {
+  return JSON.stringify(library.length ? { ...layout, [LIBRARY_FIELD]: library } : layout, null, 2);
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

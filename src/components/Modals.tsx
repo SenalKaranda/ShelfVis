@@ -274,8 +274,21 @@ const PRESETS: Array<{ label: string; w: number; d: number; h: number }> = [
   { label: 'Storage box', w: 16, d: 12, h: 10 },
 ];
 
-export function ItemModal({ api, shelfId, shelfName, onClose }: { api: Api; shelfId: string | null; shelfName: string | null; onClose: () => void }) {
-  const [item, setItem] = useState<CustomItem>(() => newItem({ label: '' }));
+/**
+ * A custom item's label, size and colour. Two uses:
+ *  - adding one to the layout (and, with the box ticked, saving it to Custom to place again);
+ *  - `edit`: changing an entry of the Custom library. That changes what is placed from now on,
+ *    never the items already in a layout.
+ */
+export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
+  api: Api;
+  shelfId: string | null;
+  shelfName: string | null;
+  edit?: LibraryEntry;
+  onClose: () => void;
+}) {
+  const [item, setItem] = useState<CustomItem>(() => newItem(edit ? { label: edit.label, w: edit.w, d: edit.d, h: edit.h, color: edit.color } : { label: '' }));
+  const [save, setSave] = useState(true);
   // The ref is always current, even for a size committed (on blur) by the very click that submits.
   const itemRef = useRef(item);
   const set = (p: Partial<CustomItem>) => {
@@ -283,47 +296,85 @@ export function ItemModal({ api, shelfId, shelfName, onClose }: { api: Api; shel
     setItem(itemRef.current);
   };
   const form = useFormValidity();
-  function create(target: string | null) {
+  /** The item as typed, or null (having said why) while a size cannot be read. */
+  function ready(): CustomItem | null {
     // Commit a size that is still being typed, then refuse while any size is unreadable:
     // otherwise the item would be added with the previous (stale) dimensions.
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-    if (form.check()) return api.toast('Fix the size marked in red first.', 'error');
-    const it = { ...itemRef.current, label: itemRef.current.label.trim() || 'Custom item' };
+    if (form.check()) {
+      api.toast('Fix the size marked in red first.', 'error');
+      return null;
+    }
+    return { ...itemRef.current, label: itemRef.current.label.trim() || 'Custom item' };
+  }
+  function create(target: string | null) {
+    const it = ready();
+    if (!it) return;
     const r = addItem(api.layout, it, target);
     if (!r.ok) return api.toast(r.reason ?? 'Does not fit.', 'error');
-    api.run(r, target ? `Added "${it.label}".` : `"${it.label}" is in the holding area. Drag it onto a shelf.`);
+    const saved = save && api.custom.add(it);
+    const where = target ? `Added "${it.label}"` : `"${it.label}" is in the holding area`;
+    api.run(r, `${where}${saved ? ' and saved it to Custom' : ''}.${target ? '' : ' Drag it onto a shelf.'}`);
+    onClose();
+  }
+  function saveEdit() {
+    const it = ready();
+    if (!it || !edit) return;
+    if (!api.custom.update(edit.id, it)) return api.toast('Another saved item is exactly like that.', 'error');
+    api.toast(`Saved "${it.label}".`);
     onClose();
   }
   return (
     <Modal
-      title="Add a custom item"
+      title={edit ? 'Edit saved item' : 'Add a custom item'}
       onClose={onClose}
       footer={
-        <>
-          <button className="btn" disabled={form.invalid} onClick={() => create(null)}>Add to holding area</button>
-          {shelfId && <button className="btn btn-primary" disabled={form.invalid} onClick={() => create(shelfId)}>Add to {shelfName}</button>}
-        </>
+        edit ? (
+          <>
+            <button className="btn" onClick={onClose}>Cancel</button>
+            <button className="btn btn-primary" disabled={form.invalid} onClick={saveEdit}>Save</button>
+          </>
+        ) : (
+          <>
+            <button className="btn" disabled={form.invalid} onClick={() => create(null)}>Add to holding area</button>
+            {shelfId && <button className="btn btn-primary" disabled={form.invalid} onClick={() => create(shelfId)}>Add to {shelfName}</button>}
+          </>
+        )
       }
     >
-      <p className="hint">For things that aren't in bins: laptops, monitors, bags, boxes. Measure them the way they'll sit on the shelf: <b>width</b> across the front, <b>depth</b> front to back.</p>
+      {edit ? (
+        <p className="hint">This changes the saved item: the ones you place from now on. Items already on your shelves stay as they are.</p>
+      ) : (
+        <p className="hint">For things that aren't in bins: laptops, monitors, bags, boxes. Measure them the way they'll sit on the shelf: <b>width</b> across the front, <b>depth</b> front to back.</p>
+      )}
       <TextField label="Label" value={item.label} onChange={(label) => set({ label })} placeholder="e.g. Dell 27in monitor" />
       <div className="dims">
         <InchField label="Width" value={item.w} onCommit={(w) => set({ w })} onValidity={form.field('w')} />
         <InchField label="Depth" value={item.d} onCommit={(d) => set({ d })} onValidity={form.field('d')} />
         <InchField label="Height" value={item.h} onCommit={(h) => set({ h })} onValidity={form.field('h')} />
       </div>
-      <div className="presets">
-        <span className="muted small">Rough starting points (measure yours):</span>
-        {PRESETS.map((p) => (
-          <button key={p.label} className="btn btn-sm btn-ghost preset" onClick={() => set({ ...p, label: item.label || p.label })}>{p.label} {p.w}×{p.d}×{p.h}</button>
-        ))}
-      </div>
-      <TextField label="Contents / description" value={item.contents} onChange={(contents) => set({ contents })} multiline rows={2} />
+      {!edit && (
+        <>
+          <div className="presets">
+            <span className="muted small">Rough starting points (measure yours):</span>
+            {PRESETS.map((p) => (
+              <button key={p.label} className="btn btn-sm btn-ghost preset" onClick={() => set({ ...p, label: item.label || p.label })}>{p.label} {p.w}×{p.d}×{p.h}</button>
+            ))}
+          </div>
+          <TextField label="Contents / description" value={item.contents} onChange={(contents) => set({ contents })} multiline rows={2} />
+        </>
+      )}
       <div className="field">
         <span className="field-label">Colour</span>
         <Swatches value={item.color} onChange={(color) => set({ color: color ?? '#475569' })} />
       </div>
-      {!shelfId && <p className="hint">Tip: click a shelf first to add straight onto it.</p>}
+      {!edit && (
+        <label className="switch" title="Keeps its label, size and colour under Custom in the left rail, in every layout. Each one you place from there is its own item.">
+          <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} />
+          <span>Save to Custom <span className="muted">to place it again with a click, in any layout</span></span>
+        </label>
+      )}
+      {!edit && !shelfId && <p className="hint">Tip: click a shelf first to add straight onto it.</p>}
     </Modal>
   );
 }
