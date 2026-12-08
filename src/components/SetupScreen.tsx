@@ -7,7 +7,7 @@ import { ImportError } from '../model/migrate';
 import { SHELVING_PRESETS, type ShelvingPreset } from '../model/presets';
 import { fmt } from '../model/rules';
 import {
-  binProblems, binRowNote, blankDraft, buildRoom, freeName, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
+  binProblems, binRowNote, blankDraft, buildRoom, freeName, isNewSize, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
   type RoomDraft, type ShelvingField,
 } from '../model/setup';
 import type { Layout } from '../model/types';
@@ -78,6 +78,8 @@ export function SetupScreen(p: {
     const note = binRowNote(b, p.mine);
     return note ? [[b.id, note] as const] : [];
   }));
+  /** The rows that become My bins: not the ones the app has already. */
+  const newBins = bins.filter((b) => isNewSize(b, p.mine));
   /** A code used twice is said at once. A row that is only unfinished is marked when Next is pressed, not while it is being typed. */
   const rowsShown = new Map([...rowProblems].filter(([, pr]) => tried[1] || !pr.unfinished));
 
@@ -368,7 +370,7 @@ export function SetupScreen(p: {
                       ({new Set(heights).size === 1 ? `${fmt(heights[0] ?? 0)}″ clear` : `${heights.map((h) => fmt(h ?? 0)).reverse().join(', ')}″ clear, highest first`})
                       {draft.openTop ? `, under an open top (up to ${fmt(draft.topH ?? 0)}″)` : ', nothing on top'}
                     </li>
-                    <li>Bins: the built-in ReadySpace and AkroBins sizes{bins.length === 0 ? '' : `, and ${plural(bins.length, 'size')} of your own (${bins.map((t) => t.code.trim().toUpperCase()).join(', ')})`}</li>
+                    <li>Bins: the built-in ReadySpace and AkroBins sizes{newBins.length === 0 ? '' : `, and ${plural(newBins.length, 'size')} of your own (${newBins.map((t) => t.code.trim().toUpperCase()).join(', ')})`}</li>
                   </ul>
                   {p.current && <p className="hint">This adds a new layout and opens it. “{layoutName(p.current)}” stays as it is.</p>}
                   <p className="hint">Next, click a size under <b>Add</b> to put a bin on the shelf. The <b>?</b> button in the top bar explains the rest.</p>

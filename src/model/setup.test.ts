@@ -5,7 +5,7 @@ import { parseLayout } from './io';
 import { addBin, addItem, newItem } from './ops';
 import { validateLayout } from './rules';
 import {
-  binProblems, binRowNote, blankDraft, buildRoom, catalogCodeNote, emptyCopy, freeName, ownerRoom, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
+  binProblems, binRowNote, blankDraft, buildRoom, catalogCodeNote, emptyCopy, freeName, isNewSize, ownerRoom, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
   type RoomDraft,
 } from './setup';
 import { sized } from './sized';
@@ -156,6 +156,14 @@ describe('the bins step: only sizes of one’s own', () => {
     expect(binRowNote(row({ code: 'XL', w: 16.5, d: 14.75, h: 7 }))).toBe('This is the built-in ReadySpace XL. It is under Add already, so it is not added again.');
     expect(binRowNote(row({ code: '239', w: 8.25, d: 10.875, h: 7 }))).toBe('This is the built-in AkroBins 239. It is under Add already, so it is not added again.');
     expect(binRowNote(row({ id: 'again' }), [TOTE])).toBe('You have this size already, under My bins. It is not added again.');
+  });
+
+  it('only a size the app does not have yet counts as new, which is what the summary names', () => {
+    expect(isNewSize(row({ code: 'xl', w: 16.5, d: 14.75, h: 7 }))).toBe(false);
+    expect(isNewSize(row({ id: 'again' }), [TOTE])).toBe(false);
+    expect(isNewSize(row({ id: 'again' }))).toBe(true);
+    // a built-in code on other numbers is a size of one's own
+    expect(isNewSize(row({ code: 'XL', w: 20, d: 20, h: 10 }), [TOTE])).toBe(true);
   });
 
   it('the rows go to My bins tidied: codes in capitals, a name for each; an identical one is not doubled', () => {

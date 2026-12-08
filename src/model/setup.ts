@@ -133,6 +133,9 @@ export function binRowNote(row: MyBin, mine: ReadonlyArray<MyBin> = []): string 
   return catalogCodeNote(row.code);
 }
 
+/** Whether a finished row is a size the app does not have yet. One that is built in, or in My bins already, is not added again. */
+export const isNewSize = (row: MyBin, mine: ReadonlyArray<MyBin> = []): boolean => !catalogTwin(row) && !mine.some((m) => sameSize(m, row));
+
 /** What to say about a code of one's own that a catalog size has too; undefined when none has it. */
 export function catalogCodeNote(code: string): string | undefined {
   const lines = catalogLinesWithCode(code);
