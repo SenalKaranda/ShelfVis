@@ -5,13 +5,14 @@ import { layoutName, uid } from '../model/defaults';
 import { exportCSV, exportText } from '../model/io';
 import type { LibraryEntry } from '../model/library';
 import {
-  addBinType, addItem, addShelf, addUnit, moveShelf, newItem, removeBinType, removeShelf, removeUnit, touch, updateBinType, updateShelf, updateUnit,
+  addBinTypes, addItem, addShelf, addUnit, moveShelf, newItem, removeBinType, removeShelf, removeUnit, touch, updateBinType, updateShelf, updateUnit,
 } from '../model/ops';
 import { countBins, showsIds, type Problem } from '../model/rules';
 import { emptyCopy, freeName } from '../model/setup';
 import type { BinType, CodeStyle, CustomItem, Layout, Settings } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
 import type { BackupStatus } from '../state/useBackupState';
+import { AddBinMenu } from './AddBinMenu';
 import { BackupPane } from './BackupPane';
 import { BinTypeTable } from './BinTypeTable';
 import type { Api } from './Inspector';
@@ -90,7 +91,8 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
         <b> Owned</b>: optional. Fill it in and the app tells you how many more to buy.
       </p>
       <BinTypeTable types={layout.binTypes} counts={counts} onChange={(t, patch, what, field) => set(t.id, patch, what, field)} onRemove={remove} />
-      <button className="btn" onClick={() => api.commit(addBinType(layout))}><Plus size={15} /> Add bin type</button>
+      <AddBinMenu types={layout.binTypes} onAdd={(rows) => api.commit(addBinTypes(layout, rows))} />
+      <p className="hint">Known sizes are the makers’ published outside dimensions, so measure your own bins where a fit is tight.</p>
     </Modal>
   );
 }
@@ -507,7 +509,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
-        <li><b>Measure first.</b> The setup asked for your shelving and bins; change any of it in <i>Setup → Bin sizes</i> and <i>Rack & shelves</i>, with real outside dimensions. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
+        <li><b>Measure first.</b> The setup asked for your shelving and your bins; change any of it in <i>Setup → Rack & shelves</i> and <i>Bin sizes</i>, with real outside dimensions. <i>Add a bin</i> there takes a size of your own or a known one (ReadySpace, AkroBins), in any mix. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
         <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Things that aren't in bins</b> (a monitor, a bag): <i>Custom → New item</i>, with your own measurements. Saved ones stay under <i>Custom</i> in every layout: click or drag one to place another. Each one placed is its own item.</li>
