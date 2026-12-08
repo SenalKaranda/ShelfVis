@@ -558,7 +558,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
         <li><b>Measure first.</b> The setup asked for your shelving; change it in <i>Setup → Rack & shelves</i>, with real outside dimensions. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
-        <li><b>Bin sizes are built in.</b> The ReadySpace and AkroBins sizes are always there, in every layout. A bin that is in neither list goes under <i>My bins</i>: add it in <i>Setup → Bins</i> (or in the setup) and it is there in every layout too. <i>Setup → Bins</i> is also where you say how many of each size you own: one count per size, which every layout’s plan is checked against.</li>
+        <li><b>Bin sizes are built in.</b> The ReadySpace and AkroBins sizes are always there, in every layout. A bin that is in neither list goes under <i>My bins</i>: add it in <i>Setup → Bins</i> (or in the setup) and it is there in every layout too. <i>Setup → Bins</i> is also where you say how many of each size you own: one count per size, which every layout’s plan is checked against. If a built-in bin measures differently, <i>Copy to My bins</i> there and correct the copy.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
         <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which groups are shown (ReadySpace, AkroBins, My bins); unticking one hides its cards, never the bins on your shelves. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Things that aren't in bins</b> (a monitor, a bag): <i>Custom → New item</i>, with your own measurements. Saved ones stay under <i>Custom</i> in every layout: click or drag one to place another. Each one placed is its own item.</li>
@@ -569,6 +569,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <tbody>{keys.map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}</tbody>
       </table>
       <p className="hint">Sizes are in inches. Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your bins, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
+      <p className="hint">Layouts from before bin sizes were built in: their ReadySpace sizes are now the built-in ones (L, MT, S and XS got the maker’s numbers), and any other size they had is under My bins. No bin was moved or deleted; what no longer fits is listed under Problems.</p>
       <p className="hint">The drawing is to scale, so what you see matches the real proportions.</p>
     </Modal>
   );

@@ -14,25 +14,29 @@ The app refuses arrangements that can't exist physically, and tells you why. Exa
 - Two things overlapping.
 - A bin stacked on a different kind of bin, or anything stacked on a custom item.
 
-Everything is saved in the browser's `localStorage`. Each person who opens the app gets their own layouts and their own Custom library. Nothing is sent anywhere, so a backup file is the only copy outside that browser: see [Backups](#backups).
+Everything is saved in the browser's `localStorage`. Each person who opens the app gets their own layouts, their own bin sizes (My bins) and their own Custom library. Nothing is sent anywhere, so a backup file is the only copy outside that browser: see [Backups](#backups).
 
 ## The first visit
 
 A browser with nothing saved opens on the setup, not on an example room. It has three steps and cannot be skipped:
 
 1. **Shelving.** How many units, the size of a shelf, how many tiers, the clear height between them, and whether the top is open. The size buttons fill in the width and depth of common wire and garage shelving; those are the nominal sizes on the box, so measure the space you can really use. The clear height has no default, because no maker publishes it: measure from the top of one shelf to the underside of the next. Tiers can each have their own height.
-2. **Your bins.** The list starts empty. **Add a bin** offers a size of your own ("Custom size…") and the known sizes of ReadySpace stacking bins (XS to XL) and AkroBins (30210 to 30270), one at a time or a whole line at once, so brands and your own sizes mix freely in one list. Every row stays editable. A known size that is in the list is marked as added and cannot be added twice; if its code is already in use it gets one of its own (`XL-2`). The known sizes are the makers' published outside dimensions, so measure your own bins where a fit is tight. You can also go on with no bins ("Skip for now") and add them later.
+2. **Bins of your own.** ReadySpace and AkroBins sizes are built in, so there is nothing to pick here: you find them under **Add** in the app. This step is only for bins that are in neither list. **Add a bin** adds an empty row for a code, a name and the outside sizes; a code may be used once. With no rows it is "Skip for now". A row that turns out to be a built-in size, or one you already have, is not added a second time, and says so.
 3. **Your data.** Where the plan is kept, what can delete it, and a name for the room (it is called "Default" unless you say otherwise). Finishing also asks the browser to keep the data.
 
 **Have a backup file? Restore it**, on the first step, puts back a full backup (or a single exported layout) and skips the setup.
 
-Later, **Setup → Run setup again…** goes through the same steps to make another layout; the ones you have stay as they are. In the layout list, **New layout (same shelves & bins)** makes an empty copy of the room you are in.
+Later, **Setup → Run setup again…** goes through the same steps to make another layout; the ones you have stay as they are. In the layout list, **New layout (same shelves)** makes an empty copy of the room you are in. Bin sizes need no copying: they are the same in every layout.
 
-The small "dev: load defaults" link on the setup is for development: it loads four 70 × 22 in units (three 17 in tiers under a 24 in open top) with the seven ReadySpace sizes.
+The small "dev: load defaults" link on the setup is for development: it loads four 70 × 22 in units (three 17 in tiers under a 24 in open top) and sets **Add** to show ReadySpace and My bins.
 
 ## Features
 
-- **Bin sizes:** an editable table, filled in by the setup. **Add a bin** under it is the same picker as in the setup: a size of your own, or a known ReadySpace or AkroBins size. Accepts tape-measure fractions such as `14 3/4`.
+- **Bin sizes are built in:** the seven ReadySpace stacking bins (XS to XL) and the twelve AkroBins (30210 to 30270), with the makers' published outside sizes. They are under **Add** in every layout and cannot be edited.
+- **My bins:** sizes of your own, for bins in neither list. They are kept beside the layouts, not in them, so every layout has them, and changing a size changes it everywhere (ShelfVis asks first if bins would stop fitting, and says in which layouts). A code is used once among My bins; it may equal a built-in code, and the two are then told apart by their group.
+- **Add:** one card per size, grouped under ReadySpace, AkroBins and My bins. The list at the top ticks which groups are shown, for example only the brand you own. It is a preference of the browser: it changes what is offered, never what is on the shelves.
+- **Setup → Bins:** the place to manage sizes. Under My bins: **Add a bin**, edit, delete. Under each built-in line: the sizes as published, how many you own, a colour, and **Copy to My bins** for a bin that measures differently. A size that still has bins in any layout cannot be deleted; the message says which layouts and how many. Sizes accept tape-measure fractions such as `14 3/4`.
+- **Owned counts** are one number per size for all layouts. Each layout compares its own plan with it.
 - **Custom items:** laptops, monitors, bags and so on, with your own dimensions. Nothing stacks on them.
 - **Custom library:** items you save appear under **Custom** in the left rail, in every layout. Click one to put another on the shelf in view, or drag it onto a shelf, the room map or holding. Save one from the **New item** dialog ("Save to Custom" is ticked by default) or with **Save to Custom** on a selected item. A saved item is a template: each one you place is its own item with its own ID, so editing or deleting the saved one never changes what is already on your shelves. Deleting one offers Undo.
 - **Rack setup:** the setup builds the units you describe. Afterwards add any number of units, each with any number of shelves. Only the top shelf of a unit can be an open top, which can go up to the ceiling. The size in the shelf's header opens the settings for that one shelf.
@@ -40,7 +44,7 @@ The small "dev: load defaults" link on the setup is for development: it loads fo
 - **Depth strip:** press **Depth** or `V`. It sits above the shelf: one bar per stack or item, with its depth; red if it is deeper than the shelf. Click a bar to select its column, or drop a bin on the strip. It is off until you switch it on.
 - **Zoom:** `+`, `−` and `0` (Fit), or the buttons in the shelf's header. Zooming keeps the middle of what you see where it is, or brings the selected bin to the middle. While the shelf is larger than the window, a small overview in the header shows where you are: drag its frame, or click where you want to look. Dragging empty space on the shelf moves it too, and so do the wheel and the trackpad. There are no scrollbars.
 - **Line up a shelf:** four buttons in the shelf's header push everything left or right, centre it, or spread it evenly. The order along the shelf stays the same.
-- **Problems and counts:** problems are listed under the room map; click one to go to the stack it is about. Each **Add** card shows how many of that size the plan uses, and out of how many you own (`9/6` when you need more).
+- **Problems and counts:** problems are listed under the room map; click one to go to the stack it is about. Each **Add** card shows how many of that size this layout uses, and out of how many you own (`9/6` when you need more).
 - **Room map:** click a shelf to open it. Drag a bin onto the map to send it to that shelf, or hover there to open the shelf. Sending something away (by a drop or with "Move to…") keeps you where you are; the message that says where it went has a **Go there** button.
 - **Holding area:** the bar along the bottom, for things that are off the shelves while you rearrange.
 - **Permanent IDs:** every bin is `B-001`, `B-002`… and every custom item `I-001`… The ID stays with it wherever it moves and is never used again, so it can be written on the bin. It shows next to the location code (`U2-T1-C3-L2`), which says where the thing is now. Setup › Placement rules can hide the IDs.
@@ -56,14 +60,26 @@ The small "dev: load defaults" link on the setup is for development: it loads fo
 
 **Export → Backup & import** has all of it.
 
-- **Download full backup** saves every layout, your saved custom items and your preferences (theme, the shelf in view, the depth strip) in one file, `shelfvis-backup-YYYY-MM-DD.json`. The same tab says when the last full backup was, and whether the browser has agreed to keep the data or may clear it when space runs low.
-- **Download this layout** saves the layout you are in, with the saved custom items, as before. It does not count as a backup.
+- **Download full backup** saves every layout, your bins (My bins, how many of each size you own, colours chosen for built-in sizes), your saved custom items and your preferences (theme, the shelf in view, the depth strip, which groups Add shows) in one file, `shelfvis-backup-YYYY-MM-DD.json`. The same tab says when the last full backup was, and whether the browser has agreed to keep the data or may clear it when space runs low.
+- **Download this layout** saves the layout you are in, with the bin sizes it uses and the saved custom items, so the file opens in a browser that has never seen those sizes. It does not count as a backup.
 - **Import** takes either kind of file and shows what is in it before anything changes.
-  - A single layout becomes a new layout, or replaces the one you are in.
-  - A full backup can be **added to what you have**: its layouts arrive as new ones (a name that is taken gets "(imported)"), its saved custom items are merged in, and your preferences stay as they are.
-  - Or it can **replace everything**: ShelfVis first downloads a full backup of what is here now (`shelfvis-before-import-…json`), then swaps in the file's layouts, saved items and preferences.
+  - A single layout becomes a new layout, or replaces the one you are in. Sizes it brings that are not here yet are added to My bins.
+  - A full backup can be **added to what you have**: its layouts arrive as new ones (a name that is taken gets "(imported)"), its bin sizes and saved custom items are merged in, and your preferences stay as they are. A size you already have is not added twice. Where the file and the browser both say how many of a size you own, the larger number is kept.
+  - Or it can **replace everything**: ShelfVis first downloads a full backup of what is here now (`shelfvis-before-import-…json`), then swaps in the file's layouts, bins, saved items and preferences.
   - Layouts in the file that cannot be read are listed by name, and nothing is imported until you agree to leave them out. A file that cannot be read at all changes nothing.
+- **Older files still import**: full backups from before bin sizes were built in (backup version 1) and single layouts of any version. See the next section for what happens to their sizes.
 - **The reminder.** When something has changed since the last full backup and that backup is more than 7 days old (or there has never been one), a small "Last backup 9 days ago" note appears beside Export with a **Download backup** button. Closing it hides it for 3 days. It never shows in the visit in which you did the setup.
+
+## Layouts and files from before sizes were built in
+
+Until layout version 3, every layout carried its own list of bin sizes. When ShelfVis opens such data, from the browser or from a file:
+
+- The seven sizes a room started with (XL, L, MW, MT, M, S, XS) become the built-in ReadySpace sizes. Four of them had rounded numbers and now have the maker's: L, MT, S and XS.
+- Any other size goes to My bins, unless it is exactly a built-in size. A size several layouts had in common is there once.
+- Where layouts disagreed about how many of a size you own, the larger number is kept.
+- No bin is moved or deleted, and every bin keeps its ID and its place. Because some sizes grew, a shelf may show less free space, or things that no longer fit: those are listed under **Problems**.
+
+The first time this happens to the data in a browser, a message at the top says so (which sizes changed, what went to My bins, how many new problems) until you press **Got it**. For a file, the import preview says it before anything changes.
 
 ## Screen sizes
 
@@ -109,7 +125,7 @@ Then:
 npm run e2e
 ```
 
-- The specs are in `e2e/`. They cover the setup, the everyday paths, backups and the reminder, the exports, the layout rules (text size, nothing rescaling the drawing), and one test for each bug fixed so far.
+- The specs are in `e2e/`. They cover the setup, the everyday paths, bin sizes (built-in, My bins, older data), backups and the reminder, the exports, the layout rules (text size, nothing rescaling the drawing), and one test for each bug fixed so far.
 - Each run makes its own build in `dist-e2e` and serves it on port 4317, so it does not disturb `npm run dev` or `npm run preview`.
 - Run one file or one test with `npm run e2e -- regressions` or `npm run e2e -- -g "two tabs"`.
 - To use a Chromium that is already on the machine instead of downloading one, set `PW_CHROMIUM_PATH` to its executable.
@@ -128,5 +144,6 @@ The app has no client-side routes, so no `vercel.json` rewrite is needed.
 
 - **The checks are only as good as your measurements.** Use outside dimensions, including rims and lips.
 - **Data lives in one browser profile.** Clearing site data deletes it, and so can a browser that is short of space. The setup asks the browser to keep the data, and Export says whether it agreed, but that is a request, not a guarantee: Safari can still clear script-written storage for a site you haven't visited in 7 days. A backup file is the real protection.
-- **Preset sizes are the makers' numbers.** Shelving presets are the nominal width and depth on the box, and bin presets are published outside dimensions. Measure yours where a fit is tight.
+- **Preset sizes are the makers' numbers.** Shelving presets are the nominal width and depth on the box, and the built-in bin sizes are published outside dimensions. Measure yours where a fit is tight; if a bin differs, copy it to My bins and correct the copy.
+- **Bin sizes are not part of Undo.** Undo and redo cover a layout; sizes belong to all layouts. Deleting a size offers its own Undo, and a size change that would stop bins from fitting asks first.
 - **Front-row only.** Nothing is planned behind anything else. The depth strip shows the depth each thing uses, but you can't place a second row.
