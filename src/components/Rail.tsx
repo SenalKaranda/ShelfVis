@@ -10,6 +10,7 @@ import type { LibraryEntry } from '../model/library';
 import { countCopies, type Problem } from '../model/rules';
 import type { BinType, Selection, SizedLayout } from '../model/types';
 import type { DrawTheme } from '../render/theme';
+import { useShortWindow } from '../state/useShortWindow';
 import { AddPanel } from './AddPanel';
 import { CustomPanel } from './CustomPanel';
 import { RailTitle } from './RailTitle';
@@ -56,8 +57,9 @@ interface Props {
   onDeleteCustom: (entry: LibraryEntry) => void;
 }
 
-/** How many problems are listed before "Show all". */
+/** How many problems are listed before "Show all": fewer in a short window, where they would push ADD out of sight. */
 const FIRST = 5;
+const FIRST_SHORT = 2;
 
 /**
  * The left rail, top to bottom: the room map, what is wrong, ADD (a card per built-in bin size,
@@ -75,6 +77,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
   const searchRef = useRef<HTMLInputElement>(null);
   const [folded, setFolded] = useState(railFolds);
   const [allProblems, setAllProblems] = useState(false);
+  const first = useShortWindow() ? FIRST_SHORT : FIRST;
   const [query, setQuery] = useState('');
   /** Matches in lines that are not ticked are listed too, for this search. */
   const [reveal, setReveal] = useState(false);
@@ -83,7 +86,7 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
   const errors = problems.filter((x) => x.level === 'error');
   const warnings = problems.filter((x) => x.level === 'warning');
   const all = [...errors, ...warnings];
-  const listed = allProblems ? all : all.slice(0, FIRST);
+  const listed = allProblems ? all : all.slice(0, first);
   /** The owner's own sizes: CUSTOM lists them, not ADD. */
   const mine = layout.binTypes.filter((t) => t.group === 'mine');
 
@@ -157,9 +160,9 @@ export const Rail = forwardRef<RailHandle, Props>(function Rail(p, ref) {
                     </li>
                   ))}
                 </ul>
-                {all.length > FIRST && (
+                {all.length > first && (
                   <button className="linkish problems-more" aria-expanded={allProblems} onClick={() => setAllProblems(!allProblems)}>
-                    {allProblems ? `Show the first ${FIRST} only` : `Show all ${errors.length}${warnings.length ? ` (and ${warnings.length} warning${warnings.length === 1 ? '' : 's'})` : ''}`}
+                    {allProblems ? `Show the first ${first} only` : `Show all ${errors.length}${warnings.length ? ` (and ${warnings.length} warning${warnings.length === 1 ? '' : 's'})` : ''}`}
                   </button>
                 )}
               </>

@@ -174,6 +174,22 @@ test.describe('Problems', () => {
     await expect(problems(page).locator('.problems')).toHaveCount(0);
   });
 
+  test('in a short window, the first two; "Show all" as before; the first five again once the window is tall', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openFull(page);
+    await expect(problems(page).locator('.problems li')).toHaveCount(2);
+    await problems(page).getByRole('button', { name: 'Show all 18 (and 1 warning)' }).click();
+    await expect(problems(page).locator('.problems li')).toHaveCount(19);
+    await problems(page).getByRole('button', { name: 'Show the first 2 only' }).click();
+    await expect(problems(page).locator('.problems li')).toHaveCount(2);
+    // ADD starts within the window
+    const add = (await page.locator('.rail-add').boundingBox())!;
+    expect(add.y).toBeLessThan(800);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect(problems(page).locator('.problems li')).toHaveCount(5);
+    await expect(problems(page).getByRole('button', { name: 'Show all 18 (and 1 warning)' })).toBeVisible();
+  });
+
   test('the count in the rail, the one over the shelf and a problem’s own link open the list, bring it into view and flash it', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openFull(page);
@@ -183,7 +199,8 @@ test.describe('Problems', () => {
     await rail(page).evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
     await expect(problems(page).locator('.rail-title')).not.toBeInViewport();
     await page.locator('.stage-meta').getByRole('button', { name: /^\d+ problems?$/ }).click();
-    await expect(problems(page).locator('.problems li')).toHaveCount(5);
+    // a short window: the first two
+    await expect(problems(page).locator('.problems li')).toHaveCount(2);
     await expect(problems(page)).toHaveClass(/flash/);
     await expect(problems(page).locator('.rail-title')).toBeInViewport({ ratio: 1 });
     await expect(problems(page).locator('.problems li').first()).toBeInViewport({ ratio: 1 });
@@ -191,9 +208,10 @@ test.describe('Problems', () => {
     // folded again, and from the count at the top of the rail
     await problems(page).locator('.rail-title').getByRole('button').click();
     await rail(page).getByRole('button', { name: '18 problems: show them' }).click();
-    await expect(problems(page).locator('.problems li')).toHaveCount(5);
+    await expect(problems(page).locator('.problems li')).toHaveCount(2);
     await expect(problems(page)).toHaveClass(/flash/);
     // a problem still selects what it is about, on its own shelf
+    await problems(page).getByRole('button', { name: 'Show all 18 (and 1 warning)' }).click();
     await problems(page).locator('li.error button').nth(3).click();
     await expectShelf(page, 'Unit 1', 'T3');
   });
