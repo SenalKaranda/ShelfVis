@@ -39,6 +39,37 @@ export function menuOpen(): boolean {
   return document.querySelector('[role="menu"], .menu') !== null;
 }
 
+/** The focus was last moved with Tab (true), or with the pointer (false). See trackFocusWay. */
+let byTab = false;
+
+const tabbed = (e: KeyboardEvent) => {
+  if (e.key === 'Tab') byTab = true;
+};
+const pointed = () => {
+  byTab = false;
+};
+
+/** Note how the focus is moved, by the keyboard (Tab) or by the pointer, for enterOwned. Returns what stops it. */
+export function trackFocusWay(): () => void {
+  window.addEventListener('keydown', tabbed, true);
+  window.addEventListener('pointerdown', pointed, true);
+  return () => {
+    window.removeEventListener('keydown', tabbed, true);
+    window.removeEventListener('pointerdown', pointed, true);
+  };
+}
+
+const ENTER_OWNERS = 'button, a[href], input, select, textarea, summary, [role="button"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"]';
+
+/**
+ * Enter belongs to the control that has focus when it was reached with Tab: a keyboard user's
+ * Enter presses the button they moved to. A button that was clicked keeps the focus too (see
+ * controlOwnsKey), but there Enter means the shelf: it names what is selected.
+ */
+export function enterOwned(t: EventTarget | null): boolean {
+  return byTab && t instanceof Element && !!t.closest(ENTER_OWNERS);
+}
+
 /** Take focus off whatever has it. A field that is being edited commits on blur. */
 export function blurActive(onlyFields = false) {
   const el = document.activeElement;

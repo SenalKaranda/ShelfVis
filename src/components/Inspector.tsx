@@ -293,7 +293,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       return (
         <div className="panel" key={`bin:${b.id}`}>
           <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupTag(t.group)} · ${fmt(as.w)}×${fmt(as.d)}×${fmt(as.h)} ${unitSymbol()}${turned ? ' · turned' : ''}`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
-          <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
+          <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin… (Enter)" aria-label="Label"
             onChange={(e) => set({ label: e.target.value }, 'label')}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.closest('.panel')?.querySelector<HTMLInputElement>('.chips input')?.focus())} />
           <div className="field">
@@ -401,7 +401,7 @@ function CopyLabel({ item, labelRef, onCommit }: { item: CustomItem; labelRef: R
     if (label && label !== item.label) onCommit(label);
   };
   return (
-    <input ref={labelRef} className="title-input" value={text} placeholder="Name this item…" aria-label="Label" onChange={(e) => setText(e.target.value)} onBlur={commit}
+    <input ref={labelRef} className="title-input" value={text} placeholder="Name this item… (Enter)" aria-label="Label" onChange={(e) => setText(e.target.value)} onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           // Prevented: leaving the field may open a dialog, and the same key press must not then press the button that has the focus in it.
@@ -445,7 +445,7 @@ function ItemPanel({ api, selection, found, labelRef, onClose }: {
         eyebrow={`Custom item${entry ? ' · copy' : ''}${it.turned ? ' · turned' : ''}`} id={ids ? it.ref : undefined} code={locationCode(layout, c.id, stacked ? found.itemIndex + 1 : undefined)} onClose={onClose} />
       {entry
         ? <CopyLabel item={it} labelRef={labelRef} onCommit={(label) => change({ label })} />
-        : <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item…" aria-label="Label" onChange={(e) => change({ label: e.target.value }, `${it.id}:label`)} />}
+        : <input ref={labelRef} className="title-input" value={it.label} placeholder="Name this item… (Enter)" aria-label="Label" onChange={(e) => change({ label: e.target.value }, `${it.id}:label`)} />}
       {entry && (
         <p className="link-note" data-linked="" title="Its name, size and colour are the saved item’s. Change one here and you are asked whether every copy changes, or only this one.">
           <Link2 size={14} />

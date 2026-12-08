@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import {
   centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch, SHELF, shelfSettings, stageBins, stageColumns, test, toastButton,
-  toasts, toastText, topBar, addCard,
+  toasts, toastText, topBar, addCard, expectSaved, savedLayout,
 } from './helpers';
 
 const selectedLabel = (page: Page) => inspector(page).locator('.title-input');
@@ -132,14 +132,58 @@ test('holding over a room-map shelf until it opens, then dropping right there, s
   await expect(toasts(page)).toHaveCount(0); // "Moved to …" is only for things sent out of view
 });
 
-test('dragging a new bin from its ADD card onto the stage selects it and puts the cursor in its label', async ({ page }) => {
+test('dragging a new bin from its ADD card onto the stage selects it, with nothing focused; Enter puts the cursor in its label', async ({ page }) => {
   await gotoShelf(page, SHELF.U2_T2);
   const stage = await centre(page.locator('.stage-host'));
   await dragTo(page, await centre(addCard(page, 'MW')), { x: stage.x, y: stage.y + 120 });
   await page.mouse.up();
   await expect(stageBins(page)).toHaveCount(1);
-  await expect(inspector(page).getByRole('textbox', { name: 'Label' })).toBeFocused();
   await expect(inspector(page).locator('.eyebrow').first()).toContainText('MW bin');
+  const label = inspector(page).getByRole('textbox', { name: 'Label' });
+  await expect(label).not.toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(label).toBeFocused();
+});
+
+test('straight after adding, the keys are the shelf’s: B pushes the new bin back, and its name is still empty', async ({ page }) => {
+  await gotoShelf(page, SHELF.U2_T2);
+  await addCard(page, 'MW').click();
+  await expect(stageBins(page)).toHaveCount(1);
+  await page.keyboard.press('b');
+  await expect(inspector(page).locator('[data-depth-words]')).toHaveText('At the back');
+  await expect(selectedLabel(page)).toHaveValue('');
+  await expectSaved(page, (l) => expect(l.units[1].shelves[2].columns[0].z).toBeGreaterThan(0));
+});
+
+test('Enter names what is selected: a whole stack gives its top bin; a button reached with Tab keeps Enter for itself', async ({ page }) => {
+  await gotoShelf(page, SHELF.U1_T3);
+  // a whole stack: its top bin is selected and named
+  await bin(page, 'Headsets').click({ modifiers: ['Shift'] });
+  await expect(inspector(page).locator('.eyebrow').first()).toContainText('stack');
+  await page.keyboard.press('Enter');
+  await expect(inspector(page).getByRole('textbox', { name: 'Label' })).toBeFocused();
+  await expect(inspector(page).locator('.loc-code')).toHaveText(/-L\d+$/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  // a button that was clicked: Enter names, and does not press it again
+  await bin(page, 'Headsets').click();
+  const rotate = inspector(page).getByRole('button', { name: 'Rotate' });
+  await rotate.click();
+  const turned = async () => (await savedLayout(page)).units[0].shelves[1].columns.filter((c) => c.things.every((t) => t.turned)).length;
+  await expect.poll(turned).toBe(1);
+  await page.keyboard.press('Enter');
+  await expect(selectedLabel(page)).toBeFocused();
+  expect(await turned()).toBe(1);
+  // reached with Tab, the button takes Enter: it is pressed, and the name is left alone
+  await page.keyboard.press('Escape');
+  await rotate.click();
+  await expect.poll(turned).toBe(0);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(rotate).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(turned).toBe(1);
+  await expect(selectedLabel(page)).not.toBeFocused();
 });
 
 test('Duplicate selects the copy; Delete and Esc leave nothing selected', async ({ page }) => {

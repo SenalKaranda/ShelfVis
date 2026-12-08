@@ -853,9 +853,10 @@ test.describe('the rail', () => {
       await gotoShelf(page, SHELF.U2_T2);
       await page.getByRole('button', { name: 'Room map' }).click();
       await expect(rail(page)).toBeVisible();
-      // a click: the bin is on the shelf with the cursor in its label, and more can follow
+      // a click: the bin is on the shelf, selected (Enter names it), and more can follow
       await addCard(page, 'L').click();
       await expect(stageBins(page)).toHaveCount(1);
+      await page.keyboard.press('Enter');
       await expect(inspector(page).locator('.title-input')).toBeFocused();
       await expect(rail(page)).toBeVisible();
       // a drag: once it is under way the drawer is gone, and the shelf under it can be dropped on

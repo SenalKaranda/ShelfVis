@@ -224,12 +224,18 @@ test.describe('working on a shelf', () => {
     });
   });
 
-  test('clicking an ADD card adds a bin and puts the cursor in its label', async ({ page }) => {
+  test('clicking an ADD card adds a bin, selected with nothing focused; Enter puts the cursor in its label', async ({ page }) => {
     await gotoShelf(page, SHELF.U2_T3);
     await expect(stageBins(page)).toHaveCount(3);
     await addCard(page, 'XS').click();
     await expect(stageBins(page)).toHaveCount(4);
-    await expect(inspector(page).getByRole('textbox', { name: 'Label' })).toBeFocused();
+    const label = inspector(page).getByRole('textbox', { name: 'Label' });
+    await expect(label).not.toBeFocused();
+    await expect(label).toHaveAttribute('placeholder', 'Name this bin… (Enter)');
+    // Enter names it (the ADD card that was clicked keeps the focus, but does not add another)
+    await page.keyboard.press('Enter');
+    await expect(label).toBeFocused();
+    await expect(stageBins(page)).toHaveCount(4);
     await page.keyboard.type('Spare screws');
     await page.keyboard.press('Escape');
     await expect(page.locator('.stage-host svg')).toContainText('Spare screws');
@@ -245,9 +251,9 @@ test.describe('working on a shelf', () => {
       await addCard(page, 'S').click();
       await expect(stageBins(page)).toHaveCount(n);
       await expect(stageColumns(page)).toHaveCount(1);
-      // the new bin is selected, on top, with the cursor in its label
+      // the new bin is selected, on top; nothing takes the focus
       await expect(inspector(page).locator('.loc-code')).toHaveText(`U1-T3-C1-L${n}`);
-      await expect(inspector(page).getByRole('textbox', { name: 'Label' })).toBeFocused();
+      await expect(inspector(page).getByRole('textbox', { name: 'Label' })).not.toBeFocused();
     }
     await expectSaved(page, (l) => expect(shape(l)).toEqual([[0, 5]]));
 
@@ -421,6 +427,7 @@ test.describe('working on a shelf', () => {
     await page.getByRole('button', { name: 'Theme' }).click();
     await page.getByRole('menuitem', { name: 'Dark' }).click();
     await addCard(page, 'S').click();
+    await page.keyboard.press('Enter');
     await page.keyboard.type('Reload me');
     await page.keyboard.press('Escape');
     await expect(page.locator('.save-state')).toHaveText('Saved');

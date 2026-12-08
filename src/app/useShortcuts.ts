@@ -4,7 +4,7 @@ import { fromUnits } from '../model/units';
 import { findThing } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
-import { controlOwnsKey, menuOpen, isTyping } from './focus';
+import { controlOwnsKey, enterOwned, menuOpen, isTyping, trackFocusWay } from './focus';
 import type { Navigation } from './useNavigation';
 import type { ShowToast } from './useToasts';
 
@@ -28,6 +28,8 @@ interface Shortcuts {
   toggleView: () => void;
   /** Pull the column to the front of its shelf or push it to the back, as far as it goes. */
   slide: (columnId: string, to: 'front' | 'back') => void;
+  /** Put the cursor in the name of what is selected, its text selected (Enter). */
+  nameSelected: () => void;
   /** Something was moved front to back: the plan shows where it went. */
   movedInDepth: () => void;
   zoomBy: (dir: -1 | 1) => void;
@@ -45,7 +47,11 @@ export function useShortcuts(shortcuts: Shortcuts) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => onKey(e, latest.current);
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    const untrack = trackFocusWay();
+    return () => {
+      window.removeEventListener('keydown', h);
+      untrack();
+    };
   }, [latest]);
 }
 
@@ -55,7 +61,7 @@ export function useShortcuts(shortcuts: Shortcuts) {
  *  2. Ctrl/⌘ + D works whenever nobody is typing.
  *  3. Plain keys belong to the shelf drawing, wherever focus is (a button that was just clicked
  *     keeps it), except while typing in a field, and except the arrow keys on a control that moves
- *     by them itself.
+ *     by them itself, and Enter on a control reached with Tab.
  */
 function onKey(e: KeyboardEvent, s: Shortcuts) {
   if (s.suspended) return;
@@ -114,6 +120,11 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     e.preventDefault();
     s.focusAdd();
   } else if (e.key === 'Escape') s.nav.clear();
+  else if (e.key === 'Enter' && selection && selection.kind !== 'shelf' && !enterOwned(e.target)) {
+    // Enter names what is selected, as in a file manager (a button that was clicked does not take it again).
+    e.preventDefault();
+    s.nameSelected();
+  }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selection && selection.kind !== 'shelf') {
     e.preventDefault();
     s.remove(selection);

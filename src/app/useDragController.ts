@@ -42,11 +42,11 @@ interface Deps {
   stageRef: RefObject<StageHandle | null>;
   /**
    * Commit a successful drop and settle the view. `target` is the shelf it landed on (null for the
-   * holding area); `isNew` says the thing came from the rail (an ADD card or a saved custom item). Returns true if it went to a shelf that is not in view.
+   * holding area); `isNew` says the thing came from the rail (an ADD card or a saved custom item).
    */
-  land: (r: OpResult, target: string | null, isNew: boolean) => boolean;
+  land: (r: OpResult, target: string | null, isNew: boolean) => void;
   toast: ShowToast;
-  nav: Pick<Navigation, 'springOpen' | 'focusLabel'>;
+  nav: Pick<Navigation, 'springOpen'>;
   /** Called once when something new is dragged out of the rail (a press that has become a drag). */
   onLeaveRail: () => void;
 }
@@ -173,19 +173,18 @@ export function useDragController(deps: Deps): { drag: DragUI | null; startDrag:
         }
         swallowNextClick();
         if (!dropIt || !s.result) return;
-        const { toast, land, nav } = now();
+        const { toast, land } = now();
         if (!s.result.ok) return void toast(s.result.reason ?? WONT_FIT, 'error');
         const r = applyDrop(layoutNow(), s.payload, s.result);
         if (!r.ok) return void toast(r.reason ?? WONT_FIT, 'error');
-        const away = land(r, s.result.shelfId ?? null, isNew);
+        // The new thing is selected; nothing takes the focus, so the keys are the shelf's at once (Enter names it).
+        land(r, s.result.shelfId ?? null, isNew);
         // Turned to fit, and standing on the floor that way (on a stack it stands as the stack does).
         if (s.payload !== payload && s.result.mode === 'floor' && s.result.shelfId) toast(turnedToFit(layoutNow(), payload, s.result.shelfId));
         // Turned as it landed, to fit the top it was put on.
         else if (s.result.turnNote) toast(s.result.turnNote);
         // Aimed at a top that cannot carry it: it stands beside instead, and the message says why.
         else if (s.result.aside && s.where === 'stage') toast(`${s.result.aside} Put beside it instead.`);
-        // A new bin is ready to be named. A copy of a saved item has that item's name already.
-        if (isNew && !away && payload.kind !== 'new-item') nav.focusLabel();
       };
       const up = () => finish(true);
       const cancel = () => finish(false);

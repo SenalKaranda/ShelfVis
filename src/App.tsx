@@ -37,7 +37,7 @@ import { updateEntry, type LibraryEntry, type Saved } from './model/library';
 import { copyIds, copyUsage, relink, remapLinks, setLink, syncLinks } from './model/links';
 import { addBin, addItem, changeOrTakeOff, clearTops, markNoTop, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, type OpResult } from './model/ops';
 import {
-  binCalled, countBins, errorColumnIds, findBin, findItem, findShelf, findThing, freeNote, freeWidth, problemKey, shelfLabel, structuralProblems, thingName, turnedToFit, turnToFit, validateLayout,
+  binCalled, countBins, errorColumnIds, findBin, findColumn, findItem, findShelf, findThing, freeNote, freeWidth, problemKey, shelfLabel, structuralProblems, thingName, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
 } from './model/rules';
 import { len, setUnits, type Units } from './model/units';
@@ -231,7 +231,7 @@ export default function App() {
    * the view stays where it is, and a thing sent to another shelf is announced with a way to follow it.
    * Returns true if it went to another shelf.
    */
-  function land(r: OpResult, target: string | null, isNew = false): boolean {
+  function land(r: OpResult, target: string | null, isNew = false) {
     commit(r.layout);
     if (isNew) learned('tray');
     const move = { shelfId: target, select: r.select };
@@ -240,7 +240,6 @@ export default function App() {
       const f = target ? findShelf(r.layout, target) : null;
       toast(`${isNew ? 'Added' : 'Moved'} to ${f ? shelfLabel(f.unit, f.shelf) : 'that shelf'}`, 'info', { label: 'Go there', run: () => nav.goThere(move) });
     }
-    return away;
   }
 
   function moveTo(payload: DragPayload, target: string) {
@@ -603,6 +602,22 @@ export default function App() {
     const put = r.select?.kind === 'bin' ? findBin(r.layout, r.select.binId)?.ref.column : null;
     run(r, turned && put?.things.length === 1 && put.things[0].turned ? turnedToFit(from, asked, shelfId) : undefined);
     learned('tray');
+    // Nothing takes the focus: the keys are the shelf's at once (B pushes the new bin back). Enter names it.
+  }
+
+  /**
+   * Enter: the cursor in the name of what is selected, its text selected, as a double-click does.
+   * A stack has no name of its own: with a whole stack (or a column of one bin) selected, its top
+   * thing is selected and named. An item that stands alone is named as it is.
+   */
+  function nameSelected() {
+    if (!selection || selection.kind === 'shelf') return;
+    if (selection.kind === 'column') {
+      const things = findColumn(layout, selection.columnId)?.column.things ?? [];
+      const top = things.at(-1);
+      if (!top) return;
+      if (things.length > 1 || top.kind === 'bin') nav.pick(top.kind === 'bin' ? { kind: 'bin', binId: top.id } : { kind: 'item', itemId: top.id });
+    }
     nav.focusLabel();
   }
 
@@ -688,6 +703,7 @@ export default function App() {
     commit,
     toast,
     slide,
+    nameSelected,
     movedInDepth,
     undo,
     redo,
