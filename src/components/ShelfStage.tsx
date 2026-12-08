@@ -1,11 +1,14 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { StartDrag } from '../app/useDragController';
+import { createPortal } from 'react-dom';
+import { blurActive } from '../app/focus';
+import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
 import { columnDims, fmt, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
 import type { Layout, Selection, Shelf } from '../model/types';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { emWidth } from '../render/text';
 import { binColors, mix, type DrawTheme } from '../render/theme';
 import { useLatest } from '../state/useLatest';
+import { Navigator } from './Navigator';
 
 export type StageHit = { shelfId: string; x: number; y: number } | null;
 
@@ -43,6 +46,8 @@ interface Props {
   onOpen: (s: Selection) => void;
   /** 1 = fit the shelf to the available space. */
   zoom?: number;
+  /** Where the overview goes while the drawing is larger than the stage: an element in the stage header. */
+  navSlot?: HTMLElement | null;
 }
 
 /** The frame, in inches like the shelf itself. */
@@ -121,20 +126,6 @@ function stageGeo(shelf: Shelf, size: ReturnType<typeof stageSize>, scale: numbe
   return { u, x0, W, H, topY, floorY, rulerY, stripTop, stripBottom, showDepth };
 }
 
-let scrollbar: number | null = null;
-/** Thickness of a scrollbar that takes up room (0 where scrollbars float over the content). */
-function scrollbarSize(): number {
-  if (scrollbar === null) {
-    const probe = document.createElement('div');
-    probe.className = 'stage-scroll';
-    probe.style.cssText = 'position:absolute;top:-999px;width:80px;height:80px;flex:none;overflow:scroll';
-    document.body.appendChild(probe);
-    scrollbar = probe.offsetHeight - probe.clientHeight;
-    probe.remove();
-  }
-  return scrollbar;
-}
-
 /** The part of the scrolling area that can be seen: all of it, less the strip the inspector lies over. */
 function visible(el: HTMLElement) {
   const covered = parseFloat(getComputedStyle(el.firstElementChild!).paddingRight) || 0;
@@ -159,9 +150,11 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   const { layout, shelf, theme: th } = p;
   const zoom = p.zoom ?? 1;
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** The same element, as state: the overview needs to know when it exists. */
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
-  // The whole scrolling area, whether or not the inspector covers part of it and whether or not a
-  // scrollbar is showing: selecting something must never change the size of the drawing.
+  // The whole scrolling area, whether or not the inspector covers part of it (it has no scrollbars
+  // to make room for): selecting something must never change the size of the drawing.
   const [box, setBox] = useState({ w: 900, h: 600 });
   const size = useMemo(() => stageSize(layout, shelf, p.showDepth), [layout, shelf, p.showDepth]);
 
@@ -172,19 +165,20 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     const ro = new ResizeObserver(read);
     ro.observe(el);
     read();
+    setScroller(el);
     return () => ro.disconnect();
   }, []);
 
-  // Room is always kept for a horizontal scrollbar, so one appearing (the inspector opening) moves nothing.
-  const bar = scrollbarSize();
-  const fit = Math.max(4, Math.min(30, (box.w - 2 * PX.pad - size.pxW) / size.inW, (box.h - bar - 2 * PX.pad - size.pxH) / size.inH));
+  const fit = Math.max(4, Math.min(30, (box.w - 2 * PX.pad - size.pxW) / size.inW, (box.h - 2 * PX.pad - size.pxH) / size.inH));
   const scale = Math.min(60, fit * zoom);
   const g = useMemo(() => stageGeo(shelf, size, scale, p.showDepth), [shelf, size, scale, p.showDepth]);
   const u = g.u;
   const hostW = Math.round(g.W * scale);
   const hostH = Math.round(g.H * scale);
   const left = Math.max(PX.pad, Math.floor((box.w - hostW) / 2));
-  const top = Math.max(PX.pad, Math.floor((box.h - bar - hostH) / 2));
+  const top = Math.max(PX.pad, Math.floor((box.h - hostH) / 2));
+  /** The drawing is larger than the stage (zoomed in): there is somewhere to pan to, and the overview shows. */
+  const overflowing = left + hostW + PX.pad > box.w || top + hostH + PX.pad > box.h;
   // Read by hitTest during a drag, which must see the shelf as it is now.
   const gRef = useLatest(g);
   const shelfRef = useLatest(shelf);
@@ -314,7 +308,42 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
     lastPress.current = null;
     // A bar in the depth strip selects its column; it is not something to drag.
     const depthCol = t.closest('[data-depth-col]')?.getAttribute('data-depth-col');
-    p.onSelect(depthCol ? { kind: 'column', columnId: depthCol } : null);
+    if (depthCol) return p.onSelect({ kind: 'column', columnId: depthCol });
+    panOrDeselect(e);
+  }
+
+  /**
+   * A press on empty space. Dragged, it pans the drawing (as far as there is anything to scroll);
+   * released where it was pressed, it deselects.
+   */
+  function panOrDeselect(e: React.PointerEvent) {
+    const el = scrollRef.current;
+    if (!el) return;
+    e.preventDefault();
+    // The stage never takes focus, so a press on it clears focus from anything: a field being edited commits now.
+    blurActive();
+    const from = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+    let panning = false;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - from.x;
+      const dy = ev.clientY - from.y;
+      if (!panning) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        panning = true;
+        document.body.classList.add('is-panning');
+      }
+      el.scrollTo({ left: from.left - dx, top: from.top - dy, behavior: 'instant' });
+    };
+    const end = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      document.body.classList.remove('is-panning');
+      if (!panning && ev.type === 'pointerup') p.onSelect(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   }
 
   function onDoubleClick(e: React.MouseEvent) {
@@ -357,8 +386,23 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   /** Height of a bar in the depth strip for something `d` inches deep. */
   const barH = (d: number) => Math.max(2 * u, Math.min(1, d / shelf.d) * stripH);
 
+  /** The overview's picture of the shelf: px of the scrolling content, like the scroll position it is drawn against. */
+  const nav = (x: number, y: number, w: number, h: number) => ({ x: left + x * scale, y: top + y * scale, w: w * scale, h: h * scale });
+  const overview = overflowing && p.navSlot && (
+    <Navigator
+      scroller={scroller}
+      shelf={{ key: 'shelf', ...nav(g.x0, g.topY, shelf.w, shelf.h), fill: shelf.open ? th.shelfOpen : th.shelf }}
+      floor={{ key: 'floor', ...nav(frameL, g.floorY, frameR + POST - frameL, BOARD), fill: th.board }}
+      columns={shelf.columns.map((c) => {
+        const d = columnDims(layout, c);
+        return { key: c.id, ...nav(g.x0 + c.x, g.floorY - d.h, d.w, d.h), fill: c.kind === 'item' ? c.item.color : typeOf(layout, c).color };
+      })}
+    />
+  );
+
   return (
-    <div className={'stage-scroll' + (p.panel ? ' with-panel' : '')} ref={scrollRef} data-shortcut-scope="">
+    <div className={'stage-scroll' + (p.panel ? ' with-panel' : '') + (overflowing || p.panel ? ' can-pan' : '')} ref={scrollRef} data-shortcut-scope="">
+      {overview && createPortal(overview, p.navSlot!)}
       {/* Presses are taken here, not on the drawing alone: empty space around it deselects too, and a
           double-click whose second press lands beside the drawing (it slid) is still heard. */}
       <div className="stage-canvas" style={{ width: left + hostW + PX.pad, height: top + hostH + PX.pad }} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick}>

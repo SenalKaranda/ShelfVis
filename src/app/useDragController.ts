@@ -47,8 +47,8 @@ interface Deps {
   nav: Pick<Navigation, 'springOpen' | 'focusLabel'>;
 }
 
-/** The pointer has to travel this far (px) before a press becomes a drag. */
-const DRAG_THRESHOLD = 4;
+/** The pointer has to travel this far (px) before a press becomes a drag (of a bin, or of the stage itself). */
+export const DRAG_THRESHOLD = 4;
 /** Hovering a shelf on the room map for this long (ms) opens it. */
 const SPRING_OPEN_MS = 650;
 const WONT_FIT = 'That won’t fit there.';

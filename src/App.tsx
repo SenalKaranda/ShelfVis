@@ -57,6 +57,8 @@ export default function App() {
     markHintSeen(hint);
   }, []);
   const [zoom, setZoom] = useState(1);
+  /** The place in the stage header where the stage shows its overview. */
+  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
   const stageRef = useRef<StageHandle>(null);
   /** Every change of zoom goes through here: the stage first notes what is in the middle, to keep it there. */
   const zoomTo = (next: (z: number) => number) => {
@@ -413,6 +415,8 @@ export default function App() {
                   </button>
                 )}
               </div>
+              {/* The stage puts its overview here while the drawing is larger than the window. */}
+              <div className="stage-nav" ref={setNavSlot} />
               <AlignGroup api={api} shelf={current.shelf} />
               <button className={'btn-toggle' + (depth ? ' on' : '')} aria-pressed={depth} onClick={() => setDepth((d) => !d)}
                 title="Show how deep each thing reaches, in a strip above the shelf (V)">
@@ -435,6 +439,7 @@ export default function App() {
                 showDepth={depth}
                 panel={panelOpen}
                 zoom={zoom}
+                navSlot={navSlot}
                 selection={selection}
                 errorIds={errorIds}
                 highlightIds={highlightIds}

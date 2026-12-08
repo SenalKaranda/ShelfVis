@@ -520,6 +520,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['[ / ]', 'Same shelf on the previous / next unit'],
     ['V', 'Show / hide the depth strip'],
     ['+ / − / 0', 'Zoom in / out / fit'],
+    ['Drag empty space', 'Move around a zoomed shelf (or drag the frame in the small overview)'],
     ['← / →', `Nudge the selection by the snap step (Shift = 1")`],
     ['Delete', 'Delete what’s selected'],
     ['Ctrl/⌘ + D', 'Duplicate'],

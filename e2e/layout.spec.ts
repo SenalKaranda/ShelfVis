@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
   centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
-  SHELF, shelfSettings, stageBins, stageColumns, test, toastText,
+  SHELF, shelfSettings, stageBins, stageColumns, test, toastText, topBar,
 } from './helpers';
 
 /** The smallest laptop the app is laid out for, and the usual one. */
@@ -384,6 +384,203 @@ test.describe('zooming', () => {
     await zoomOut(page);
     await expect(level(page)).toHaveText('150%');
     expect(Math.abs((await stageCentre(page)).x - before.x)).toBeLessThan(NEAR);
+  });
+});
+
+/** How far the stage is scrolled and how far it can go, and how much room its scrollbars take (none). */
+function stageScroll(page: Page) {
+  return page.locator('.stage-scroll').evaluate((el: HTMLElement) => ({
+    x: el.scrollLeft, y: el.scrollTop, maxX: el.scrollWidth - el.clientWidth, maxY: el.scrollHeight - el.clientHeight,
+    width: el.scrollWidth, height: el.scrollHeight,
+    bars: [el.offsetWidth - el.clientWidth, el.offsetHeight - el.clientHeight], css: getComputedStyle(el).scrollbarWidth,
+  }));
+}
+
+/** A point on the stage with nothing on it for 40 px around: not on a bin, an item or a depth bar, and not under the inspector. */
+function emptySpot(page: Page) {
+  return page.evaluate(() => {
+    const view = document.querySelector('.stage-scroll')!.getBoundingClientRect();
+    const pane = document.querySelector<HTMLElement>('.inspector-pane');
+    const right = pane && !pane.hidden ? pane.getBoundingClientRect().left : view.right;
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page: nothing outside this function exists there
+    const free = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y);
+      return !!el?.closest('.stage-canvas') && !el.closest('[data-col-id], [data-depth-col]');
+    };
+    for (let y = view.top + 60; y < view.bottom - 60; y += 20)
+      for (let x = view.left + 60; x < right - 60; x += 20)
+        if ([[0, 0], [-40, 0], [40, 0], [0, -40], [0, 40]].every(([dx, dy]) => free(x + dx, y + dy))) return { x, y };
+    throw new Error('no empty space on the stage');
+  });
+}
+
+const overview = (page: Page) => page.locator('.navigator');
+const overviewFrame = (page: Page) => page.locator('.navigator [data-nav-frame]');
+/** The part of the drawing the overview's frame is drawn around, in px of the drawing. */
+const framed = (page: Page) =>
+  overviewFrame(page).evaluate((el) => ({ x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y')), w: Number(el.getAttribute('width')), h: Number(el.getAttribute('height')) }));
+/** The overview's picture (inside its border), and how many of its px stand for one px of the drawing. */
+async function overviewBox(page: Page) {
+  const outer = (await overview(page).boundingBox())!;
+  const drawn = await overview(page).evaluate((el) => (el as SVGSVGElement).viewBox.baseVal.width);
+  return { x: outer.x + 1, y: outer.y + 1, width: outer.width - 2, height: outer.height - 2, k: (outer.width - 2) / drawn, outer };
+}
+
+test.describe('moving around a zoomed shelf', () => {
+  test.beforeEach(async ({ page }) => {
+    await openWith(page);
+    await gotoShelf(page, SHELF.U1_T2);
+  });
+
+  test('there are no scrollbars, and the wheel still scrolls', async ({ page }) => {
+    for (let i = 0; i < 3; i++) await page.keyboard.press('+');
+    await expect(level(page)).toHaveText('300%');
+    const before = await stageScroll(page);
+    expect(before.css).toBe('none');
+    expect(before.bars).toEqual([0, 0]);
+    expect(before.maxX).toBeGreaterThan(500);
+    expect(before.maxY).toBeGreaterThan(100);
+    await page.mouse.move(700, 400);
+    await page.mouse.wheel(140, -60);
+    await expect(async () => {
+      const now = await stageScroll(page);
+      expect(now.x).toBe(before.x + 140);
+      expect(now.y).toBe(before.y - 60);
+    }).toPass();
+  });
+
+  test('the overview is there only when zoomed in, frames what is in view, and moves the view both ways', async ({ page }) => {
+    await expect(overview(page)).toHaveCount(0);
+    // the inspector covering part of the shelf at Fit is not "zoomed in"
+    await bin(page, 'M2').click();
+    await expect(inspector(page)).toBeVisible();
+    await expect(overview(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    for (let i = 0; i < 3; i++) await page.keyboard.press('+');
+    await expect(overview(page)).toBeVisible();
+    // it is in the header row, clear of the drawing
+    const box = await overviewBox(page);
+    const { k } = box;
+    const stage = (await page.locator('.stage-scroll').boundingBox())!;
+    expect(box.outer.y + box.outer.height).toBeLessThanOrEqual(stage.y);
+    expect(box.outer.height).toBeLessThanOrEqual(44);
+    expect(box.outer.width).toBeLessThanOrEqual(160);
+    await expect(page.locator('.stage-head .navigator')).toHaveCount(1);
+    // the shelf, its floor, one block for each of the seven things on it, and the frame
+    await expect(overview(page).locator('rect')).toHaveCount(10);
+
+    // the frame is exactly the part of the drawing that is in view
+    const s = await stageScroll(page);
+    await expect(async () => expect(await framed(page)).toEqual({ x: s.x, y: s.y, w: stage.width, h: stage.height })).toPass();
+    expect(Math.abs(box.height / k - s.height)).toBeLessThan(1 / k);
+
+    // dragging the frame moves the view by as much, across and up and down
+    const from = await centre(overviewFrame(page));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x - 20, from.y + 5, { steps: 4 });
+    await expect(async () => {
+      const now = await stageScroll(page);
+      expect(Math.abs(now.x - (s.x - 20 / k))).toBeLessThan(1.5 / k);
+      expect(Math.abs(now.y - (s.y + 5 / k))).toBeLessThan(1.5 / k);
+    }).toPass();
+    await page.mouse.up();
+
+    // a click anywhere else jumps there: the far right, then the top left corner
+    await page.mouse.click(box.x + box.width - 3, box.y + box.height - 3);
+    await expect(async () => {
+      const now = await stageScroll(page);
+      expect(now.x).toBe(now.maxX);
+      expect(now.y).toBe(now.maxY);
+    }).toPass();
+    // the drawing really is somewhere else: the top-left bin is out of sight at one end and in sight at the other
+    await expect(bin(page, 'M6')).not.toBeInViewport();
+    await page.mouse.click(box.x + 3, box.y + 3);
+    await expect(async () => expect(await stageScroll(page)).toMatchObject({ x: 0, y: 0 })).toPass();
+    await expect(bin(page, 'M6')).toBeInViewport();
+    // nothing on the shelf was selected or moved by any of this
+    await expect(inspector(page)).toBeHidden();
+    await expect(topBar(page).getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+    // back at Fit it goes away
+    await page.keyboard.press('0');
+    await expect(overview(page)).toHaveCount(0);
+  });
+
+  test('with the inspector open, the frame is the part it leaves visible', async ({ page }) => {
+    await bin(page, 'M2').click();
+    await expect(inspector(page)).toBeVisible();
+    await zoomIn(page);
+    await zoomIn(page);
+    await expect(level(page)).toHaveText('200%');
+    await expect(overview(page)).toBeVisible();
+    const box = await overviewBox(page);
+    const stage = (await page.locator('.stage-scroll').boundingBox())!;
+    const panel = (await inspector(page).boundingBox())!;
+    const s = await stageScroll(page);
+    // the overview is as wide as the drawing, without the strip kept free to scroll things out from under the inspector
+    expect(Math.abs(box.width / box.k - (s.width - panel.width))).toBeLessThan(1 / box.k);
+    await expect(async () => expect(await framed(page)).toMatchObject({ w: stage.width - panel.width, h: stage.height })).toPass();
+    // dragged to the right end, the last thing on the shelf is in view and not under the inspector
+    const from = await centre(overviewFrame(page));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width + 40, from.y, { steps: 5 });
+    await page.mouse.up();
+    await expect(async () => {
+      const hdmi = (await bin(page, 'HDMI').boundingBox())!;
+      expect(hdmi.x + hdmi.width).toBeLessThanOrEqual(panel.x);
+      expect(hdmi.x).toBeGreaterThanOrEqual(stage.x);
+    }).toPass();
+  });
+
+  test('dragging empty space pans the drawing and keeps the selection; a press that does not move deselects', async ({ page }) => {
+    // at Fit there is nowhere to go: no hand
+    await expect(page.locator('.stage-canvas')).toHaveCSS('cursor', 'auto');
+    await bin(page, 'M2').click();
+    await expect(inspector(page)).toBeVisible();
+    await zoomIn(page);
+    await zoomIn(page);
+    await zoomIn(page);
+    await expect(level(page)).toHaveText('300%');
+    await expect(page.locator('.stage-canvas')).toHaveCSS('cursor', 'grab');
+    await page.locator('.stage-scroll').evaluate((el) => el.scrollBy({ left: 700, top: 0, behavior: 'instant' }));
+
+    const spot = await emptySpot(page);
+    const before = await stageScroll(page);
+    await page.mouse.move(spot.x, spot.y);
+    await page.mouse.down();
+    await page.mouse.move(spot.x - 60, spot.y + 20, { steps: 4 });
+    await expect(page.locator('body')).toHaveClass(/is-panning/);
+    await page.mouse.move(spot.x - 180, spot.y + 50, { steps: 6 });
+    // the drawing follows the hand: dragged left and down, it shows what was further right and higher up
+    expect(before.y).toBeGreaterThan(50);
+    expect(await stageScroll(page)).toMatchObject({ x: before.x + 180, y: before.y - 50 });
+    await page.mouse.up();
+    await expect(page.locator('body')).not.toHaveClass(/is-panning/);
+    expect(await stageScroll(page)).toMatchObject({ x: before.x + 180, y: before.y - 50 });
+    // still selected: panning is not a click
+    await expect(inspector(page).locator('.title-input')).toHaveValue('M2');
+    await expect(page.locator('.drag-ghost')).toHaveCount(0);
+
+    // a press that moves less than a drag would still deselects, as a click on empty space always has
+    const again = await emptySpot(page);
+    await page.mouse.move(again.x, again.y);
+    await page.mouse.down();
+    await page.mouse.move(again.x + 2, again.y + 1);
+    await page.mouse.up();
+    await expect(inspector(page)).toBeHidden();
+
+    // bins are still dragged, not the view
+    const hdmi = bin(page, 'HDMI');
+    await hdmi.scrollIntoViewIfNeeded();
+    const still = await stageScroll(page);
+    const grab = await centre(hdmi);
+    await dragTo(page, grab, { x: grab.x - 60, y: grab.y - 30 });
+    expect(await stageScroll(page)).toMatchObject({ x: still.x, y: still.y });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.drag-ghost')).toHaveCount(0);
   });
 });
 
