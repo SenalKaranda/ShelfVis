@@ -35,7 +35,7 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { updateEntry, type LibraryEntry, type Saved } from './model/library';
 import { copyIds, copyUsage, relink, remapLinks, setLink, syncLinks } from './model/links';
-import { addBin, addItem, changeOrTakeOff, markNoTop, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, type OpResult } from './model/ops';
+import { addBin, addItem, changeOrTakeOff, clearTops, markNoTop, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, type OpResult } from './model/ops';
 import {
   binCalled, countBins, errorColumnIds, findBin, findItem, findShelf, findThing, freeNote, freeWidth, problemKey, shelfLabel, structuralProblems, thingName, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
@@ -367,12 +367,16 @@ export default function App() {
     </ul>
   );
 
-  /** What changing a saved item would break: per layout, the problems its copies would cause that are not there now. */
-  function newProblems(entry: LibraryEntry, next: Saved) {
+  /**
+   * What changing a saved item would break: per layout, the problems its copies would cause that
+   * are not there now. `here` is the open layout as the change will leave it, where that is more
+   * than its copies following (see clearForSaved).
+   */
+  function newProblems(entry: LibraryEntry, next: Saved, here?: SizedLayout) {
     const library = updateEntry(custom.entries, entry.id, next);
     const types = bins.types;
     return st.layouts.flatMap((l) => {
-      const after = syncLinks(l, library);
+      const after = here && l.id === layout.id ? here : syncLinks(l, library);
       if (after === l) return [];
       const before = new Set(errorsOf(l, types).map(problemKey));
       const fresh = errorsOf(after, types).filter((p) => !before.has(problemKey(p)));
@@ -380,12 +384,19 @@ export default function App() {
     });
   }
 
-  /** The part of a dialog that says what a change to a saved item would do to the shelves. */
-  function problemsNote(added: ReturnType<typeof newProblems>) {
+  /**
+   * The part of a dialog that says what a change to a saved item would do to the shelves. `moved`:
+   * how many things in the open layout go to Holding with it (see clearForSaved).
+   */
+  function problemsNote(added: ReturnType<typeof newProblems>, moved = 0) {
     const count = added.reduce((n, a) => n + a.problems.length, 0);
-    if (!count) return <p data-new-problems="0">The change causes no new problems.</p>;
+    const here = moved > 0 && (
+      <p data-cleared={moved}>In this layout {plural(moved, 'thing')} {moved === 1 ? 'stands' : 'stand'} on copies of it: {moved === 1 ? 'it goes' : 'they go'} to Holding, as one step you can undo.</p>
+    );
+    if (!count) return <>{here}<p data-new-problems="0">The change causes no new problems{moved > 0 ? ' in other layouts' : ''}.</p></>;
     return (
       <>
+        {here}
         <p data-new-problems={count}>The change would cause {plural(count, 'new problem')}: some things would no longer physically fit.</p>
         {added.map((a) => (
           <div key={a.id}>
@@ -393,9 +404,23 @@ export default function App() {
             <ProblemList problems={a.problems} />
           </div>
         ))}
-        <p>Nothing is moved: the problems stay outlined in red until you move things.</p>
+        <p>{moved > 0 ? 'In the other layouts nothing is moved' : 'Nothing is moved'}: the problems stay outlined in red until you move things.</p>
       </>
     );
+  }
+
+  /**
+   * A saved item that is to say "Nothing goes on top of it" from now on: in the open layout, what
+   * stands on its copies and may not any more goes to Holding with the change (one undo step).
+   * Other layouts are not touched: their copies become problems there. Null when nothing moves.
+   */
+  function clearForSaved(entry: LibraryEntry, next: Saved): { layout: SizedLayout; moved: number } | null {
+    if (!next.noTop || entry.noTop) return null;
+    const from = layoutRef.current;
+    const copies = new Set(copyIds(from, entry.id));
+    if (!copies.size) return null;
+    const r = clearTops(syncLinks(from, updateEntry(custom.entries, entry.id, next)), copies);
+    return r.moved ? r : null;
   }
 
   /**
@@ -433,13 +458,21 @@ export default function App() {
 
   /** Apply a change to a saved item. Its copies follow (see the effect above); the message offers to take it back. */
   function applySaved(entry: LibraryEntry, next: Saved, copies: number): boolean {
+    // What stands on copies here and may not any more goes to Holding first, as a change to this layout (on Ctrl+Z).
+    const cleared = clearForSaved(entry, next);
+    if (updateEntry(custom.entries, entry.id, next) === custom.entries) {
+      toast('Another saved item is exactly like that.', 'error');
+      return false;
+    }
+    if (cleared) commit(cleared.layout);
     if (!custom.update(entry.id, next)) {
       toast('Another saved item is exactly like that.', 'error');
       return false;
     }
     const name = next.label.trim() || 'Custom item';
+    const moved = cleared ? ` ${plural(cleared.moved, 'thing')} that stood on copies here ${cleared.moved === 1 ? 'was' : 'were'} moved to Holding.` : '';
     // Like a bin size, a saved item is the same in every layout: changing it is not on Ctrl+Z, so the message carries the way back.
-    if (copies) toast(`Updated "${name}" and ${copies === 1 ? 'its copy' : `its ${copies} copies`}.`, 'info', { label: 'Undo', run: () => void custom.update(entry.id, entry) });
+    if (copies) toast(`Updated "${name}" and ${copies === 1 ? 'its copy' : `its ${copies} copies`}.${moved}`, 'info', { label: 'Undo', run: () => void custom.update(entry.id, entry) });
     else toast(`Saved "${name}".`);
     return true;
   }
@@ -459,7 +492,7 @@ export default function App() {
         <>
           <p>Saved items are shared by every layout. This one has {copyWord(copies)} on your shelves, and {copies === 1 ? 'it changes' : 'they all change'} with it:</p>
           {copiesList(usage)}
-          {problemsNote(newProblems(entry, next))}
+          {savedNote(entry, next)}
         </>
       ),
       confirm: 'Update all',
@@ -481,17 +514,24 @@ export default function App() {
     const copies = usage.reduce((n, u) => n + u.copies, 0);
     const twin = updateEntry(custom.entries, entry.id, next) === custom.entries;
     const onlyThis = () => {
-      const from = layoutRef.current;
       // It stands alone from here on: no longer a copy, with the change made to it. Out of a stack of copies it goes beside it, or to holding.
       const { stacks: _stacks, ...own } = patch;
-      // In a stack it stays where it may still stand (as something no larger on a flat top, if not as a copy any more); else it is taken off.
-      const r = changeOrTakeOff(setLink(from, item.id, null), item.id, own);
-      if (!r.ok) return toast(r.reason ?? 'That size does not fit here.', 'error');
-      const moved = r.moved === 'beside' ? ' It was taken off the stack and stands beside it.' : r.moved === 'holding' ? ' It was taken off the stack and is in the holding area.' : '';
-      commit(r.layout);
-      nav.reveal(r.select ?? selection, r.layout);
-      const rest = copies - 1;
-      toast(`This one no longer follows “${entry.label}” in Custom: it is an item of its own now.${rest > 0 ? ` The other ${rest === 1 ? 'copy' : `${rest} copies`} did not change.` : ''}${moved}`);
+      const from = setLink(layoutRef.current, item.id, null);
+      // "Nothing goes on top of it": what stands on it goes to Holding (asked first), and it stays where it is.
+      const marked = own.noTop ? markNoTop(from, item.id, true) : null;
+      const go = () => {
+        // In a stack it stays where it may still stand (as something no larger on a flat top, if not as a copy any more); else it is taken off.
+        const r = changeOrTakeOff(marked?.layout ?? from, item.id, own);
+        if (!r.ok) return toast(r.reason ?? 'That size does not fit here.', 'error');
+        const moved = r.moved === 'beside' ? ' It was taken off the stack and stands beside it.' : r.moved === 'holding' ? ' It was taken off the stack and is in the holding area.' : '';
+        const cleared = marked?.moved ? ` ${plural(marked.moved, 'thing')} that stood on it ${marked.moved === 1 ? 'was' : 'were'} moved to Holding.` : '';
+        commit(r.layout);
+        nav.reveal(r.select ?? selection, r.layout);
+        const rest = copies - 1;
+        toast(`This one no longer follows “${entry.label}” in Custom: it is an item of its own now.${rest > 0 ? ` The other ${rest === 1 ? 'copy' : `${rest} copies`} did not change.` : ''}${moved}${cleared}`);
+      };
+      if (marked?.moved) askClearTop(thingName(from, item), marked.moved, go);
+      else go();
     };
     setConfirmSpec({
       title: `Change ${copies === 1 ? 'the saved item' : `all ${copies} copies`}, or only this one?`,
@@ -501,7 +541,7 @@ export default function App() {
           {copiesList(usage)}
           {twin
             ? <p>Another saved item is exactly like that already, so the saved item cannot be changed this way. You can still change only this one.</p>
-            : <><p><b>{copies === 1 ? 'Change the saved item' : `Change all ${copies} copies`}</b> changes the saved item, and every copy with it, in every layout.</p>{problemsNote(newProblems(entry, next))}</>}
+            : <><p><b>{copies === 1 ? 'Change the saved item' : `Change all ${copies} copies`}</b> changes the saved item, and every copy with it, in every layout.</p>{savedNote(entry, next)}</>}
           <p><b>Only this one</b> changes this item alone. It then stops following the saved item, and later changes to “{entry.label}” no longer reach it.</p>
         </>
       ),
@@ -518,6 +558,12 @@ export default function App() {
     const r = custom.add({ label, w, d, h, color });
     commit(setLink(layoutRef.current, item.id, r.entry.id));
     toast(r.added ? `Saved "${r.entry.label}" to Custom. This item now follows it.` : `This item now follows "${r.entry.label}" in Custom.`);
+  }
+
+  /** What a change to a saved item does to the shelves: what goes to Holding here, and the new problems elsewhere. */
+  function savedNote(entry: LibraryEntry, next: Saved) {
+    const cleared = clearForSaved(entry, next);
+    return problemsNote(newProblems(entry, next, cleared?.layout), cleared?.moved);
   }
 
   const savedApi: SavedApi = { change: changeSaved, changeCopy, saveAsCopy, copies: (link) => copyUsage(st.layouts, link).reduce((n, u) => n + u.copies, 0) };

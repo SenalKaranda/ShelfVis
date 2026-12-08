@@ -304,7 +304,7 @@ export function changeOrTakeOff(layout: SizedLayout, itemId: string, patch: Part
  * else moves, and nothing is checked: what stays stood as it does before. `moved` counts the
  * things taken off.
  */
-function clearTops(layout: SizedLayout, ids: ReadonlySet<string>): { layout: SizedLayout; moved: number } {
+export function clearTops(layout: SizedLayout, ids: ReadonlySet<string>): { layout: SizedLayout; moved: number } {
   const draft = draftOf(layout);
   let moved = 0;
   for (const c of [...draft.holding, ...draft.units.flatMap((u) => u.shelves.flatMap((s) => s.columns))]) {

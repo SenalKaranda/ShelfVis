@@ -403,6 +403,21 @@ const two = () => [
 ];
 const heights = (l: Layout) => everyItem(l).filter((x) => x.link === 't-ream').map((x) => x.h);
 
+/** A pen box on the stack of reams on this shelf: something smaller on a flat top. */
+function withPen(l: Layout, unit: number, shelf: number): Layout {
+  const next = structuredClone(l);
+  const stack = itemCols(next.units[unit].shelves[shelf].columns)[0];
+  next.lastRef = { ...next.lastRef, item: next.lastRef.item + 1 };
+  stack.things.push({ ...newItem({ label: 'Pen box', w: 6, d: 4, h: 2 }), ref: `I-${String(next.lastRef.item).padStart(3, '0')}` });
+  return next;
+}
+/** The items on Unit 3 › Tier 2, stack by stack: name, saved item, nothing on top. */
+const onU3T2 = (l: Layout) => itemCols(l.units[2].shelves[2].columns).map((c) => itemsOf(c).map((x) => [x.label, x.link ?? null, x.noTop ?? false]));
+/** Every stack of reams or with the pen box, on a shelf or in Holding, as names ("(nothing on top)" where it says so). */
+const reams = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((sh) => itemCols(sh.columns))), ...l.holding]
+  .filter((c) => c.things.some((t) => t.label === 'Paper ream' || t.label === 'Pen box'))
+  .map((c) => itemsOf(c).map((x) => `${x.label}${x.noTop ? ' (nothing on top)' : ''}`));
+
 test.describe('changing a saved item that has copies', () => {
 
   test('the pencil under CUSTOM asks first: how many copies, in which layouts, and what would stop fitting in each; "Update all" changes them everywhere', async ({ page }) => {
@@ -520,6 +535,57 @@ test.describe('changing a saved item that has copies', () => {
     await confirm(page).getByRole('button', { name: 'Only this one' }).click();
     await expectSaved(page, (l) => expect(everyItem(l).filter((x) => x.label === 'Ream (letter)').map((x) => [x.ref, x.link])).toEqual([['I-007', undefined]]));
     expect((await savedLibrary(page)).map((e) => e.label)).toEqual(['Paper ream', 'Lamp', 'Ream (letter)']);
+  });
+
+  test('"Nothing goes on top of it" on a copy that carries something: "Only this one" moves that to Holding and the copy stays; "Change all" does so here, and lists the problem it leaves in the other layout', async ({ page }) => {
+    const layouts = [
+      withPen(withCopies(DEMO, 2, 2, [[REAM, 2]]), 2, 2),
+      withPen(withCopies({ ...structuredClone(DEMO), id: 'l-garage', name: 'Garage' }, 3, 2, [[REAM, 2]]), 3, 2),
+    ];
+    /** What the demo room has in Holding to start with. */
+    const held = DEMO.holding.flatMap((c) => c.things.map((t) => t.label));
+    await openStore(page, layouts, [REAM, LAMP]);
+    await gotoShelf(page, SHELF.U3_T2);
+    const things = stageColumns(page).locator('[data-item-id]');
+    await expect(things).toHaveCount(3);
+    const noTop = inspector(page).locator('[data-no-top] input');
+
+    // only this one: asked about twice (which copies, then what stands on it); the copy stays, the pen box goes to Holding
+    await things.nth(1).click();
+    await expect(inspector(page).locator('.link-note')).toContainText('Copy of “Paper ream” in Custom · 4 copies');
+    await noTop.click();
+    await expect(confirm(page)).toHaveAccessibleName('Change all 4 copies, or only this one?');
+    await expect(confirm(page).locator('[data-cleared]')).toHaveText('In this layout 1 thing stands on copies of it: it goes to Holding, as one step you can undo.');
+    await expect(confirm(page).locator('[data-new-problems]')).toHaveText('The change would cause 1 new problem: some things would no longer physically fit.');
+    await expect(confirm(page).locator('.problems-where')).toHaveText(['In “Garage”: 1 new problem']);
+    await expect(confirm(page)).toContainText('In the other layouts nothing is moved');
+    await confirm(page).getByRole('button', { name: 'Only this one' }).click();
+    await expect(confirm(page)).toHaveAccessibleName('1 thing stands on "Paper ream". Move it to Holding?');
+    await confirm(page).getByRole('button', { name: 'Move to Holding' }).click();
+    await expect(dialogs(page)).toHaveCount(0);
+    await expect(toastText(page).last()).toHaveText('This one no longer follows “Paper ream” in Custom: it is an item of its own now. The other 3 copies did not change. 1 thing that stood on it was moved to Holding.');
+    await expectSaved(page, (l) => {
+      expect(onU3T2(l)).toEqual([[['Paper ream', 't-ream', false], ['Paper ream', null, true]]]);
+      expect(l.holding.flatMap((c) => c.things.map((t) => t.label))).toEqual([...held, 'Pen box']);
+    });
+    expect((await savedLibrary(page))[0]).toEqual(REAM);
+    await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
+    // one change to this layout: Ctrl+Z puts it all back
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+z');
+    await expectSaved(page, (l) => expect(onU3T2(l)).toEqual([[['Paper ream', 't-ream', false], ['Paper ream', 't-ream', false], ['Pen box', null, false]]]));
+
+    // every copy: here the pen box goes to Holding; in the garage nothing moves, and the stack there is a problem
+    await things.nth(1).click();
+    await noTop.click();
+    await confirm(page).getByRole('button', { name: 'Change all 4 copies' }).click();
+    await expect(toastText(page).last()).toHaveText('Updated "Paper ream" and its 4 copies. 1 thing that stood on copies here was moved to Holding.');
+    await expect.poll(async () => (await savedStore(page)).layouts.map(reams)).toEqual([
+      [['Paper ream (nothing on top)', 'Paper ream (nothing on top)'], ['Pen box']],
+      [['Paper ream (nothing on top)', 'Paper ream (nothing on top)', 'Pen box']],
+    ]);
+    expect((await savedLibrary(page))[0]).toEqual({ ...REAM, noTop: true });
+    await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
   });
 
   test('deleting it says where its copies are and that they stay; Undo makes them copies again', async ({ page }) => {

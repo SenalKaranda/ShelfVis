@@ -1,9 +1,14 @@
-/** "Nothing goes on top of it" on one bin (Bin.noTop). */
+/**
+ * "Nothing goes on top of it": on one bin (Bin.noTop), and on a copy of a saved item, where the
+ * change is made to that copy alone or to the saved item and every copy with it.
+ */
 import { describe, expect, it } from 'vitest';
-import { binTypes, emptyBins, type BinRegistry } from './bins';
+import { binTypes, emptyBins, type BinRegistry, type MyBin } from './bins';
 import { defaultLayout } from './defaults';
 import { exportJSON, exportText, parseLayout } from './io';
-import { addBin, markNoTop } from './ops';
+import type { LibraryEntry } from './library';
+import { setLink, syncLinks } from './links';
+import { addBin, changeOrTakeOff, clearTops, markNoTop, moveToHolding } from './ops';
 import { findThing, pairRule, resolveDrop, validateLayout, whyNotOn, type DragPayload } from './rules';
 import { sized } from './sized';
 import type { Bin, Column, CustomItem, Settings, SizedLayout, Thing } from './types';
@@ -93,5 +98,68 @@ describe('one bin that says nothing goes on top of it', () => {
     const off = must(markNoTop(r.layout, fragile.id, false)).layout;
     expect('noTop' in findThing(off, fragile.id)!.thing).toBe(false);
     expect(off.holding).toHaveLength(1);
+  });
+});
+
+/** Two sizes of one's own that take the same lid: a large box with a flat top, a small one with an open top. */
+const TOTE: MyBin = { id: 'mb-tote', code: 'TOTE', name: 'Tote', w: 15, d: 12, h: 8, overlap: 0, color: '#475569', flatTop: true, lid: 'own-1' };
+const SMALL: MyBin = { id: 'mb-small', code: 'SMALL', name: 'Small box', w: 10, d: 8, h: 5, overlap: 0, color: '#64748b', lid: 'own-1' };
+
+/** A saved item whose copies stack, and the copies of it as they are on a shelf. */
+const REAM: LibraryEntry = { id: 't-ream', label: 'Paper ream', w: 11, d: 8.5, h: 3, color: '#2563eb', stacks: true };
+const ream = () => item({ label: REAM.label, w: REAM.w, d: REAM.d, h: REAM.h, color: REAM.color, link: REAM.id, stacks: true });
+/** A copy of a saved item whose copies stack and that carries nothing else (as if the saved item said so). */
+const lamp = (): CustomItem => ({ ...ream(), label: 'Lamp', noTop: true });
+
+describe('"Nothing goes on top of it" on a copy of a saved item', () => {
+  it('only this one: what stands on it goes to the holding area, and the copy stays where it is', () => {
+    const lower = ream();
+    const mid = ream();
+    const pen = item({ label: 'Pen box', w: 6, d: 4, h: 2 });
+    const l = room([[0, [lower, mid, pen]]]);
+    expect(errors(l)).toEqual([]);
+    // what the app does: no longer a copy, marked, then kept where it may still stand
+    const from = setLink(l, mid.id, null);
+    const marked = markNoTop(from, mid.id, true);
+    expect(marked.moved).toBe(1);
+    const r = must(changeOrTakeOff(marked.layout, mid.id, { noTop: true }));
+    expect(r.moved).toBeUndefined();
+    expect(ids(col(r.layout, 'c1'))).toEqual([lower.id, mid.id]);
+    expect(r.layout.holding.map(ids)).toEqual([[pen.id]]);
+    expect(errors(r.layout)).toEqual([]);
+  });
+
+  it('every copy: copies of it still stack on each other; anything else on a copy goes to the holding area', () => {
+    const a = ream();
+    const b = ream();
+    const pen = item({ label: 'Pen box', w: 6, d: 4, h: 2 });
+    const l = room([[0, [a, b, pen]]]);
+    const synced = syncLinks(l, [{ ...REAM, noTop: true }]);
+    expect(errors(synced)).toHaveLength(1); // what other layouts are left with: a listed problem
+    const r = clearTops(synced, new Set([a.id, b.id]));
+    expect(r.moved).toBe(1);
+    expect(ids(col(r.layout, 'c1'))).toEqual([a.id, b.id]);
+    expect(r.layout.holding.map(ids)).toEqual([[pen.id]]);
+    expect(errors(r.layout)).toEqual([]);
+  });
+
+  it('a copy taken off a stack never leaves what was on it standing on something that cannot carry it', () => {
+    // copies of a saved item that carries nothing, three high: only copies stand on them
+    const [low, mid, top] = [lamp(), lamp(), lamp()];
+    const l = room([[0, [low, mid, top]]]);
+    expect(errors(l)).toEqual([]);
+    // the middle one changed on its own: no longer a copy, it may not stand on the one below, and is taken off; the top one is still a copy on a copy
+    const r = must(changeOrTakeOff(setLink(l, mid.id, null), mid.id, { w: 10 }));
+    expect(r.moved).toBe('beside');
+    expect(ids(col(r.layout, 'c1'))).toEqual([low.id, top.id]);
+    expect(errors(r.layout)).toEqual([]);
+    // where what is above could not stand on what is below, nothing is taken out from between them:
+    // a large box on a small one that shares its lid, and a tray on the large one that is too big for the small one
+    const reg: BinRegistry = { ...emptyBins(), mine: [SMALL, TOTE] };
+    const lid = room([[0, [bin(SMALL.id), bin(TOTE.id), item({ label: 'Tray', w: 14, d: 11, h: 1 })]]], { stacking: 'lid' }, reg);
+    expect(errors(lid)).toEqual([]);
+    const out = moveToHolding(lid, { kind: 'bin', binId: col(lid, 'c1').things[1].id });
+    expect(out.ok).toBe(false);
+    expect(out.reason).toMatch(/^Take the "Tray" off it first: without this between them, it would stand on the SMALL bin\./);
   });
 });
