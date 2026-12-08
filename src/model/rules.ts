@@ -950,8 +950,8 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
     const f = footprint(layout, c);
     return cx >= f.x - EPS && cx <= f.x + f.w + EPS && (!plan || (cz >= f.z - EPS && cz <= f.z + f.d + EPS));
   });
-  // Seen from the front, the one under the pointer is the one nearest the front.
-  const under = [...across].sort((a, b) => a.z - b.z)[0];
+  // In the plan, the one the ghost's centre is over; from the front, the one the pointer is on as the front view shows it.
+  const under = plan ? [...across].sort((a, b) => a.z - b.z)[0] : seenAt(layout, across, target.y);
 
   // Something that cannot be taken out from under what stands on it can still be moved inside its own column.
   if (under && (!stuck || under.id === info.sourceColumnId)) {
@@ -1017,6 +1017,22 @@ export function resolveDrop(layout: SizedLayout, payload: DragPayload, target: D
     ...aimHigher,
     ...preview(desired, wantZ),
   };
+}
+
+/**
+ * Which of the columns the ghost's centre is over the front view shows under the pointer (`y`
+ * above the floor): the front-most one the pointer is inside of (at or below its top). With the
+ * pointer above all of them, the tallest: its top is the first surface under the pointer (the
+ * front-most, of two as tall).
+ */
+function seenAt(layout: SizedLayout, cols: ReadonlyArray<Column>, y: number): Column | undefined {
+  const front = [...cols].sort((a, b) => a.z - b.z);
+  const tall = new Map(front.map((c) => [c.id, columnDims(layout, c).h]));
+  const inside = front.find((c) => y <= tall.get(c.id)! + EPS);
+  if (inside) return inside;
+  let best: Column | undefined;
+  for (const c of front) if (!best || tall.get(c.id)! > tall.get(best.id)! + EPS) best = c;
+  return best;
 }
 
 /** Would the top of `under` (its things `others`, without what is carried) take what is carried, as it stands or turned, with room for it? */

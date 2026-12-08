@@ -248,6 +248,52 @@ describe('the front view: where the pointer is aimed', () => {
   });
 });
 
+/** A 30235 AkroBin (5" tall) at the front; two S5L (12" tall) right behind it, showing above it. */
+const seenRows = () => room([[0, 0, [bin('akro-30235')]], [0, 14.25, [bin('samla-5l'), bin('samla-5l')]]]);
+
+describe('the front view: what is seen under the pointer', () => {
+  const s1l: DragPayload = { kind: 'new-bin', typeId: 'samla-1l' };
+
+  it('inside a drawn column, the front-most one the pointer is in; above them all, the tallest', () => {
+    const l = seenRows();
+    // low on the AkroBin (inside both): the AkroBin, and it carries nothing smaller
+    const low = resolveDrop(l, s1l, at(l, 2, 2));
+    expect(low).toMatchObject({ ok: true, mode: 'floor' });
+    expect(low.aside).toBeUndefined();
+    expect(low.aimHigher).toBeUndefined();
+    // the AkroBin's top half: the AkroBin's top refuses it, and says why
+    expect(resolveDrop(l, s1l, at(l, 2, 4)).aside).toBe('An AkroBin has an open top: only AkroBins of the same size go on it.');
+    // above the AkroBin, on the SAMLA stack behind it, low on its top box: beside, and aim higher
+    const between = resolveDrop(l, s1l, at(l, 2, 8));
+    expect(between).toMatchObject({ ok: true, mode: 'floor', aimHigher: true });
+    expect(between.aside).toBeUndefined();
+    // the upper half of its top box: on the SAMLA stack, at the back
+    expect(resolveDrop(l, s1l, at(l, 2, 10))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c2', index: 2, previewZ: 14.25 });
+    // above both: the tallest, whose top is the first surface under the pointer
+    const above = resolveDrop(l, s1l, at(l, 2, 14));
+    expect(above).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c2' });
+    const after = must(applyDrop(l, s1l, above)).layout;
+    expect(col(after, 'c2').things.map((t) => t.kind === 'bin' && t.typeId)).toEqual(['samla-5l', 'samla-5l', 'samla-1l']);
+    expect(col(after, 'c2').z).toBe(14.25);
+    expect(errors(after)).toEqual([]);
+  });
+
+  it('two as tall under the pointer: the front-most', () => {
+    const l = room([[0, 0, [bin('samla-5l')]], [0, 10, [bin('samla-5l')]]]);
+    expect(resolveDrop(l, s1l, at(l, 2, 20))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1' });
+  });
+
+  it('the refusal says why the column seen did not take it, not the one in front', () => {
+    // an S1L at the front (4" tall) would take another; the AkroBin stack behind it (15" tall) would not
+    const l = room([[0, 0, [bin('samla-1l')]], [0, 11, [bin('akro-30235'), bin('akro-30235'), bin('akro-30235')]]]);
+    tier(l).w = 11.5;
+    const r = resolveDrop(l, s1l, at(l, 0, 14));
+    expect(r).toMatchObject({ ok: false, reason: 'An AkroBin has an open top: only AkroBins of the same size go on it. No room to push things aside: S1L bin needs 7", and only 4.5" is free on this shelf.' });
+    // low, on the S1L in front: on it
+    expect(resolveDrop(l, s1l, at(l, 0, 3))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1' });
+  });
+});
+
 describe('smaller things on larger ones', () => {
   const l = room([]);
   const rule = (lower: Thing, upper: Thing, layout = l) => pairRule(layout, lower, upper);

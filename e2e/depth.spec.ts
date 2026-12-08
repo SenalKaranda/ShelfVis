@@ -219,6 +219,33 @@ test.describe('smaller things on larger ones', () => {
     await page.mouse.up();
   });
 
+  test('a small lidded box dropped on a taller SAMLA stack at the back, where it shows above a shorter AkroBin in front, goes on that stack', async ({ page }) => {
+    // a 30235 AkroBin (5″ tall) at the front; two S5L (12″ tall) right behind it
+    await openWith(page, room([[0, 0, [bin('akro-30235')]], [0, 14.25, [bin('samla-5l'), bin('samla-5l')]]]));
+    const ghost = page.locator('.drag-ghost');
+    const front = (await page.locator('.stage-host g[data-col-id="c1"] [data-bin-id]').boundingBox())!;
+    const back = (await page.locator('.stage-host g[data-col-id="c2"] [data-bin-id]').last().boundingBox())!;
+    const card = await centre(addCard(page, 'S1L'));
+    // low on the AkroBin: it is the AkroBin the pointer is on, which takes nothing smaller, and nothing is said about the stack behind
+    await dragTo(page, card, { x: front.x + front.width / 2, y: front.y + front.height * 0.8 });
+    await expect(ghost).toHaveClass(/ok/);
+    await expect(ghost.locator('.aim')).toHaveCount(0);
+    // the top half of the AkroBin: it says why the AkroBin does not take it
+    await page.mouse.move(front.x + front.width / 2, front.y + front.height * 0.2, { steps: 5 });
+    await expect(ghost.locator('.aside')).toHaveText('An AkroBin has an open top: only AkroBins of the same size go on it. It goes beside it.');
+    // the top half of the S5L that shows above it, at the back: on that stack
+    await page.mouse.move(back.x + back.width / 2, back.y + back.height * 0.25, { steps: 5 });
+    await expect(ghost).toContainText('Stack it here');
+    await expect(ghost.locator('.aside')).toHaveCount(0);
+    await page.mouse.up();
+    await expectSaved(page, (l) => {
+      expect(column(l, 'c2').things.map((t) => t.kind === 'bin' && t.typeId)).toEqual(['samla-5l', 'samla-5l', 'samla-1l']);
+      expect(column(l, 'c2')).toMatchObject({ x: 0, z: 14.25 });
+      expect(column(l, 'c1').things).toHaveLength(1);
+    });
+    await expect(page.locator('.rail-problems')).toContainText('Everything fits');
+  });
+
   test('the switch in Setup → Placement rules: off, each such stack is listed as a problem and nothing moves; on again, all is well', async ({ page }) => {
     const lamp: CustomItem = { kind: 'item', id: 'i-lamp', ref: 'I-001', label: 'Lamp', w: 6, d: 6, h: 4, contents: '', notes: '', color: '#475569' };
     const layout = room([[0, 0, [bin('samla-22l'), bin('samla-1l')]], [20, 0, [bin('sterilite-4243'), lamp]], [40, 0, [bin('samla-5l'), bin('samla-5l')]]]);
