@@ -35,9 +35,9 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { updateEntry, type LibraryEntry, type Saved } from './model/library';
 import { copyIds, copyUsage, relink, remapLinks, setLink, syncLinks } from './model/links';
-import { addBin, addItem, changeOrTakeOff, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, type OpResult } from './model/ops';
+import { addBin, addItem, changeOrTakeOff, markNoTop, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, type OpResult } from './model/ops';
 import {
-  countBins, errorColumnIds, findBin, findItem, findShelf, freeNote, freeWidth, problemKey, shelfLabel, structuralProblems, turnedToFit, turnToFit, validateLayout,
+  binCalled, countBins, errorColumnIds, findBin, findItem, findShelf, findThing, freeNote, freeWidth, problemKey, shelfLabel, structuralProblems, thingName, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
 } from './model/rules';
 import { len, setUnits, type Units } from './model/units';
@@ -398,6 +398,38 @@ export default function App() {
     );
   }
 
+  /**
+   * Ask before what stands on something goes to Holding because nothing may go on top of it now:
+   * "2 things stand on B-004. Move them to Holding?". `go` makes the change.
+   */
+  function askClearTop(name: string, moved: number, go: () => void) {
+    setConfirmSpec({
+      title: `${plural(moved, 'thing')} ${moved === 1 ? 'stands' : 'stand'} on ${name}. Move ${moved === 1 ? 'it' : 'them'} to Holding?`,
+      body: <p>Nothing may stand on {name} once this is ticked. What is on it goes to the holding area as the stack it is now, and Undo puts it back.</p>,
+      confirm: 'Move to Holding',
+      onConfirm: go,
+    });
+  }
+
+  /**
+   * "Nothing goes on top of it", ticked or unticked on a bin or on an item of its own. With things
+   * standing on it, it asks first whether to move them to Holding.
+   */
+  function setNoTop(thingId: string, on: boolean) {
+    const from = layoutRef.current;
+    const f = findThing(from, thingId);
+    if (!f) return;
+    const r = markNoTop(from, thingId, on);
+    if (!r.ok) return;
+    const name = f.thing.kind === 'bin' ? binCalled(from, f.thing) : thingName(from, f.thing);
+    const done = () => {
+      commit(r.layout);
+      if (r.moved) toast(`Moved ${plural(r.moved, 'thing')} to Holding: nothing goes on top of ${name} now.`);
+    };
+    if (r.moved) askClearTop(name, r.moved, done);
+    else done();
+  }
+
 
   /** Apply a change to a saved item. Its copies follow (see the effect above); the message offers to take it back. */
   function applySaved(entry: LibraryEntry, next: Saved, copies: number): boolean {
@@ -506,7 +538,7 @@ export default function App() {
     movedInDepth();
   }
 
-  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, slide, select: nav.reveal, toast, custom, saved: savedApi, bins: binsApi };
+  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, slide, noTop: setNoTop, select: nav.reveal, toast, custom, saved: savedApi, bins: binsApi };
 
   // A drag out of the rail has to reach the stage: where the rail is a drawer over it, the drawer gets out of the way.
   const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav, onLeaveRail: () => setRailOpen(false) });

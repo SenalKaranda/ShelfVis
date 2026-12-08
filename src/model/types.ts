@@ -82,6 +82,12 @@ export interface Bin extends Standing {
   notes: string;
   /** Overrides the bin type colour when set. */
   color: string | null;
+  /**
+   * "Nothing goes on top of it", for this one bin: a fragile tote, one full of books. Nothing at
+   * all may stand on it, not even a bin of its own size. Absent for a bin that carries what its
+   * size allows. It is this bin's own: other bins of its size are not changed by it.
+   */
+  noTop?: boolean;
 }
 
 export interface CustomItem extends Standing {

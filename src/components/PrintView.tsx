@@ -22,7 +22,7 @@ function Rows({ layout, cols }: { layout: SizedLayout; cols: Column[] }) {
           const t = c.things[i];
           // A thing that stands alone needs no level; a bin always had one.
           const level = t.kind === 'bin' || c.things.length > 1 ? i + 1 : undefined;
-          const type = `${t.kind === 'bin' ? binType(layout, t).code : 'Item'}${t.turned ? ', turned' : ''}`;
+          const type = `${t.kind === 'bin' ? binType(layout, t).code : 'Item'}${t.turned ? ', turned' : ''}${t.noTop ? ', nothing on top' : ''}`;
           return (
             <tr key={t.id}>
               {ids && <td className="mono"><b>{t.ref}</b></td>}

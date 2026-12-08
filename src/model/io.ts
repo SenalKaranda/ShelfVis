@@ -148,7 +148,11 @@ export function parseLayout(text: string, opts: { lenient?: boolean; known?: Rea
   const parseBin = (o: Record<string, unknown>): Bin => {
     const typeId = str(o.typeId);
     if (typeIds ? !typeIds.has(typeId) : !typeId) throw new ImportError(`A stack refers to unknown bin type "${typeId}".`);
-    return { kind: 'bin', id: uniq(o.id, 'b-'), ref: ref(o.ref, 'B'), typeId, label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null, ...turnedOf(o) };
+    return {
+      kind: 'bin', id: uniq(o.id, 'b-'), ref: ref(o.ref, 'B'), typeId, label: str(o.label), contents: str(o.contents), notes: str(o.notes), color: o.color ? color(o.color, '#64748b') : null,
+      ...(o.noTop === true ? { noTop: true } : {}),
+      ...turnedOf(o),
+    };
   };
   const parseItem = (o: Record<string, unknown>): CustomItem => {
     const label = str(o.label, 'Custom item');
@@ -327,7 +331,7 @@ function columnText(layout: SizedLayout, c: Column, code: (level?: number) => st
   const idCol = (ref: string) => (showsIds(layout) ? `${ref} ` : '');
   const [only] = c.things;
   if (c.things.length === 1 && only.kind === 'item') {
-    lines.push(`${indent}${prefix}${idCol(only.ref)}[${code()}] Custom item "${only.label}"${only.turned ? ', turned' : ''}  ${fmt(dims.w)} W × ${fmt(dims.d)} D × ${fmt(dims.h)} H`);
+    lines.push(`${indent}${prefix}${idCol(only.ref)}[${code()}] Custom item "${only.label}"${only.turned ? ', turned' : ''}${only.noTop ? ', nothing on top' : ''}  ${fmt(dims.w)} W × ${fmt(dims.d)} D × ${fmt(dims.h)} H`);
     if (only.contents.trim()) lines.push(`${indent}    contents: ${oneLine(only.contents)}`);
     if (only.notes.trim()) lines.push(`${indent}    notes: ${oneLine(only.notes)}`);
     return lines;
@@ -344,7 +348,8 @@ function columnText(layout: SizedLayout, c: Column, code: (level?: number) => st
     const t = c.things[i];
     const kind = !mixed ? '' : t.kind === 'bin' ? `${boxes[i].type!.code} ` : 'item ';
     const name = t.kind === 'item' || t.label ? `"${t.label}"` : '(no label)';
-    lines.push(`${indent}    L${i + 1} ${kind}${idCol(t.ref)}[${code(i + 1)}] ${name}${t.turned && !allTurned ? ', turned' : ''}`);
+    // "nothing on top": this one carries nothing (a bin or an item that says so).
+    lines.push(`${indent}    L${i + 1} ${kind}${idCol(t.ref)}[${code(i + 1)}] ${name}${t.turned && !allTurned ? ', turned' : ''}${t.noTop ? ', nothing on top' : ''}`);
     if (t.contents.trim()) lines.push(`${indent}       contents: ${oneLine(t.contents)}`);
     if (t.notes.trim()) lines.push(`${indent}       notes: ${oneLine(t.notes)}`);
   }

@@ -150,6 +150,57 @@ test.describe('front to back', () => {
   });
 });
 
+test.describe('a bin that says nothing goes on top of it', () => {
+  test('ticked with two things on it, it asks first; Move to Holding takes them off in one step, and a drop on it goes beside and says why', async ({ page }) => {
+    // an S5L with two S1L on it
+    const fragile = bin('samla-5l');
+    await openWith(page, room([[0, 0, [fragile, bin('samla-1l'), bin('samla-1l')]]]));
+    const before = await savedLayout(page);
+    await page.locator(`.stage-host [data-bin-id="${fragile.id}"]`).click({ position: { x: 4, y: 40 } });
+    await expect(inspector(page)).toContainText(`S5L bin`);
+    const box = inspector(page).locator('[data-no-top]');
+    await expect(box).toContainText('Nothing goes on top of it: this bin only, not even another S5L');
+    await box.getByRole('checkbox').click();
+    await expect(dialogs(page)).toHaveAccessibleName(`2 things stand on ${fragile.ref}. Move them to Holding?`);
+    // Cancel: nothing changes, and the box is not ticked
+    await dialogs(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(box.getByRole('checkbox')).not.toBeChecked();
+    expect(await savedLayout(page)).toEqual(before);
+
+    await box.getByRole('checkbox').click();
+    await dialogs(page).getByRole('button', { name: 'Move to Holding' }).click();
+    await expect(toastText(page).last()).toHaveText(`Moved 2 things to Holding: nothing goes on top of ${fragile.ref} now.`);
+    await expect(box.getByRole('checkbox')).toBeChecked();
+    await expect(inspector(page).locator('[data-top-note]')).toHaveText('Nothing goes on top of this bin (ticked below). Other S5L bins carry what their size allows.');
+    await expectSaved(page, (l) => {
+      expect(column(l, 'c1').things.map((t) => [t.id, t.noTop])).toEqual([[fragile.id, true]]);
+      expect(l.holding.map((c) => c.things.length)).toEqual([2]);
+    });
+    await expect(problems(page)).toHaveCount(0);
+
+    // one step: Ctrl+Z puts them back, and the box is not ticked
+    await page.keyboard.press('Control+z');
+    await expectSaved(page, (l) => expect(column(l, 'c1').things).toHaveLength(3));
+    await expect(box.getByRole('checkbox')).not.toBeChecked();
+    await page.keyboard.press('Control+Shift+z');
+    await expectSaved(page, (l) => expect(column(l, 'c1').things).toHaveLength(1));
+
+    // an S1L dropped on its top goes beside it, and the drag says why
+    const ppi = await pxPerInch(page);
+    const top = (await page.locator(`.stage-host [data-bin-id="${fragile.id}"]`).boundingBox())!;
+    const card = await centre(addCard(page, 'S1L'));
+    await dragTo(page, card, { x: top.x + top.width / 2, y: top.y + 1 * ppi });
+    await expect(page.locator('.drag-ghost')).toContainText(`Nothing goes on top of ${fragile.ref} (it says so).`);
+    await page.mouse.up();
+    await expectSaved(page, (l) => expect(tier3(l).columns.map((c) => c.things.length)).toEqual([1, 1]));
+
+    // the text export says so
+    await page.getByRole('button', { name: 'Export' }).click();
+    await page.getByRole('tab', { name: 'Text & spreadsheet' }).click();
+    expect(await page.getByRole('textbox', { name: 'Text export' }).inputValue()).toMatch(new RegExp(`L1 ${fragile.ref} \\[[^\\]]+\\] \\(no label\\), nothing on top`));
+  });
+});
+
 test.describe('smaller things on larger ones', () => {
   test('a small lidded box goes on the lid of a larger one; a long item is turned to fit on one, and is told so', async ({ page }) => {
     await openWith(page, room([[0, 0, [bin('samla-22l')]], [30, 0, [bin('samla-11l')]]]));

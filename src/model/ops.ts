@@ -297,6 +297,51 @@ export function changeOrTakeOff(layout: SizedLayout, itemId: string, patch: Part
   return held.ok ? { ...held, moved: 'holding' } : { ok: false, layout, reason: held.reason ?? r.reason };
 }
 
+/**
+ * Take off what may no longer stand on these things (by their ids), to the holding area. In each
+ * column, wherever one of them no longer carries what stands on it (as the things and the
+ * layout's rules say now), what is above goes to the holding area as the stack it was. Nothing
+ * else moves, and nothing is checked: what stays stood as it does before. `moved` counts the
+ * things taken off.
+ */
+function clearTops(layout: SizedLayout, ids: ReadonlySet<string>): { layout: SizedLayout; moved: number } {
+  const draft = draftOf(layout);
+  let moved = 0;
+  for (const c of [...draft.holding, ...draft.units.flatMap((u) => u.shelves.flatMap((s) => s.columns))]) {
+    // The stacks the column comes apart into, bottom first: a new one starts above each of these things that no longer carries what is on it.
+    const parts: Thing[][] = [[]];
+    c.things.forEach((t, i) => {
+      const below = c.things[i - 1];
+      if (below && ids.has(below.id) && !pairStands(draft, below, t)) parts.push([]);
+      parts[parts.length - 1].push(t);
+    });
+    if (parts.length === 1) continue;
+    c.things = parts[0];
+    for (const things of parts.slice(1)) {
+      draft.holding.push({ id: uid('c-'), x: 0, z: 0, things });
+      moved += things.length;
+    }
+  }
+  return moved ? { layout: touch(draft), moved } : { layout, moved: 0 };
+}
+
+/**
+ * Say of a bin, or of an item of its own, that nothing goes on top of it, or no longer say so.
+ * Ticked, what stands on it that may not stand there any more is taken off to the holding area,
+ * as the stack it was (see clearTops); `moved` says how many things that was. One change, so one
+ * undo step. (A copy of a saved item takes this from its saved item: see links.ts.)
+ */
+export function markNoTop(layout: SizedLayout, thingId: string, on: boolean): OpResult & { moved: number } {
+  const draft = draftOf(layout);
+  const f = findThing(draft, thingId);
+  if (!f) return { ok: false, layout, moved: 0 };
+  if (!on === !f.thing.noTop) return { ok: true, layout, moved: 0 };
+  if (on) f.thing.noTop = true;
+  else delete f.thing.noTop;
+  const r = on ? clearTops(draft, new Set([thingId])) : { layout: draft, moved: 0 };
+  return { ok: true, layout: touch(r.layout), moved: r.moved };
+}
+
 function checkColumnAt(layout: SizedLayout, shelf: Shelf, col: Column, x: number, z: number) {
   return checkFloor(layout, shelf, { ...columnDims(layout, col), x, z, label: describeColumn(layout, col) }, new Set([col.id]));
 }

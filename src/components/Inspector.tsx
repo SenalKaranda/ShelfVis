@@ -6,7 +6,7 @@ import type { LibraryEntry, Saved } from '../model/library';
 import { duplicate, moveToHolding, rotate, updateBin, updateItem, type OpResult } from '../model/ops';
 import { behindOf, binsOf, binType, columnDims, depthRoom, depthWords, describeColumn, EPS, findBin, findColumn, findItem, inFrontOf, isMixed, locationCode, showsIds, stackCode, thingColor, thingDims, usableHeight, type DragPayload } from '../model/rules';
 import { fmt, len, unitSymbol } from '../model/units';
-import type { Column, ColumnRef, CustomItem, SizedLayout, Selection, Thing } from '../model/types';
+import type { Bin, Column, ColumnRef, CustomItem, SizedLayout, Selection, Thing } from '../model/types';
 import type { Library } from '../state/useLibrary';
 import { BinGlyph, ChipsInput, LengthField, Swatches } from './ui';
 
@@ -22,6 +22,11 @@ export interface Api {
   moveTo: (payload: DragPayload, shelfId: string) => void;
   /** Pull a column to the front of its shelf, or push it to the back, as far as it goes. */
   slide: (columnId: string, to: 'front' | 'back') => void;
+  /**
+   * "Nothing goes on top of it", ticked or unticked on a bin or an item of its own. With things on
+   * it, it asks first whether to move them to Holding (one undo step).
+   */
+  noTop: (thingId: string, on: boolean) => void;
   /** Delete a bin, stack or item, and say so with an Undo button. */
   remove: (sel: Selection) => void;
   select: (s: Selection) => void;
@@ -190,25 +195,39 @@ function DepthBox({ api, cref }: { api: Api; cref: ColumnRef }) {
   );
 }
 
-/** What can go on a bin, said in a line; for one of the owner's own sizes, the switch that says its top is flat. */
-function TopNote({ api, typeId }: { api: Api; typeId: string }) {
-  const t = api.layout.binTypes.find((x) => x.id === typeId);
+/**
+ * What can go on a bin, said in a line (for one of the owner's own sizes, the switch that says its
+ * top is flat); under it, the switch that says nothing goes on this one bin.
+ */
+function TopNote({ api, bin }: { api: Api; bin: Bin }) {
+  const t = api.layout.binTypes.find((x) => x.id === bin.typeId);
   if (!t) return null;
-  if (t.group === 'mine')
-    return (
+  const size = t.group === 'mine'
+    ? (
       <label className="switch" data-flat-top="" title="A bin with a flat top (a lid) can carry anything that is no wider and no deeper than it is. Without it, only bins of the same size go on it. This is the same for every bin of this size, in every layout.">
         <input type="checkbox" checked={!!t.flatTop} onChange={(e) => api.bins.resize(updateMine(api.bins.registry, t.id, { flatTop: e.target.checked }), `the top of ${t.code}`)} />
         <span>Flat top<span className="muted">: things can go on {t.code} bins</span></span>
       </label>
+    )
+    : (
+      <p className="muted small" data-top-note="">
+        {bin.noTop
+          ? `Nothing goes on top of this bin (ticked below). Other ${t.code} bins carry what their size allows.`
+          : !t.flatTop
+            ? `Open top: only ${t.code} bins go on it.`
+            : api.layout.settings.freeStack
+              ? 'Flat top: anything no wider and no deeper can go on it.'
+              : 'Flat top, but smaller things on larger ones is switched off in this layout (Setup → Placement rules).'}
+      </p>
     );
   return (
-    <p className="muted small" data-top-note="">
-      {!t.flatTop
-        ? `Open top: only ${t.code} bins go on it.`
-        : api.layout.settings.freeStack
-          ? 'Flat top: anything no wider and no deeper can go on it.'
-          : 'Flat top, but smaller things on larger ones is switched off in this layout (Setup → Placement rules).'}
-    </p>
+    <>
+      {size}
+      <label className="switch" data-no-top="" title={`Tick this for a bin that must carry nothing: a fragile one, or one full of books. Nothing then goes on it, not even another ${t.code}. Only this bin: other ${t.code} bins are not changed.`}>
+        <input type="checkbox" checked={!!bin.noTop} onChange={(e) => api.noTop(bin.id, e.target.checked)} />
+        <span>Nothing goes on top of it<span className="muted">: this bin only, not even another {t.code}</span></span>
+      </label>
+    </>
   );
 }
 
@@ -296,7 +315,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
             <button className="btn btn-danger" onClick={() => api.remove(selection)} title="Delete (Del)"><Trash2 size={15} /> Delete</button>
           </div>
           <TurnedNote layout={layout} col={col} thing={b} />
-          <TopNote api={api} typeId={b.typeId} />
+          <TopNote api={api} bin={b} />
           <DepthBox api={api} cref={f.ref} />
           <MoveTo api={api} payload={{ kind: 'bin', binId: b.id }} here={f.ref.shelf?.id ?? null} />
           {n > 1 && (
@@ -462,7 +481,7 @@ function ItemPanel({ api, selection, found, labelRef, onClose }: {
         </label>
       )}
       <label className="switch" data-no-top="" title="Tick this for something that cannot carry anything: a lamp, a plant, a bag. Otherwise things that are no wider and no deeper than it can be put on it.">
-        <input type="checkbox" checked={!!it.noTop} onChange={(e) => change({ noTop: e.target.checked })} />
+        <input type="checkbox" checked={!!it.noTop} onChange={(e) => (entry ? change({ noTop: e.target.checked }) : api.noTop(it.id, e.target.checked))} />
         <span>Nothing goes on top of it</span>
       </label>
       <div className="actions">

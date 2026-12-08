@@ -62,8 +62,8 @@ export function binType(layout: SizedLayout, bin: Pick<Bin, 'typeId'>): BinType 
 // Things, and what may stand on what
 // ---------------------------------------------------------------------------
 
-/** As much of a bin as the rules need: which size it is and how it stands. A bin that is still being dragged out of ADD is one of these. */
-export type BinLike = Pick<Bin, 'kind' | 'typeId' | 'turned'>;
+/** As much of a bin as the rules need: which size it is, how it stands, and whether it says nothing goes on it. A bin that is still being dragged out of ADD is one of these. */
+export type BinLike = Pick<Bin, 'kind' | 'typeId' | 'turned' | 'noTop'>;
 /** The same for a custom item. */
 export type ItemLike = Pick<CustomItem, 'kind' | 'label' | 'w' | 'd' | 'h' | 'color' | 'link' | 'stacks' | 'noTop' | 'turned'>;
 export type ThingLike = BinLike | ItemLike;
@@ -99,6 +99,19 @@ export function thingName(layout: SizedLayout, t: ThingLike): string {
   return t.kind === 'bin' ? `${binType(layout, t).code} bin` : `"${t.label.trim() || 'custom item'}"`;
 }
 
+/**
+ * One bin, by what tells it from the others of its size: its label in quotes, else its permanent
+ * ID ("B-004"), else (where the layout shows position codes only) "the S5L bin".
+ */
+export function binCalled(layout: SizedLayout, b: BinLike & Partial<Pick<Bin, 'label' | 'ref'>>): string {
+  const label = b.label?.trim();
+  if (label) return `"${label}"`;
+  return showsIds(layout) && b.ref ? b.ref : `the ${thingName(layout, b)}`;
+}
+
+/** Why nothing goes on a bin that says so: "Nothing goes on top of B-004 (it says so)." */
+const noTopWords = (layout: SizedLayout, b: BinLike): string => `Nothing goes on top of ${binCalled(layout, b)} (it says so).`;
+
 /** Things can stand on it: a bin whose size has a flat top, or a custom item that does not say "nothing goes on top". */
 function hasFlatTop(layout: SizedLayout, t: ThingLike): boolean {
   return t.kind === 'bin' ? binType(layout, t).flatTop === true : t.noTop !== true;
@@ -122,6 +135,8 @@ const sameTurn = (a: ThingLike, b: ThingLike) => !a.turned === !b.turned;
  * The first that applies is the answer, so a pair of identical lidded boxes is 'identical', not 'free'.
  */
 export function pairRule(layout: SizedLayout, lower: ThingLike, upper: ThingLike): PairRule | null {
+  // A bin that says nothing goes on it carries nothing at all, not even one of its own size.
+  if (lower.kind === 'bin' && lower.noTop) return null;
   if (lower.kind === 'bin' && upper.kind === 'bin' && sameTurn(lower, upper)) {
     if (lower.typeId === upper.typeId) return 'identical';
     const lid = getType(layout, lower.typeId)?.lid;
@@ -160,6 +175,7 @@ const codesOf = (layout: SizedLayout, bins: ReadonlyArray<BinLike>, by = '+'): s
  * the sizes named are as the two stand now.)
  */
 export function whyNotOn(layout: SizedLayout, lower: ThingLike, upper: ThingLike): string {
+  if (lower.kind === 'bin' && lower.noTop) return noTopWords(layout, lower);
   const bins = lower.kind === 'bin' && upper.kind === 'bin';
   const lid = layout.settings.stacking === 'lid';
   if (layout.settings.freeStack && hasFlatTop(layout, lower)) {
@@ -1274,6 +1290,8 @@ function pairProblem(layout: SizedLayout, c: Column): string | null {
   const { freeStack, stacking } = layout.settings;
   const bins = lower.kind === 'bin' && upper.kind === 'bin';
   const codes = codesOf(layout, binsOf(c), ', ');
+  if (lower.kind === 'bin' && lower.noTop)
+    return `the ${thingName(layout, upper)} stands on ${binCalled(layout, lower)}, but nothing goes on top of that bin (it says so). Take it off, or untick "Nothing goes on top of it" for that bin.`;
   if (bins && lower.typeId === upper.typeId) return `the bins of this stack (${codes}) do not all stand the same way round. Take it apart, or turn the whole stack.`;
   // Boxes that share a lid, in a layout that stacks only identical bins: that rule is the nearest way out.
   const lid = bins ? getType(layout, lower.typeId)?.lid : undefined;

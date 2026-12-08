@@ -1011,8 +1011,10 @@ test('fields have a border that can be seen: at least 3:1 against what is around
       };
       const fields = [...document.querySelectorAll('.search input, .inspector-pane input:not([type=color]), .inspector-pane textarea, .inspector-pane select, .inspector-pane .chips')];
       return fields.map((f) => {
-        const a = lum(getComputedStyle(f).borderTopColor);
-        const worst = Math.max(...[behind(f), behind(f.parentElement)].map((bg) => {
+        // A switch (a tick box drawn as a track) has no border: what shows is its track, against what is behind it.
+        const track = f.matches('.switch input');
+        const a = lum(track ? getComputedStyle(f).backgroundColor : getComputedStyle(f).borderTopColor);
+        const worst = Math.max(...(track ? [behind(f.parentElement)] : [behind(f), behind(f.parentElement)]).map((bg) => {
           const b = lum(bg);
           return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
         }).map((r) => 1 / r));

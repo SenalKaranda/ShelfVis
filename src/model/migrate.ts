@@ -28,7 +28,9 @@
  *     in one column. A column says how far back from the shelf's front edge it stands (`z`), and
  *     each thing whether it is `turned` (it was said once, for its whole column).
  *     `settings.freeStack` says whether smaller things may stand on larger ones with a flat top.
- *     A custom item may say that nothing goes on top of it (`noTop`). In an older layout every
+ *     A custom item may say that nothing goes on top of it (`noTop`), and so may a bin: that
+ *     one bin, whatever its size allows (added later, in the same version: absent, a bin
+ *     carries what its size allows, so a layout without it reads as it did). In an older layout every
  *     column stands at the front (z = 0) with the things, the order, the ids and the place it
  *     had, every thing is turned as its column was, and smaller things may go on larger ones:
  *     that only ever allows more, so nothing that stood before is wrong now.
