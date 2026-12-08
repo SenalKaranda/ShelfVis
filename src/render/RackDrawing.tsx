@@ -141,6 +141,9 @@ export function frontOrder(layout: SizedLayout, shelf: Shelf): Array<{ c: Column
     .map((c) => ({ c, back: c.z > 1e-6 ? { behind: hidden.has(c.id), note: backNote(c), screens: hidden.has(c.id) ? screensOf(layout, shelf, c) : [] } : null }));
 }
 
+/** The selection outline of something that stands behind another: dashed, as a hidden edge is. */
+const SELECTED_DASH = '1 0.5';
+
 /** How much of a column that stands behind another is drawn: pale, so that what is in front reads as in front. */
 const BEHIND_OPACITY = 0.5;
 
@@ -148,8 +151,9 @@ const BEHIND_OPACITY = 0.5;
  * The outline of a column that stands behind another, drawn over everything in front of it with
  * dashed lines (the way a drawing shows an edge that is out of sight): it shows the whole of what
  * stands back there, down to the floor, so a box that shows above a lower one in front is not taken
- * for one standing on it. The selected one is outlined in full, in front of everything. Draw it after
- * every column of the shelf; it takes no clicks.
+ * for one standing on it. The selected one is outlined in full, in front of everything, and dashed too,
+ * so that it does not read as the selection of what stands in front. Draw it after every column of
+ * the shelf; it takes no clicks.
  */
 export function HiddenOutline({ layout, c, x, floorY, st }: { layout: SizedLayout; c: Column; x: number; floorY: number; st: ColumnStyle }) {
   const th = st.theme;
@@ -162,11 +166,11 @@ export function HiddenOutline({ layout, c, x, floorY, st }: { layout: SizedLayou
         const on = (sel?.kind === 'bin' && sel.binId === b.thing.id) || (sel?.kind === 'item' && sel.itemId === b.thing.id);
         return (
           <rect key={b.thing.id} x={x + b.dx} y={floorY - b.y - b.h} width={b.w} height={b.h} rx={0.4} fill="none"
-            stroke={on ? th.select : th.ink} strokeOpacity={on ? 1 : th.dark ? 0.6 : 0.5} strokeWidth={on ? 0.3 : 0.12} strokeDasharray={on ? undefined : '0.55 0.4'} />
+            stroke={on ? th.select : th.ink} strokeOpacity={on ? 1 : th.dark ? 0.6 : 0.5} strokeWidth={on ? 0.3 : 0.12} strokeDasharray={on ? SELECTED_DASH : '0.55 0.4'} />
         );
       })}
       {colSel && (
-        <rect x={x - 0.35} y={floorY - whole.h - 0.35} width={whole.w + 0.7} height={whole.h + 0.35} rx={0.6} fill="none" stroke={th.select} strokeWidth={0.3} />
+        <rect x={x - 0.35} y={floorY - whole.h - 0.35} width={whole.w + 0.7} height={whole.h + 0.35} rx={0.6} fill="none" stroke={th.select} strokeWidth={0.3} strokeDasharray={SELECTED_DASH} />
       )}
     </g>
   );

@@ -6,7 +6,7 @@ import type { LibraryEntry, Saved } from '../model/library';
 import { duplicate, moveToHolding, rotate, updateBin, updateItem, type OpResult } from '../model/ops';
 import { behindOf, binsOf, binType, columnDims, depthRoom, depthWords, describeColumn, EPS, findBin, findColumn, findItem, inFrontOf, isMixed, locationCode, showsIds, stackCode, thingColor, thingDims, usableHeight, type DragPayload } from '../model/rules';
 import { fmt, len, unitSymbol } from '../model/units';
-import type { Column, ColumnRef, CustomItem, SizedLayout, Selection } from '../model/types';
+import type { Column, ColumnRef, CustomItem, SizedLayout, Selection, Thing } from '../model/types';
 import type { Library } from '../state/useLibrary';
 import { BinGlyph, ChipsInput, LengthField, Swatches } from './ui';
 
@@ -127,14 +127,22 @@ function RotateButton({ api, selection, what }: { api: Api; selection: Selection
 }
 
 /** Under a turned stack or item: how it stands now, and where an open front has gone. */
-function TurnedNote({ layout, col }: { layout: SizedLayout; col: Column }) {
+function TurnedNote({ layout, col, thing }: { layout: SizedLayout; col: Column; thing?: Thing }) {
   const turned = col.things.filter((t) => t.turned);
-  if (!turned.length) return null;
-  const d = columnDims(layout, col);
-  const open = turned.some((t) => t.kind === 'bin' && binType(layout, t).frontOpening);
+  // One thing of a column: what it is as it stands, if it is turned. (A thing on a larger one may be turned on its own.)
+  if (thing ? !thing.turned : !turned.length) return null;
+  const all = turned.length === col.things.length;
+  if (!thing && !all)
+    return (
+      <p className="turned-note" data-turned-note="">
+        <RotateCw size={13} /> Partly turned: {turned.length} of its {col.things.length} things stand turned on the ones under them.
+      </p>
+    );
+  const d = thing ? thingDims(layout, thing) : columnDims(layout, col);
+  const open = (thing ? [thing] : turned).some((t) => t.kind === 'bin' && binType(layout, t).frontOpening);
   return (
     <p className="turned-note" data-turned-note="">
-      <RotateCw size={13} /> {turned.length < col.things.length ? 'Partly turned' : 'Turned'}: {len(d.w)} across the front, {len(d.d)} deep.
+      <RotateCw size={13} /> Turned: {len(d.w)} across the front, {len(d.d)} deep.
       {open && <> Its opening faces the side, not the front.</>}
     </p>
   );
@@ -287,7 +295,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
             {f.ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'bin', binId: b.id }), 'Moved to holding.')} title="Take off the shelf"><Inbox size={15} /> Holding</button>}
             <button className="btn btn-danger" onClick={() => api.remove(selection)} title="Delete (Del)"><Trash2 size={15} /> Delete</button>
           </div>
-          <TurnedNote layout={layout} col={col} />
+          <TurnedNote layout={layout} col={col} thing={b} />
           <TopNote api={api} typeId={b.typeId} />
           <DepthBox api={api} cref={f.ref} />
           <MoveTo api={api} payload={{ kind: 'bin', binId: b.id }} here={f.ref.shelf?.id ?? null} />
@@ -434,7 +442,7 @@ function ItemPanel({ api, selection, found, labelRef, onClose }: {
         <button className="btn btn-sm" onClick={() => api.run(rotate(layout, selection))} title={`Turn ${stacked ? 'the whole stack' : 'it'} a quarter, so its depth is across the front (R)`}><RotateCw size={14} /> Rotate</button>
         <button className="btn btn-sm" onClick={() => change({ h: it.d, d: it.h })} title="Swap height and depth">Stand / lay flat</button>
       </div>
-      <TurnedNote layout={layout} col={c} />
+      <TurnedNote layout={layout} col={c} thing={it} />
       <div className="field">
         <span className="field-label">Contents</span>
         <ChipsInput value={it.contents} onChange={(v) => own({ contents: v }, 'contents')} placeholder="Type an item, press Enter" />
