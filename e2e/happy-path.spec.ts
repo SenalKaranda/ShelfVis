@@ -18,6 +18,44 @@ test.describe('first run', () => {
     await expect(dialogs(page)).toHaveAccessibleName('How ShelfVis works');
   });
 
+  test('a new visitor starts with one unit, and so does "New blank layout"; more are added in Rack setup', async ({ page }) => {
+    await openEmpty(page);
+    await expectShelf(page, 'Unit 1', 'T3');
+    const shelves = page.locator('[data-mini-shelf]');
+    await expect(page.locator('.room-unit')).toHaveCount(1);
+    await expect(shelves).toHaveCount(4);
+    // the one unit takes the width of the rail: a card of its own, not a lone tile in a grid of two
+    const grid = (await page.locator('.room-grid').boundingBox())!;
+    const card = (await page.locator('.room-unit').boundingBox())!;
+    expect(card.width).toBeGreaterThan(grid.width - 2);
+    const drawing = (await page.locator('.room-unit svg').boundingBox())!;
+    expect(drawing.height).toBeLessThanOrEqual(190);
+    expect(Math.abs(drawing.x + drawing.width / 2 - (card.x + card.width / 2))).toBeLessThan(2);
+    // [ and ] have no other unit to go to; ↑ and ↓ stay within this one
+    await page.keyboard.press(']');
+    await expectShelf(page, 'Unit 1', 'T3');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await expectShelf(page, 'Unit 1', 'T1');
+
+    await page.locator('.layout-switch').click();
+    await expect(dialogs(page).locator('.layout-list li')).toContainText('1 unit · 0 bins');
+    await dialogs(page).getByRole('button', { name: 'New blank layout' }).click();
+    await dialogs(page).getByRole('button', { name: 'Done' }).click();
+    await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
+    await expect(shelves).toHaveCount(4);
+
+    await openSetup(page, 'Rack & shelves');
+    await dialogs(page).getByRole('button', { name: /^Add unit/ }).click();
+    await dialogs(page).getByRole('button', { name: 'Done' }).click();
+    await expect(page.locator('.room-unit')).toHaveCount(2);
+    await expect(shelves).toHaveCount(8);
+    const unit = [['TOP', true], ['T3', false], ['T2', false], ['T1', false]];
+    await expectSaved(page, (l) => expect(l.units.map((u) => u.shelves.map((s) => [s.code, s.open]))).toEqual([unit, unit]));
+    const cards = await page.locator('.room-unit').all();
+    expect((await cards[1].boundingBox())!.y).toBe((await cards[0].boundingBox())!.y);
+  });
+
   test('imports the demo backup as a new layout', async ({ page }, testInfo) => {
     await openFresh(page);
     await page.getByRole('button', { name: 'Got it' }).click();

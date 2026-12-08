@@ -8,6 +8,7 @@ import { defaultLayout } from './defaults';
 import { exportCSV, exportJSON, exportText, parseLayout, refNumber, search } from './io';
 import { addBin, addItem, applyDrop, duplicate, moveToHolding, moveToShelf, newItem, removeBinType, removeSelection, updateBin } from './ops';
 import { allColumns, resolveDrop } from './rules';
+import { fourUnits } from './testing';
 import type { Layout } from './types';
 
 const S = 'bt-s';
@@ -24,7 +25,7 @@ const binByRef = (l: Layout, ref: string) => [...allColumns(l)].flatMap((c) => (
 
 /** Three S bins stacked on Unit 1 › Tier 3, a laptop beside them, one XL on Unit 2 › Tier 3. */
 function room() {
-  let layout = defaultLayout();
+  let layout = fourUnits();
   const a = layout.units[0].shelves[1].id;
   const b = layout.units[1].shelves[1].id;
   for (let i = 0; i < 3; i++) layout = must(addBin(layout, S, a)).layout;

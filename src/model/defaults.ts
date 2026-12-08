@@ -73,6 +73,10 @@ function makeUnit(name: string, tiers = 3, w = 70, d = 22, h = 17, topH = 24): U
   return { id: uid('u-'), name, shelves };
 }
 
+/**
+ * What a new visitor, and "New blank layout", start with: one unit of three tiers
+ * under an open top, and nothing on it. More units are added in Rack setup.
+ */
 export function defaultLayout(name = 'My storage room'): Layout {
   return {
     schema: 'shelfvis',
@@ -81,7 +85,7 @@ export function defaultLayout(name = 'My storage room'): Layout {
     name,
     settings: { ...DEFAULT_SETTINGS },
     binTypes: defaultBinTypes(),
-    units: [1, 2, 3, 4].map((n) => makeUnit(`Unit ${n}`)),
+    units: [makeUnit('Unit 1')],
     holding: [],
     lastRef: { bin: 0, item: 0 },
     updatedAt: new Date().toISOString(),

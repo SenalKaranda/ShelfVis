@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayout } from '../model/defaults';
 import { addBin, moveToHolding, moveToShelf, removeBinType, removeSelection, removeShelf, updateBinType, updateShelf, updateUnit } from '../model/ops';
+import { fourUnits } from '../model/testing';
 import type { Layout, Selection } from '../model/types';
 import {
   afterHistory, afterMove, changedShelves, firstShelfId, goThere, initialView, neighbourShelf, neighbourUnitShelf, openShelf, pick, reconcile, reveal,
@@ -23,7 +24,7 @@ function add(layout: Layout, shelfId: string | null) {
 
 /** One bin on Unit 1 › Tier 2, one on Unit 2 › Tier 3, one in holding. */
 function room() {
-  const empty = defaultLayout();
+  const empty = fourUnits();
   const ids = empty.units.map((u) => u.shelves.map((s) => s.id));
   const a = add(empty, ids[0][2]);
   const b = add(a.layout, ids[1][1]);
@@ -275,7 +276,7 @@ describe('reconcile (the layout changed underneath)', () => {
 });
 
 describe('stepping', () => {
-  const l = defaultLayout();
+  const l = fourUnits();
   const ids = l.units.map((u) => u.shelves.map((s) => s.id));
 
   it('↑ ↓ walk down each unit in turn and wrap round at both ends', () => {
@@ -300,5 +301,14 @@ describe('stepping', () => {
 
   it('a shelf that does not exist has no unit neighbour', () => {
     expect(neighbourUnitShelf(l, 's-gone', 1)).toBeNull();
+  });
+
+  it('in a room of one unit (what a new layout is), ↑ ↓ wrap within it and [ ] stay put', () => {
+    const one = defaultLayout();
+    const [top, , , bottom] = one.units[0].shelves.map((s) => s.id);
+    expect(neighbourShelf(one, bottom, 1)).toBe(top);
+    expect(neighbourShelf(one, top, -1)).toBe(bottom);
+    expect(neighbourUnitShelf(one, bottom, 1)).toBe(bottom);
+    expect(neighbourUnitShelf(one, bottom, -1)).toBe(bottom);
   });
 });

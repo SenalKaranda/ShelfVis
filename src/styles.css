@@ -498,6 +498,9 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .rail-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; font-size: 11.5px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; padding: 0 2px; }
 .rail-head .pill { cursor: pointer; text-transform: none; letter-spacing: 0; }
 .room-grid { display: grid; grid-template-columns: 1fr 1fr; }
+/* a room of one unit: one card across the rail, its drawing in the middle */
+.room-grid.alone { grid-template-columns: minmax(0, 1fr); }
+.room-grid.alone .room-unit svg { margin: 0 auto; }
 .room-unit { min-width: 0; padding: 5px 5px 4px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-2); transition: border-color 0.15s, background 0.15s; }
 .room-unit.current { border-color: var(--accent); background: var(--accent-soft); }
 .room-unit-name { font-size: 11.5px; font-weight: 650; color: var(--ink-2); margin: 0 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

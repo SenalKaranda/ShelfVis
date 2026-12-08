@@ -20,7 +20,7 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 
 - **Bin sizes:** an editable table, pre-filled with XL / L / MW / MT / M / S / XS. Accepts tape-measure fractions such as `14 3/4`.
 - **Custom items:** laptops, monitors, bags and so on, with your own dimensions. Nothing stacks on them.
-- **Rack setup:** any number of units, each with any number of shelves. An open top can go up to the ceiling. The size in the shelf's header opens the settings for that one shelf.
+- **Rack setup:** a new layout starts with one unit (three tiers under an open top). Add any number of units, each with any number of shelves. Only the top shelf of a unit can be an open top, which can go up to the ceiling. The size in the shelf's header opens the settings for that one shelf.
 - **Readable labels:** nothing on the shelf is drawn smaller than 10 px. A label that does not fit is cut with an ellipsis (hover for all of it); something too thin to write on, such as a laptop lying flat, is named just above it.
 - **Depth strip:** press **Depth** or `V`. One bar per stack or item, with its depth; red if it is deeper than the shelf. It is off until you switch it on.
 - **Problems and totals:** listed under the room map. Click a problem to go to the stack it is about.

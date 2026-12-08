@@ -61,6 +61,9 @@ function useFormValidity() {
   };
 }
 
+/** "1 unit", "4 units". */
+const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
 export function ProblemList({ problems }: { problems: Problem[] }) {
   return (
     <ul className="problems">
@@ -436,7 +439,7 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
           {importErr && <p className="err-box">{importErr}</p>}
           {pending && (
             <div className="import-ok">
-              <p>Ready to import <b>{pending.name}</b>: {pending.units.length} units, {pending.binTypes.length} bin types, last changed {new Date(pending.updatedAt).toLocaleString()}.</p>
+              <p>Ready to import <b>{pending.name}</b>: {plural(pending.units.length, 'unit')}, {plural(pending.binTypes.length, 'bin type')}, last changed {new Date(pending.updatedAt).toLocaleString()}.</p>
               <div className="btn-row">
                 <button className="btn btn-primary" onClick={() => { onImport(pending, 'new'); onClose(); }}>Import as a new layout</button>
                 <button className="btn btn-danger" onClick={() => { onImport(pending, 'replace'); onClose(); }}>Replace "{layoutName(layout)}"</button>
@@ -479,7 +482,7 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
   const active = layouts.find((l) => l.id === activeId)!;
   return (
     <Modal title="Layouts" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
-      <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser.</p>
+      <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser. A new blank layout starts with one unit.</p>
       <TextField label="Name of current layout" value={active.name} onChange={onRename} placeholder="Untitled layout" />
       <ul className="layout-list">
         {layouts.map((l) => {
@@ -489,7 +492,7 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
               <button className="linkish" onClick={() => onSwitch(l.id)} disabled={l.id === activeId}>
                 <b>{layoutName(l)}</b>
               </button>
-              <span className="muted small"> · {l.units.length} units · {bins} bins · {new Date(l.updatedAt).toLocaleString()}</span>
+              <span className="muted small"> · {plural(l.units.length, 'unit')} · {plural(bins, 'bin')} · {new Date(l.updatedAt).toLocaleString()}</span>
               <button className="btn-icon btn-danger-icon" aria-label={`Delete ${layoutName(l)}`} title="Delete"
                 onClick={() => confirm({ title: `Delete "${layoutName(l)}"?`, body: <p>This can't be undone. Download a backup first if you might want it back.</p>, confirm: 'Delete layout', danger: true, onConfirm: () => onDelete(l.id) })}><Trash2 size={16} /></button>
             </li>
@@ -527,7 +530,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
-        <li><b>Measure first.</b> Open <i>Setup → Bin sizes</i> and <i>Rack & shelves</i> and enter real outside dimensions. The checks are only as good as those numbers.</li>
+        <li><b>Measure first.</b> Open <i>Setup → Bin sizes</i> and <i>Rack & shelves</i> and enter real outside dimensions. The checks are only as good as those numbers. A new layout has one shelving unit; add the rest of yours in <i>Rack & shelves</i>.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
         <li><b>Add bins</b> from the tray at the bottom: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>

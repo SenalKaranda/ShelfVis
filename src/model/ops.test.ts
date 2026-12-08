@@ -6,6 +6,7 @@ import {
   updateShelf,
 } from './ops';
 import { countBins, resolveDrop, validateLayout } from './rules';
+import { fourUnits } from './testing';
 import type { Layout } from './types';
 
 const T = { XL: 'bt-xl', L: 'bt-l', S: 'bt-s' };
@@ -17,7 +18,7 @@ function must<R extends { ok: boolean; layout: Layout; reason?: string }>(r: R):
 
 /** XL ×2 and L ×1 on Unit 1 › Tier 3 with a custom item, XL ×1 on Unit 2 › Tier 3, and one XL and one S in holding. */
 function stocked() {
-  let layout = defaultLayout();
+  let layout = fourUnits();
   const tier = layout.units[0].shelves[1].id;
   const other = layout.units[1].shelves[1].id;
   for (const [type, shelf] of [[T.XL, tier], [T.L, tier], [T.XL, other], [T.XL, null], [T.S, null]] as const) layout = must(addBin(layout, type, shelf)).layout;

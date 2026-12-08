@@ -15,6 +15,8 @@ const CODE_PX = 10;
 const GRID_GAP = 8;
 /** Padding plus border on each side of a unit card (see .room-unit). */
 const CARD_EDGE = 6;
+/** A room of one unit gets the whole width of the rail, but its drawing grows no taller than this (px). */
+const ONE_UNIT_MAX_H = 184;
 
 export interface MiniDrop {
   shelfId: string;
@@ -46,17 +48,21 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
     read();
     return () => ro.disconnect();
   }, []);
-  /** Width of one unit's drawing: two cards to a row. */
-  const W = Math.max(60, Math.floor((gridW - GRID_GAP) / 2) - 2 * CARD_EDGE);
+  /** One unit alone is one card across the rail; more are two cards to a row. */
+  const alone = layout.units.length === 1;
+  /** Room for one unit's drawing inside its card. */
+  const cardW = Math.max(60, (alone ? gridW : Math.floor((gridW - GRID_GAP) / 2)) - 2 * CARD_EDGE);
 
   return (
-    <div className="room-grid" ref={gridRef} style={{ gap: GRID_GAP }}>
+    <div className={'room-grid' + (alone ? ' alone' : '')} ref={gridRef} style={{ gap: GRID_GAP }}>
       {layout.units.map((u) => {
         const w = Math.max(20, ...u.shelves.map((s) => s.w));
         const capped = !!u.shelves[0] && !u.shelves[0].open;
+        const inH = u.shelves.reduce((a, s) => a + s.h + BOARD, 0) + FOOT + (capped ? BOARD : 0);
+        /** Width of the drawing: the card's, or less for a lone unit that would otherwise be drawn very tall. */
+        const W = alone ? Math.max(60, Math.min(cardW, Math.floor(CODE_W + (ONE_UNIT_MAX_H / inH) * (w + POST * 2)))) : cardW;
         /** px per inch */
         const k = (W - CODE_W) / (w + POST * 2);
-        const inH = u.shelves.reduce((a, s) => a + s.h + BOARD, 0) + FOOT + (capped ? BOARD : 0);
         const H = Math.ceil(inH * k);
         let y = capped ? BOARD : 0;
         const isCurrentUnit = u.shelves.some((s) => s.id === currentShelfId);

@@ -6,6 +6,7 @@ import {
   autoPlace, columnDims, errorColumnIds, findBin, freeIntervals, freeWidth, locationCode, resolveDrop, stackHeight, structuralProblems, usableHeight, validateLayout,
   type DragPayload, type DropTarget,
 } from './rules';
+import { fourUnits } from './testing';
 import type { Layout, Selection, Settings, StackColumn } from './types';
 
 /** Resolve a drop at a target and apply it, as the drag controller does. */
@@ -46,15 +47,28 @@ function must<T extends { ok: boolean; layout: Layout; reason?: string }>(r: T):
 }
 
 describe('defaults', () => {
-  it('builds 4 units of 3 tiers + an open top', () => {
+  it('a new layout is one unit: 3 tiers under an open top', () => {
     const l = defaultLayout();
-    expect(l.units).toHaveLength(4);
+    expect(l.units).toHaveLength(1);
+    const [u] = l.units;
+    expect(u.name).toBe('Unit 1');
+    expect(u.shelves.map((s) => s.code)).toEqual(['TOP', 'T3', 'T2', 'T1']);
+    expect(u.shelves.map((s) => s.open)).toEqual([true, false, false, false]);
+    expect(u.shelves[0]).toMatchObject({ w: 70, d: 22, h: 24 });
+    expect(u.shelves[1]).toMatchObject({ w: 70, d: 22, h: 17 });
+    expect(l.holding).toEqual([]);
+    expect(validateLayout(l)).toEqual([]);
+    expect(l.binTypes.map((t) => t.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+  });
+
+  it('a second unit copies the first, so a bigger room is a few clicks in Rack setup', () => {
+    const l = fourUnits();
+    expect(l.units.map((u) => u.name)).toEqual(['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4']);
     for (const u of l.units) {
       expect(u.shelves.map((s) => s.code)).toEqual(['TOP', 'T3', 'T2', 'T1']);
-      expect(u.shelves[0].open).toBe(true);
-      expect(u.shelves[1]).toMatchObject({ w: 70, d: 22, h: 17 });
+      expect(u.shelves.map((s) => s.open)).toEqual([true, false, false, false]);
     }
-    expect(l.binTypes.map((t) => t.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
+    expect(new Set(l.units.flatMap((u) => u.shelves.map((s) => s.id))).size).toBe(16);
   });
 
   it('a new layout has no gap and no headroom: neighbours touch and a stack may fill the clear height', () => {
