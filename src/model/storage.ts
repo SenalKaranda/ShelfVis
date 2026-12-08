@@ -3,7 +3,7 @@
  * their own browser; nothing is sent to a server.
  */
 import { defaultLayout } from './defaults';
-import { parseLayout } from './io';
+import { parseSavedLayout } from './io';
 import { ImportError } from './migrate';
 import type { Layout } from './types';
 
@@ -106,9 +106,7 @@ export function loadStore(): LoadResult {
     if (Array.isArray(parsed.layouts)) {
       for (const l of parsed.layouts) {
         try {
-          const ok = parseLayout(JSON.stringify(l), { lenient: true });
-          ok.updatedAt = typeof (l as Layout).updatedAt === 'string' ? (l as Layout).updatedAt : ok.updatedAt;
-          layouts.push(ok);
+          layouts.push(parseSavedLayout(l));
         } catch (e) {
           const name = typeof (l as Layout | null)?.name === 'string' && (l as Layout).name.trim() ? (l as Layout).name : 'Unnamed layout';
           skipped.push({ name, reason: e instanceof ImportError ? e.message : String(e), skippedAt: new Date().toISOString(), data: l });

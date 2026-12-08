@@ -11,8 +11,9 @@ import { countBins, showsIds, type Problem } from '../model/rules';
 import { clearSkipped, readSkipped } from '../model/storage';
 import type { BinType, CodeStyle, CustomItem, Layout, Settings } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
+import { BinTypeTable } from './BinTypeTable';
 import type { Api } from './Inspector';
-import { InchField, MiniBin, Modal, Swatches, TextField } from './ui';
+import { InchField, Modal, Swatches, TextField, useFormValidity } from './ui';
 
 // ---------------------------------------------------------------------------
 // Confirm
@@ -41,25 +42,6 @@ export function ConfirmModal({ spec, onClose }: { spec: ConfirmSpec; onClose: ()
       {spec.body}
     </Modal>
   );
-}
-
-/**
- * Tracks which inch fields of a form currently hold unreadable text, so the
- * form can refuse to submit instead of silently using the previous value.
- */
-function useFormValidity() {
-  const bad = useRef(new Set<string>());
-  const [invalid, setInvalid] = useState(false);
-  return {
-    invalid,
-    /** True when something is invalid right now (includes a field that failed during this very event). */
-    check: () => bad.current.size > 0,
-    field: (name: string) => (ok: boolean) => {
-      if (ok) bad.current.delete(name);
-      else bad.current.add(name);
-      setInvalid(bad.current.size > 0);
-    },
-  };
 }
 
 /** "1 unit", "4 units". */
@@ -105,31 +87,7 @@ export function BinTypesModal({ api, onClose, confirm }: { api: Api; onClose: ()
         <b> Stack overlap</b>: how far each bin sinks into the one below when stacked (0 if they sit fully on top).
         <b> Owned</b>: optional. Fill it in and the app tells you how many more to buy.
       </p>
-      <div className="table-scroll">
-        <table className="edit-table">
-          <thead>
-            <tr><th></th><th>Code</th><th>Name</th><th>Width</th><th>Depth</th><th>Height</th><th>Stack overlap</th><th>Owned</th><th>Colour</th><th>In plan</th><th></th></tr>
-          </thead>
-          <tbody>
-            {layout.binTypes.map((t) => (
-              <tr key={t.id}>
-                <td><MiniBin color={t.color} w={t.w} h={t.h} /></td>
-                <td><input className="w-code" value={t.code} onChange={(e) => set(t.id, { code: e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 6) }, 'code', 'code')} aria-label="Code" /></td>
-                <td><input value={t.name} onChange={(e) => set(t.id, { name: e.target.value }, 'name', 'name')} aria-label="Name" /></td>
-                <td><InchField value={t.w} onCommit={(w) => set(t.id, { w }, `${t.code} width`)} width={84} /></td>
-                <td><InchField value={t.d} onCommit={(d) => set(t.id, { d }, `${t.code} depth`)} width={84} /></td>
-                {/* height and overlap are checked against each other on commit (overlap < height) */}
-                <td><InchField value={t.h} onCommit={(h) => set(t.id, { h }, `${t.code} height`)} width={84} /></td>
-                <td><InchField value={t.overlap} allowZero onCommit={(overlap) => set(t.id, { overlap }, `${t.code} stack overlap`)} width={84} /></td>
-                <td><InchField value={t.owned} integer allowZero allowEmpty suffix="" placeholder="—" onEmpty={() => set(t.id, { owned: null }, 'owned')} onCommit={(owned) => set(t.id, { owned }, 'owned')} width={58} /></td>
-                <td><input type="color" value={t.color} onChange={(e) => set(t.id, { color: e.target.value }, 'colour')} aria-label="Colour" /></td>
-                <td className="num">{counts.get(t.id)?.total ?? 0}</td>
-                <td><button className="btn-icon btn-danger-icon" onClick={() => remove(t)} title={`Delete ${t.code}`} aria-label={`Delete ${t.code}`}><Trash2 size={16} /></button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <BinTypeTable types={layout.binTypes} counts={counts} onChange={(t, patch, what, field) => set(t.id, patch, what, field)} onRemove={remove} />
       <button className="btn" onClick={() => api.commit(addBinType(layout))}><Plus size={15} /> Add bin type</button>
     </Modal>
   );

@@ -173,6 +173,18 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
   return layout;
 }
 
+/**
+ * Read a layout this app saved itself: one from browser storage, or one inside a full backup.
+ * Checked like any other, but leniently (see parseLayout), and it keeps the time it was last
+ * changed instead of counting as changed now. Throws ImportError if it cannot be read.
+ */
+export function parseSavedLayout(value: unknown): Layout {
+  const layout = parseLayout(JSON.stringify(value), { lenient: true });
+  const at = isObj(value) ? value.updatedAt : null;
+  if (typeof at === 'string' && !Number.isNaN(Date.parse(at))) layout.updatedAt = at;
+  return layout;
+}
+
 /** The number in a permanent ID: 12 for "B-012" (also "b012" and "B-12"); null for anything else. */
 export function refNumber(text: string): number | null {
   const m = /^[bi]-?(\d{1,9})$/i.exec(text.trim());

@@ -91,6 +91,8 @@ export function InchField(p: {
   integer?: boolean;
   suffix?: string;
   placeholder?: string;
+  /** Something wrong with the value that only the form can know (it is required, or too large). Shown like the field's own complaints. */
+  error?: string;
 }) {
   const id = useId();
   const shown = p.value === null ? '' : fmt(p.value);
@@ -110,6 +112,8 @@ export function InchField(p: {
     setText(p.value === null ? '' : fmt(p.value));
     fail(null);
   }, [p.value, fail]);
+  // A field that is no longer there cannot hold up its form.
+  useEffect(() => () => report.current?.(true), [report]);
 
   function commit() {
     if (p.allowEmpty && text.trim() === '') {
@@ -131,8 +135,10 @@ export function InchField(p: {
   }
 
   const unit = p.suffix ?? 'in';
+  // What the field itself cannot read comes first; the form's complaint is about a value it could.
+  const said = err ?? p.error ?? null;
   return (
-    <label className={'field inch' + (err ? ' has-err' : '')} htmlFor={id} title={p.title}>
+    <label className={'field inch' + (said ? ' has-err' : '')} htmlFor={id} title={p.title}>
       {p.label && <span className="field-label">{p.label}</span>}
       <span className={'inch-wrap' + (unit ? '' : ' no-unit')} style={p.width ? { width: p.width } : undefined}>
         <input
@@ -156,13 +162,32 @@ export function InchField(p: {
               fail(null);
             }
           }}
-          aria-invalid={!!err}
+          aria-invalid={!!said}
         />
         {unit && <span className="unit">{unit}</span>}
       </span>
-      {err && <span className="field-err">{err}</span>}
+      {said && <span className="field-err">{said}</span>}
     </label>
   );
+}
+
+/**
+ * Tracks which inch fields of a form currently hold unreadable text, so the
+ * form can refuse to submit instead of silently using the previous value.
+ */
+export function useFormValidity() {
+  const bad = useRef(new Set<string>());
+  const [invalid, setInvalid] = useState(false);
+  return {
+    invalid,
+    /** True when something is invalid right now (includes a field that failed during this very event). */
+    check: () => bad.current.size > 0,
+    field: (name: string) => (ok: boolean) => {
+      if (ok) bad.current.delete(name);
+      else bad.current.add(name);
+      setInvalid(bad.current.size > 0);
+    },
+  };
 }
 
 export function TextField(p: {

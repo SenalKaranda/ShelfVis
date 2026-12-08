@@ -358,14 +358,18 @@ export function clearShelf(layout: Layout, shelfId: string): Layout {
 // ---------------------------------------------------------------------------
 
 /**
- * Add a bin type with placeholder sizes for the owner to fill in.
+ * A bin type with placeholder sizes for the owner to fill in, to go with `types`.
  * Its code is "NEW", or "NEW2", "NEW3"… if that is taken.
  */
+export function blankBinType(types: ReadonlyArray<BinType>): BinType {
+  let code = 'NEW';
+  for (let i = 2; types.some((t) => t.code === code); i++) code = `NEW${i}`;
+  return { id: uid('bt-'), code, name: 'New bin type', w: 10, d: 10, h: 5, overlap: 0, owned: null, color: '#64748b' };
+}
+
 export function addBinType(layout: Layout): Layout {
   const draft = clone(layout);
-  let code = 'NEW';
-  for (let i = 2; draft.binTypes.some((t) => t.code === code); i++) code = `NEW${i}`;
-  draft.binTypes.push({ id: uid('bt-'), code, name: 'New bin type', w: 10, d: 10, h: 5, overlap: 0, owned: null, color: '#64748b' });
+  draft.binTypes.push(blankBinType(draft.binTypes));
   return touch(draft);
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import type { ThemeMode } from '../model/backup';
 import { DARK, LIGHT, type DrawTheme } from '../render/theme';
 
-export type ThemeMode = 'system' | 'light' | 'dark';
 const KEY = 'shelfvis.theme';
 
 function readMode(): ThemeMode {

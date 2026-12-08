@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addEntry, findEntry, LIBRARY_KEY, loadLibrary, mergeLibrary, removeEntry, restoreEntry, saveLibrary, updateEntry,
+  addEntry, findEntry, LIBRARY_KEY, loadLibrary, mergeLibrary, removeEntry, restoreEntry, sameTemplate, saveLibrary, updateEntry,
   type LibraryEntry, type Template,
 } from '../model/library';
+import { useLatest } from './useLatest';
 
 export interface Library {
   entries: LibraryEntry[];
@@ -17,15 +18,25 @@ export interface Library {
   update(id: string, t: Template): boolean;
   /** Add the entries of a backup; returns how many were not here yet. */
   merge(incoming: Template[]): number;
+  /** Make the library exactly this (a full backup replacing everything). */
+  replace(entries: LibraryEntry[]): void;
+  /** Set while the last change could not be written to browser storage; null when all is saved. */
+  saveError: string | null;
 }
+
+const SAVE_FAILED = 'Your saved custom items could not be written to browser storage, so the latest change to them is not saved. Download a backup to keep it.';
 
 /**
  * The Custom library of this browser: one list, whichever layout is open. It is saved as soon as
  * it changes, and follows changes made in other tabs. It has nothing to do with a layout's undo
  * history: saving or deleting an entry is not a change to any layout.
+ *
+ * `onSaved` is called each time the list has been written with different content.
  */
-export function useLibrary(): Library {
+export function useLibrary(onSaved?: () => void): Library {
   const [entries, setEntries] = useState(loadLibrary);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saved = useLatest(onSaved);
   // Always the newest list, so two changes in one event build on each other and each can say what it did.
   const latest = useRef(entries);
 
@@ -33,14 +44,18 @@ export function useLibrary(): Library {
     if (next === latest.current) return;
     latest.current = next;
     setEntries(next);
-    saveLibrary(next);
-  }, []);
+    const ok = saveLibrary(next);
+    setSaveError(ok ? null : SAVE_FAILED);
+    if (ok) saved.current?.();
+  }, [saved]);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== LIBRARY_KEY) return;
       latest.current = loadLibrary();
       setEntries(latest.current);
+      // What another tab wrote is what is saved now.
+      setSaveError(null);
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -72,7 +87,12 @@ export function useLibrary(): Library {
         put(r.library);
         return r.added;
       },
+      replace(next) {
+        const same = next.length === latest.current.length && next.every((e, i) => e.id === latest.current[i].id && sameTemplate(e, latest.current[i]));
+        if (!same) put(next);
+      },
+      saveError,
     }),
-    [entries, put],
+    [entries, put, saveError],
   );
 }

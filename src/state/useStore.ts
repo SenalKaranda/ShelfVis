@@ -21,7 +21,9 @@ type Action =
   | { type: 'redo' }
   | { type: 'switch'; id: string }
   | { type: 'add'; layout: Layout }
-  | { type: 'delete'; id: string };
+  | { type: 'delete'; id: string }
+  /** Everything at once: the end of the first-run setup, or a full backup being imported. */
+  | { type: 'replace'; store: Store };
 
 const HISTORY = 150;
 /**
@@ -81,10 +83,18 @@ export function reducer(st: State, a: Action): State {
       const activeId = layouts.some((l) => l.id === st.store.activeId) ? st.store.activeId : layouts[0].id;
       return { store: { activeId, layouts }, past: activeId === st.store.activeId ? st.past : [], future: activeId === st.store.activeId ? st.future : [], coalesceKey: null, coalesceAt: 0 };
     }
+    case 'replace':
+      // A store without a layout, or whose open layout is not in it, is not one: nothing changes.
+      if (!a.store.layouts.some((l) => l.id === a.store.activeId)) return st;
+      return initialState(a.store);
   }
 }
 
-export function useStore() {
+/**
+ * `onContentSaved` is called each time layouts have been written to storage with different
+ * content (not for a change of which layout is open): the backup reminder listens to it.
+ */
+export function useStore(onContentSaved?: () => void) {
   const [boot] = useState(loadStore);
   const [st, dispatch] = useReducer(reducer, boot.store, initialState);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -96,6 +106,9 @@ export function useStore() {
   const savedRaw = useRef(boot.raw);
   const latest = useLatest(st.store);
   const staleRef = useRef(false);
+  const contentSaved = useLatest(onContentSaved);
+  /** A store that came straight out of a backup file: saving it is not a change the reminder should count. */
+  const restored = useRef<Store | null>(null);
 
   const markStale = useCallback(() => {
     staleRef.current = true;
@@ -108,12 +121,14 @@ export function useStore() {
     if (staleRef.current || store === saved.current) return;
     const r = saveStore(store, savedRaw.current);
     if (r.ok) {
+      const changed = store.layouts !== saved.current.layouts && store !== restored.current;
       saved.current = store;
       savedRaw.current = r.raw;
       setSaveError(null);
+      if (changed) contentSaved.current?.();
     } else if (r.conflict) markStale();
     else setSaveError(r.error);
-  }, [markStale, latest]);
+  }, [markStale, latest, contentSaved]);
 
   useEffect(() => {
     if (st.store === saved.current) return;
@@ -143,6 +158,10 @@ export function useStore() {
   return {
     layout,
     layouts: st.store.layouts,
+    /** Everything this tab holds, as it would be saved. */
+    store: st.store,
+    /** Nothing has ever been saved in this browser: a first visit. The layout in memory is a placeholder until the setup replaces it. */
+    firstRun: !boot.raw,
     canUndo: st.past.length > 0,
     canRedo: st.future.length > 0,
     /** The layout undo would bring back, and the one redo would; null when there is nothing to undo / redo. */
@@ -160,5 +179,13 @@ export function useStore() {
     switchTo: useCallback((id: string) => dispatch({ type: 'switch', id }), []),
     addLayout: useCallback((l: Layout) => dispatch({ type: 'add', layout: l }), []),
     deleteLayout: useCallback((id: string) => dispatch({ type: 'delete', id }), []),
+    /**
+     * Replace every layout at once. Undo history starts over. `fromBackup` says the store is
+     * exactly what a backup file holds, so saving it leaves nothing that is not backed up.
+     */
+    replaceStore: useCallback((store: Store, opts: { fromBackup?: boolean } = {}) => {
+      restored.current = opts.fromBackup ? store : null;
+      dispatch({ type: 'replace', store });
+    }, []),
   };
 }

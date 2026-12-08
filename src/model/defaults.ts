@@ -45,16 +45,30 @@ export function makeShelf(name: string, code: string, w: number, d: number, h: n
   return { id: uid('s-'), name, code, w, d, h, open, columns: [] };
 }
 
-/** One unit: an open top plus `tiers` shelves, listed top → bottom. */
-function makeUnit(name: string, tiers = 3, w = 70, d = 22, h = 17, topH = 24): Unit {
-  const shelves: Shelf[] = [makeShelf('Top', 'TOP', w, d, topH, true)];
-  for (let i = tiers; i >= 1; i--) shelves.push(makeShelf(`Tier ${i}`, `T${i}`, w, d, h));
+/** The shelves of one unit, as its owner describes them. */
+export interface UnitShape {
+  w: number;
+  d: number;
+  /** Clear height of each tier, from Tier 1 (the bottom) up. */
+  tiers: number[];
+  /** How high things may be stacked on top of the unit; null when nothing is kept up there. */
+  top: number | null;
+}
+
+/** One unit: its tiers, under an open top if it has one. Shelves are listed top → bottom. */
+export function makeUnit(name: string, shape: UnitShape): Unit {
+  const shelves: Shelf[] = shape.top === null ? [] : [makeShelf('Top', 'TOP', shape.w, shape.d, shape.top, true)];
+  for (let i = shape.tiers.length; i >= 1; i--) shelves.push(makeShelf(`Tier ${i}`, `T${i}`, shape.w, shape.d, shape.tiers[i - 1]));
   return { id: uid('u-'), name, shelves };
 }
 
+/** The unit a layout gets when nobody said what theirs is like: 70 × 22, three 17" tiers under an open top. */
+export const DEFAULT_UNIT: UnitShape = { w: 70, d: 22, tiers: [17, 17, 17], top: 24 };
+
 /**
- * What a new visitor, and "New blank layout", start with: one unit of three tiers
- * under an open top, and nothing on it. More units are added in Rack setup.
+ * A layout nobody set up: one unit of three tiers under an open top, the ReadySpace bin sizes,
+ * and nothing placed. It is what the app falls back on (saved data that cannot be read, the last
+ * layout deleted); a new visitor describes their own room in the setup instead (see setup.ts).
  */
 export function defaultLayout(name = 'My storage room'): Layout {
   return {
@@ -64,7 +78,7 @@ export function defaultLayout(name = 'My storage room'): Layout {
     name,
     settings: { ...DEFAULT_SETTINGS },
     binTypes: defaultBinTypes(),
-    units: [makeUnit('Unit 1')],
+    units: [makeUnit('Unit 1', DEFAULT_UNIT)],
     holding: [],
     lastRef: { bin: 0, item: 0 },
     updatedAt: new Date().toISOString(),
