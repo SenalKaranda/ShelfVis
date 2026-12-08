@@ -402,7 +402,7 @@ function ItemPanel({ api, selection, found, labelRef, onClose }: {
       {entry && (
         <label className="switch" title="Copies of this saved item can be put on top of each other, like identical bins. Nothing else goes on them.">
           <input type="checkbox" checked={!!entry.stacks} onChange={(e) => api.saved.changeCopy(it, { stacks: e.target.checked })} />
-          <span>Copies stack <span className="muted">copies of “{entry.label}” go on each other</span></span>
+          <span>Copies stack<span className="muted">: copies of “{entry.label}” go on each other</span></span>
         </label>
       )}
       <div className="actions">

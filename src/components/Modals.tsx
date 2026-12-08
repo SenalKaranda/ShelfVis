@@ -543,7 +543,7 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
       {(edit || save) && (
         <label className="switch" title="Copies of this saved item can be put on top of each other, like identical bins: click or drop a copy on a stack of them. Nothing else goes on them. Off, each copy sits on the shelf by itself.">
           <input type="checkbox" checked={stacks} onChange={(e) => setStacks(e.target.checked)} />
-          <span>Copies stack <span className="muted">copies of this item can go on top of each other</span></span>
+          <span>Copies stack<span className="muted">: copies of this item can go on top of each other</span></span>
         </label>
       )}
       {!edit && !shelfId && <p className="hint">Tip: click a shelf first to add straight onto it.</p>}
@@ -716,7 +716,8 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['Delete', 'Delete what’s selected'],
     ['Ctrl/⌘ + D', 'Duplicate'],
     ['Ctrl/⌘ + Z / Shift + Z', 'Undo / redo (and go to the shelf that changed)'],
-    ['/ or Ctrl/⌘ + K', 'Search'],
+    ['/ or Ctrl/⌘ + K', 'Search your bins and items'],
+    ['A', 'Find a size to add (the box over Add and Custom)'],
     ['Esc', 'Cancel a drag / clear selection'],
   ];
   return (
@@ -725,10 +726,10 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
         <li><b>Measure first.</b> The setup asked for your shelving; change it in <i>Setup → Rack & shelves</i>, with real outside dimensions. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
         <li><b>Bin sizes are built in.</b> The {LINE_NAMES} sizes are always there, in every layout. <i>Setup → Bins</i> is where you say how many of each size you own: one count per size, which every layout’s plan is checked against. If a built-in bin measures differently, <i>Copy to Custom bins</i> there and correct the copy.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
-        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which built-in lines are shown ({LINE_NAMES}); unticking one hides its cards, never the bins on your shelves. A line’s heading folds its cards away. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
-        <li><b>Turn things.</b> <i>Rotate</i> (or <kbd>R</kbd>) turns the selected stack or item a quarter, so its depth is across the front. A new bin or item that is too deep for the shelf, but fits turned, is put down turned, and a message says so. Open-fronted bins can be turned too: the opening then faces the side.</li>
+        <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. The list at the top of <i>Add</i> picks which built-in lines are shown ({LINE_NAMES}); unticking one hides its cards, never the bins on your shelves. A line’s heading folds its cards away. The box at the top (<kbd>A</kbd>) finds a size under <i>Add</i> and <i>Custom</i> by code, name or size. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
+        <li><b>Turn things.</b> <i>Rotate</i> (or <kbd>R</kbd>) turns the selected stack or item a quarter, so its depth is across the front; it then carries a small round-arrow badge. A new bin or item that is too deep for the shelf, but fits turned, is put down turned, and a message says so. Open-fronted bins can be turned too: the opening then faces the side.</li>
         <li><b>Mixed stacks.</b> Bins stack only on their own size, unless <i>Setup → Placement rules</i> also allows boxes that share a lid: then a box may go on another size its maker says takes the same lid.</li>
-        <li><b>Anything of your own</b> is under <i>Custom</i>, in every layout, and is clicked or dragged like the cards under <i>Add</i>. <i>Custom → New → Bin size</i> is for a bin that is in no built-in list: its bins stack on each other and are counted, like the built-in ones. The pencil on its card opens <i>Setup → Bins</i>, where a size is changed. <i>Custom → New → Item</i> is for a one-off thing that isn't a bin (a monitor, a bag): nothing is stacked on it, and each one placed is its own item.</li>
+        <li><b>Anything of your own</b> is under <i>Custom</i>, in every layout, and is clicked or dragged like the cards under <i>Add</i>. <i>Custom → New → Bin size</i> is for a bin that is in no built-in list: its bins stack on each other and are counted, like the built-in ones. The pencil on its card opens <i>Setup → Bins</i>, where a size is changed. <i>Custom → New → Item</i> is for a thing that isn't a bin (a monitor, a bag). Each one placed from <i>Custom</i> is a copy with its own ID, contents and notes; its name, size and colour are the saved item’s, so changing the saved item changes every copy (you are asked first), and changing a copy asks whether all of them change or only that one. Nothing is stacked on an item, except copies of the same saved item where its <i>Copies stack</i> is on.</li>
         <li><b>Label them.</b> Double-click a bin to name it and list what's inside. Search finds it later.</li>
         <li><b>Export.</b> Print a sheet per unit, or copy a text list.</li>
       </ol>

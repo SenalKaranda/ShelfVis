@@ -567,6 +567,8 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .rail-search:focus-within { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 2px var(--accent-soft); }
 .rail-search svg { flex: none; }
 .rail-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 12.5px; }
+/* the box around it shows the focus */
+.rail-search input:focus-visible { outline: none; }
 .rail-search input::placeholder { color: var(--ink-4); }
 .rail-search input::-webkit-search-cancel-button { display: none; }
 .rail-search-clear { flex: none; width: 22px; height: 22px; border-radius: 6px; color: var(--ink-3); }
