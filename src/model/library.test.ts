@@ -173,7 +173,9 @@ describe('the Custom library', () => {
     it('does not get in the way of the layout: the file still reads as the same v2 layout, without the library in it', () => {
       const text = exportJSON(layout, libraryOf(MONITOR));
       const back = parseLayout(text);
-      expect(back).toEqual(parseLayout(exportJSON(layout)));
+      // (reading a file stamps it with the time it was read)
+      expect({ ...back, updatedAt: '' }).toEqual({ ...parseLayout(exportJSON(layout)), updatedAt: '' });
+      expect(back.units).toEqual(layout.units);
       expect(back.version).toBe(2);
       expect(LIBRARY_FIELD in back).toBe(false);
     });
