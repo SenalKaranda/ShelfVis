@@ -10,7 +10,7 @@
 /** Its own key, beside the layouts: a change of theme or view never touches it. */
 export const BACKUP_KEY = 'shelfvis.backup';
 /** A backup older than this, with changes since, is worth a nudge. */
-export const REMIND_AFTER_DAYS = 7;
+const REMIND_AFTER_DAYS = 7;
 /** How long "not now" lasts. */
 export const SNOOZE_DAYS = 3;
 const DAY = 24 * 60 * 60 * 1000;

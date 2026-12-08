@@ -3,7 +3,7 @@
  * layouts that come out. Also the two shortcuts beside it: the developer's own room, and a new
  * layout with the same shelves and bins as an existing one.
  */
-import { DEFAULT_SETTINGS, DEFAULT_UNIT, layoutName, makeShelf, makeUnit, uid } from './defaults';
+import { DEFAULT_LAYOUT_NAME, DEFAULT_SETTINGS, DEFAULT_UNIT, layoutName, makeShelf, makeUnit, uid } from './defaults';
 import { presetBinTypes } from './presets';
 import type { BinType, Layout } from './types';
 
@@ -102,7 +102,7 @@ export function buildRoom(name: string, draft: RoomDraft, binTypes: BinType[]): 
     schema: 'shelfvis',
     version: 2,
     id: uid('l-'),
-    name: name.trim() || 'My storage room',
+    name: name.trim() || DEFAULT_LAYOUT_NAME,
     settings: { ...DEFAULT_SETTINGS },
     binTypes: binTypes.map((t) => ({ ...t, code: t.code.trim().toUpperCase(), name: t.name.trim() || t.code.trim().toUpperCase() })),
     units: Array.from({ length: draft.units }, (_, i) => makeUnit(`Unit ${i + 1}`, shape)),
@@ -116,7 +116,7 @@ export function buildRoom(name: string, draft: RoomDraft, binTypes: BinType[]): 
  * The room this app was first made for, for the developer's shortcut past the setup: four units,
  * each 70 × 22 with three 17" tiers under an open top (24"), and the ReadySpace bin sizes.
  */
-export function ownerRoom(name = 'My storage room'): Layout {
+export function ownerRoom(name = DEFAULT_LAYOUT_NAME): Layout {
   const draft: RoomDraft = {
     units: 4, w: DEFAULT_UNIT.w, d: DEFAULT_UNIT.d, tiers: 3, clearH: 17, perTier: false, tierH: [17, 17, 17], openTop: true, topH: 24,
   };

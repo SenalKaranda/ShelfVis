@@ -94,8 +94,9 @@ describe('restoring from a backup file', () => {
   });
 });
 
+const said = (s: Partial<BackupState>) => lastBackupText(state(s), NOW, 'UTC');
+
 describe('"Last backed up"', () => {
-  const said = (s: Partial<BackupState>) => lastBackupText(state(s), NOW, 'UTC');
   it('says how long ago, and the date', () => {
     expect(said({})).toBe('never');
     expect(said({ lastBackupAt: ago(0) })).toBe('today (Dec 8)');

@@ -1,7 +1,6 @@
 /** Small per-browser preferences kept beside the layouts: where you were, what is switched on, and which hints you no longer need. */
 
 const VIEW_KEY = 'shelfvis.view';
-const HELP_KEY = 'shelfvis.help-seen';
 const HINTS_KEY = 'shelfvis.hints';
 
 export interface SavedView {
@@ -38,18 +37,6 @@ export function readView(): SavedView {
 
 export function saveView(view: SavedView): void {
   write(VIEW_KEY, view);
-}
-
-export function helpSeen(): boolean {
-  try {
-    return localStorage.getItem(HELP_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function markHelpSeen(): void {
-  write(HELP_KEY, '1');
 }
 
 /** One-line hints that go away for good once you have done the thing they describe. */

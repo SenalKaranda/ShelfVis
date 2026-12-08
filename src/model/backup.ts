@@ -170,9 +170,10 @@ export function summarize(layout: Layout): LayoutSummary {
   };
 }
 
-/** `name` if no layout is called that; else "name (imported)", then "name (imported 2)"… */
+const key = (name: string) => name.trim().toLowerCase();
+
+/** `name` if no layout is called that; else "name (imported)", then "name (imported 2)"… `taken` holds names in lower case. */
 export function importedName(name: string, taken: ReadonlySet<string>): string {
-  const key = (s: string) => s.trim().toLowerCase();
   if (!taken.has(key(name))) return name;
   for (let i = 1; ; i++) {
     const next = `${name} (imported${i === 1 ? '' : ` ${i}`})`;

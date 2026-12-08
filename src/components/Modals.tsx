@@ -1,16 +1,18 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { defaultLayout, layoutName, uid } from '../model/defaults';
-import { exportCSV, exportJSON, exportText, parseLayout } from '../model/io';
-import { libraryFromFile, mergeLibrary, type LibraryEntry } from '../model/library';
-import { ImportError } from '../model/migrate';
+import type { ParsedBackup } from '../model/backup';
+import { layoutName, uid } from '../model/defaults';
+import { exportCSV, exportText } from '../model/io';
+import type { LibraryEntry } from '../model/library';
 import {
   addBinType, addItem, addShelf, addUnit, moveShelf, newItem, removeBinType, removeShelf, removeUnit, touch, updateBinType, updateShelf, updateUnit,
 } from '../model/ops';
 import { countBins, showsIds, type Problem } from '../model/rules';
-import { clearSkipped, readSkipped } from '../model/storage';
+import { emptyCopy, freeName } from '../model/setup';
 import type { BinType, CodeStyle, CustomItem, Layout, Settings } from '../model/types';
 import { download, slug, stamp, type VisualScope } from '../render/download';
+import type { BackupStatus } from '../state/useBackupState';
+import { BackupPane } from './BackupPane';
 import { BinTypeTable } from './BinTypeTable';
 import type { Api } from './Inspector';
 import { InchField, Modal, Swatches, TextField, useFormValidity } from './ui';
@@ -342,27 +344,26 @@ export function ItemModal({ api, shelfId, shelfName, edit, onClose }: {
 // Export / import
 // ---------------------------------------------------------------------------
 
-export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
+export function ExportModal({ api, onClose, onPrint, onImport, onImportBackup, onFullBackup, backup, layoutCount, problems }: {
   api: Api;
   onClose: () => void;
   onPrint: (scope: VisualScope) => void;
   /** `library` is what the file carries of saved custom items (empty for most files): it is merged into Custom either way. */
   onImport: (layout: Layout, mode: 'replace' | 'new', library: LibraryEntry[]) => void;
+  /** A full backup: replace everything with it, or add its layouts and saved items to what is here. */
+  onImportBackup: (backup: ParsedBackup, mode: 'replace' | 'add') => void;
+  /** Download everything as one file. */
+  onFullBackup: () => void;
+  backup: BackupStatus;
+  layoutCount: number;
   problems: Problem[];
 }) {
   const { layout } = api;
   const [tab, setTab] = useState<'visual' | 'text' | 'backup'>('visual');
   const [scopeKey, setScopeKey] = useState<string>('all');
   const [busy, setBusy] = useState(false);
-  const [importErr, setImportErr] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ layout: Layout; library: LibraryEntry[] } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const library = api.custom.entries;
-  /** How many of the file's saved items are not in Custom yet. */
-  const fresh = pending ? mergeLibrary(library, pending.library).added : 0;
   const text = useMemo(() => (tab === 'text' ? exportText(layout) : ''), [tab, layout]);
   const base = `${slug(layout.name)}-${stamp()}`;
-  const [skipped, setSkipped] = useState(readSkipped);
   const scope: VisualScope = scopeKey === 'all' ? { unitIds: 'all', holding: true } : { unitIds: [scopeKey], holding: false };
   const scopeName = scopeKey === 'all' ? 'all' : slug(layout.units.find((u) => u.id === scopeKey)?.name ?? 'unit');
   const errors = problems.filter((p) => p.level === 'error').length;
@@ -376,18 +377,6 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
       api.toast(e instanceof Error ? e.message : 'PNG export failed.', 'error');
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function readFile(f: File) {
-    setImportErr(null);
-    setPending(null);
-    if (f.size > 5_000_000) return setImportErr('That file is too large to be a ShelfVis layout.');
-    try {
-      const file = await f.text();
-      setPending({ layout: parseLayout(file), library: libraryFromFile(file) });
-    } catch (e) {
-      setImportErr(e instanceof ImportError ? e.message : 'Could not read that file.');
     }
   }
 
@@ -445,44 +434,7 @@ export function ExportModal({ api, onClose, onPrint, onImport, problems }: {
       )}
 
       {tab === 'backup' && (
-        <div className="export-pane">
-          <h4>Backup</h4>
-          <p className="hint">
-            Your layouts are saved in <b>this browser only</b>. Download a backup to move them to another computer or browser, or before clearing browser data.
-            The file holds this layout{library.length > 0 && <> and your {plural(library.length, 'saved custom item')}</>}.
-          </p>
-          <button className="btn btn-primary" onClick={() => download(`${base}.shelfvis.json`, exportJSON(layout, library), 'application/json')}>Download backup (.json)</button>
-          <h4>Import</h4>
-          <input ref={fileRef} type="file" accept=".json,application/json" onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} />
-          {importErr && <p className="err-box">{importErr}</p>}
-          {pending && (
-            <div className="import-ok">
-              <p>Ready to import <b>{pending.layout.name}</b>: {plural(pending.layout.units.length, 'unit')}, {plural(pending.layout.binTypes.length, 'bin type')}, last changed {new Date(pending.layout.updatedAt).toLocaleString()}.</p>
-              {pending.library.length > 0 && (
-                <p className="import-library">
-                  The file also has {plural(pending.library.length, 'saved custom item')}: {fresh === 0 ? 'all of them are in Custom already.' : `${fresh === pending.library.length ? '' : `${fresh} of them `}will be added to Custom.`}
-                </p>
-              )}
-              <div className="btn-row">
-                <button className="btn btn-primary" onClick={() => { onImport(pending.layout, 'new', pending.library); onClose(); }}>Import as a new layout</button>
-                <button className="btn btn-danger" onClick={() => { onImport(pending.layout, 'replace', pending.library); onClose(); }}>Replace "{layoutName(layout)}"</button>
-              </div>
-            </div>
-          )}
-          {skipped.length > 0 && (
-            <>
-              <h4>Skipped data</h4>
-              <p className="hint">
-                {skipped.length === 1 ? 'A saved layout' : `${skipped.length} saved layouts`} could not be read and {skipped.length === 1 ? 'was' : 'were'} set aside instead of being deleted:{' '}
-                {skipped.map((s) => `"${s.name}" (${s.reason.replace(/\.$/, '')})`).join(', ')}.
-              </p>
-              <div className="btn-row">
-                <button className="btn" onClick={() => download('shelfvis-skipped-layouts.json', JSON.stringify(skipped, null, 2), 'application/json')}>Download skipped data</button>
-                <button className="btn btn-danger" onClick={() => { clearSkipped(); setSkipped([]); }}>Delete it from this browser</button>
-              </div>
-            </>
-          )}
-        </div>
+        <BackupPane api={api} layoutCount={layoutCount} status={backup} onFullBackup={onFullBackup} onImportLayout={onImport} onImportBackup={onImportBackup} onClose={onClose} />
       )}
     </Modal>
   );
@@ -505,7 +457,7 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
   const active = layouts.find((l) => l.id === activeId)!;
   return (
     <Modal title="Layouts" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Done</button>}>
-      <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser. A new blank layout starts with one unit.</p>
+      <p className="hint">Keep several versions to try ideas: duplicate the current one, experiment, switch back. All are saved in this browser. A new layout has the same shelves and bin sizes as this one, with nothing on them.</p>
       <TextField label="Name of current layout" value={active.name} onChange={onRename} placeholder="Untitled layout" />
       <ul className="layout-list">
         {layouts.map((l) => {
@@ -524,7 +476,8 @@ export function LayoutsModal({ layouts, activeId, onSwitch, onAdd, onDelete, onR
       </ul>
       <div className="btn-row">
         <button className="btn" onClick={() => onAdd({ ...structuredClone(active), id: uid('l-'), name: `${layoutName(active)} (copy)`, updatedAt: new Date().toISOString() })}>Duplicate current</button>
-        <button className="btn" onClick={() => onAdd(defaultLayout(`Layout ${layouts.length + 1}`))}>New blank layout</button>
+        <button className="btn" title="The same units, shelves, bin sizes and rules as this layout, with nothing placed"
+          onClick={() => onAdd(emptyCopy(active, freeName(`Layout ${layouts.length + 1}`, layouts)))}>New layout (same shelves &amp; bins)</button>
       </div>
     </Modal>
   );
@@ -554,7 +507,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="How ShelfVis works" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Got it</button>}>
       <ol className="help-steps">
-        <li><b>Measure first.</b> Open <i>Setup → Bin sizes</i> and <i>Rack & shelves</i> and enter real outside dimensions. The checks are only as good as those numbers. A new layout has one shelving unit; add the rest of yours in <i>Rack & shelves</i>.</li>
+        <li><b>Measure first.</b> The setup asked for your shelving and bins; change any of it in <i>Setup → Bin sizes</i> and <i>Rack & shelves</i>, with real outside dimensions. The checks are only as good as those numbers. <i>Setup → Run setup again</i> starts another layout from scratch.</li>
         <li><b>Pick a shelf</b> on the room map (left). You work on one shelf at a time.</li>
         <li><b>Add bins</b> from <i>Add</i> in the left rail: click a size to add it to this shelf (it goes on a matching stack while one has room), or drag it where you want it. Green means it fits. Red means it doesn't, and the reason is shown. Drop a bin on a matching stack to stack it; drop it on anything else and the neighbours slide aside to make room.</li>
         <li><b>Things that aren't in bins</b> (a monitor, a bag): <i>Custom → New item</i>, with your own measurements. Saved ones stay under <i>Custom</i> in every layout: click or drag one to place another. Each one placed is its own item.</li>
@@ -564,7 +517,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
       <table className="keys">
         <tbody>{keys.map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}</tbody>
       </table>
-      <p className="hint">Sizes are in inches. Everything is saved automatically in this browser. Use Export → Backup to keep a copy (of this layout and your saved custom items).</p>
+      <p className="hint">Sizes are in inches. Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
       <p className="hint">The drawing is to scale, so what you see matches the real proportions.</p>
     </Modal>
   );

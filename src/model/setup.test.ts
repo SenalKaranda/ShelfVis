@@ -123,22 +123,23 @@ describe('the developer’s room', () => {
   });
 });
 
-describe('a new layout with the same shelves and bins', () => {
-  function busy() {
-    let l = ownerRoom('Garage');
-    l = { ...l, settings: { gap: 0.5, headroom: 1, snap: 0.5, codes: 'position' } };
-    l = updateBinType(l, 'bt-xl', { owned: 6, w: 17 });
-    l.units[1].name = 'Back wall';
-    l.units[1].shelves[2] = { ...l.units[1].shelves[2], name: 'Paint', code: 'P', h: 12 };
-    l.units[2].shelves.shift(); // no open top on the third unit
-    const tier = l.units[0].shelves[1].id;
-    l = addBin(l, 'bt-xl', tier).layout;
-    l = addBin(l, 'bt-s', tier).layout;
-    l = addItem(l, newItem({ label: 'Monitor', w: 24, d: 8, h: 16 }), tier).layout;
-    l = addBin(l, 'bt-m', null).layout;
-    return l;
-  }
+/** A room in use: its own rules and names, an owned count, a unit without an open top, things on a shelf and in holding. */
+function busy() {
+  let l = ownerRoom('Garage');
+  l = { ...l, settings: { gap: 0.5, headroom: 1, snap: 0.5, codes: 'position' } };
+  l = updateBinType(l, 'bt-xl', { owned: 6, w: 17 });
+  l.units[1].name = 'Back wall';
+  l.units[1].shelves[2] = { ...l.units[1].shelves[2], name: 'Paint', code: 'P', h: 12 };
+  l.units[2].shelves.shift(); // no open top on the third unit
+  const tier = l.units[0].shelves[1].id;
+  l = addBin(l, 'bt-xl', tier).layout;
+  l = addBin(l, 'bt-s', tier).layout;
+  l = addItem(l, newItem({ label: 'Monitor', w: 24, d: 8, h: 16 }), tier).layout;
+  l = addBin(l, 'bt-m', null).layout;
+  return l;
+}
 
+describe('a new layout with the same shelves and bins', () => {
   it('copies units, shelves, bin sizes (with owned counts) and rules; nothing is placed and IDs start again', () => {
     const from = busy();
     expect(from.lastRef).toEqual({ bin: 3, item: 1 });

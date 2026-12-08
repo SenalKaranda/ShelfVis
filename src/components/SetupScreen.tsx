@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Check, Minus, Plus, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { readImportFile, summarize, type ImportFile } from '../model/backup';
-import { layoutName } from '../model/defaults';
+import { DEFAULT_LAYOUT_NAME, layoutName } from '../model/defaults';
 import { ImportError } from '../model/migrate';
 import { blankBinType } from '../model/ops';
 import { BIN_PRESETS, presetBinTypes, SHELVING_PRESETS, type BinPresetSet, type ShelvingPreset } from '../model/presets';
@@ -46,9 +46,9 @@ export function SetupScreen(p: {
   const [draft, setDraft] = useState(blankDraft);
   // Always current, even for a size committed (on blur) by the very click that moves on.
   const draftRef = useRef(draft);
-  const set = (next: RoomDraft) => {
-    draftRef.current = next;
-    setDraft(next);
+  const set = (to: RoomDraft) => {
+    draftRef.current = to;
+    setDraft(to);
   };
   /** The shelving size picked: a preset's id, 'custom', or nothing yet. */
   const [size, setSize] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export function SetupScreen(p: {
   /** The bin sizes of each starting point, as edited: going back to one finds it as it was left. */
   const [tables, setTables] = useState<Partial<Record<BinChoice, BinType[]>>>({});
   const tablesRef = useRef(tables);
-  const [name, setName] = useState(() => freeName('My storage room', p.layouts));
+  const [name, setName] = useState(() => freeName(DEFAULT_LAYOUT_NAME, p.layouts));
   /** Steps on which Next was pressed with something missing: from then on, what is missing is marked. */
   const [tried, setTried] = useState<boolean[]>([false, false]);
   const [restore, setRestore] = useState<ImportFile | null>(null);
@@ -217,8 +217,10 @@ export function SetupScreen(p: {
                 <div className="setup-form">
                   <div className="setup-q">
                     <h2>How many shelving units?</h2>
-                    <Stepper label="Shelving units" value={draft.units} min={1} max={SETUP_LIMITS.units} onChange={(units) => set({ ...draftRef.current, units })} />
-                    <p className="hint">They all start out the same. Make one different later in Setup → Rack &amp; shelves.</p>
+                    <div className="setup-fields setup-inline">
+                      <Stepper label="Shelving units" bare value={draft.units} min={1} max={SETUP_LIMITS.units} onChange={(units) => set({ ...draftRef.current, units })} />
+                      <p className="hint">They all start out the same. Make one different later in Setup → Rack &amp; shelves.</p>
+                    </div>
                   </div>
 
                   <div className="setup-q">
@@ -249,7 +251,7 @@ export function SetupScreen(p: {
                       <InchField label="Shelf width" value={draft.w} allowEmpty onEmpty={() => typeSize({ w: null })} onCommit={(w) => typeSize({ w })} onValidity={form.field('w')} error={err('w', draft.w)} width={116} />
                       <InchField label="Shelf depth" value={draft.d} allowEmpty onEmpty={() => typeSize({ d: null })} onCommit={(d) => typeSize({ d })} onValidity={form.field('d')} error={err('d', draft.d)} width={116} />
                     </div>
-                    <p className="hint">Width across the front, depth front to back, in inches. The sizes above are the nominal ones on the box: measure the space you can really use.</p>
+                    <p className="hint">Inches: width across the front, depth front to back. The sizes above are the nominal ones on the box, so measure the space you can really use.</p>
                   </div>
 
                   <div className="setup-q">
@@ -261,7 +263,7 @@ export function SetupScreen(p: {
                           onCommit={(clearH) => set({ ...draftRef.current, clearH })} onValidity={form.field('clearH')} error={err('clearH', draft.clearH)} width={116} />
                       )}
                     </div>
-                    <p className="hint">A tier is a shelf with another shelf above it. Measure from the top of one shelf to the underside of the one above. No maker publishes this, so there is no default.</p>
+                    <p className="hint">A tier is a shelf with another shelf above it. Measure from the top of one shelf to the underside of the one above: no maker publishes it, so there is no default.</p>
                     <label className="switch">
                       <input type="checkbox" checked={draft.perTier} onChange={(e) => set(withPerTier(draftRef.current, e.target.checked))} />
                       <span>Tiers have different spacing</span>
@@ -281,25 +283,26 @@ export function SetupScreen(p: {
 
                   <div className="setup-q">
                     <h2>The top of the unit</h2>
-                    <div className="seg-radio" role="radiogroup" aria-label="Open top">
-                      <label className={draft.openTop ? 'on' : ''}>
-                        <input type="radio" name="open-top" checked={draft.openTop} onChange={() => set({ ...draftRef.current, openTop: true })} />
-                        Things go on top
-                      </label>
-                      <label className={draft.openTop ? '' : 'on'}>
-                        <input type="radio" name="open-top" checked={!draft.openTop} onChange={() => set({ ...draftRef.current, openTop: false })} />
-                        Nothing on top
-                      </label>
-                    </div>
-                    {draft.openTop && (
-                      <>
-                        <div className="setup-fields">
-                          <InchField label="Max stack height on top" value={draft.topH} allowEmpty onEmpty={() => set({ ...draftRef.current, topH: null })}
-                            onCommit={(topH) => set({ ...draftRef.current, topH })} onValidity={form.field('topH')} error={err('topH', draft.topH)} width={116} />
+                    <div className="setup-fields">
+                      <div className="field">
+                        <span className="field-label">Do you keep things on top?</span>
+                        <div className="seg-radio" role="radiogroup" aria-label="Open top">
+                          <label className={draft.openTop ? 'on' : ''}>
+                            <input type="radio" name="open-top" checked={draft.openTop} onChange={() => set({ ...draftRef.current, openTop: true })} />
+                            Yes, an open top
+                          </label>
+                          <label className={draft.openTop ? '' : 'on'}>
+                            <input type="radio" name="open-top" checked={!draft.openTop} onChange={() => set({ ...draftRef.current, openTop: false })} />
+                            No
+                          </label>
                         </div>
-                        <p className="hint">An open top has nothing above it. Say how high you are willing to stack there: up to the ceiling, or as far as you can reach.</p>
-                      </>
-                    )}
+                      </div>
+                      {draft.openTop && (
+                        <InchField label="Max stack height on top" value={draft.topH} allowEmpty onEmpty={() => set({ ...draftRef.current, topH: null })}
+                          onCommit={(topH) => set({ ...draftRef.current, topH })} onValidity={form.field('topH')} error={err('topH', draft.topH)} width={116} />
+                      )}
+                    </div>
+                    {draft.openTop && <p className="hint">An open top has nothing above it. Say how high you are willing to stack there: up to the ceiling, or as far as you can reach.</p>}
                   </div>
                 </div>
                 <aside className="setup-preview" aria-label="Preview">
@@ -367,7 +370,7 @@ export function SetupScreen(p: {
                 </div>
                 <div className="setup-q setup-summary">
                   <h2>{first ? 'Your room' : 'The new layout'}</h2>
-                  <TextField label="Name" value={name} onChange={setName} placeholder="My storage room" />
+                  <TextField label="Name" value={name} onChange={setName} placeholder={DEFAULT_LAYOUT_NAME} />
                   <ul className="summary-list">
                     <li>{plural(draft.units, 'unit')}, {fmt(draft.w ?? 0)} × {fmt(draft.d ?? 0)}″</li>
                     <li>
@@ -414,7 +417,7 @@ export function SetupScreen(p: {
 }
 
 /** A whole number with − and + beside it. It always holds a number within its limits. */
-function Stepper(p: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+function Stepper(p: { label: string; value: number; min: number; max: number; onChange: (v: number) => void; /** The label is said by a heading above: it is not written again. */ bare?: boolean }) {
   const [text, setText] = useState(String(p.value));
   // oxlint-disable-next-line react/set-state-in-effect -- the field keeps its own text while typing; a new value from outside replaces it
   useEffect(() => setText(String(p.value)), [p.value]);
@@ -426,7 +429,7 @@ function Stepper(p: { label: string; value: number; min: number; max: number; on
   }
   return (
     <div className="field">
-      <span className="field-label">{p.label}</span>
+      {!p.bare && <span className="field-label">{p.label}</span>}
       <span className="stepper">
         <button type="button" className="btn-icon" disabled={p.value <= p.min} onClick={() => p.onChange(clamp(p.value - 1))} aria-label={`One fewer: ${p.label}`}><Minus size={15} /></button>
         <input value={text} inputMode="numeric" aria-label={p.label} onChange={(e) => setText(e.target.value)} onBlur={commit}
@@ -460,6 +463,9 @@ function SingleLayout({ layout, library }: { layout: Layout; library: number }) 
   );
 }
 
+/** A measurement as the sketch writes it; "?" until it has been typed in. */
+const said = (v: number | null) => (v === null ? '?' : `${fmt(v)}″`);
+
 /**
  * One unit from the front, to scale, as described so far: tiers with their clear heights, the
  * open top if there is one. A measurement not typed yet is drawn at a stand-in size and marked "?".
@@ -478,8 +484,6 @@ function UnitSketch({ draft }: { draft: RoomDraft }) {
   const uw = w * scale;
   const x = (W - uw) / 2;
   const floor = H - 26;
-  const said = (v: number | null) => (v === null ? '?' : `${fmt(v)}″`);
-
   // Bottom shelf first, then up: each tier is the gap above its shelf.
   let y = floor - 3 * scale;
   const parts: React.ReactNode[] = [];

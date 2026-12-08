@@ -23,6 +23,9 @@ export const PALETTE: ReadonlyArray<{ hex: string; name: string }> = [
   { hex: '#65a30d', name: 'Lime' },
 ];
 
+/** What a new room is called until its owner names it. */
+export const DEFAULT_LAYOUT_NAME = 'My storage room';
+
 /** What to show for a layout whose name was left blank. */
 export function layoutName(l: { name: string }): string {
   return l.name.trim() || 'Untitled layout';
@@ -70,7 +73,7 @@ export const DEFAULT_UNIT: UnitShape = { w: 70, d: 22, tiers: [17, 17, 17], top:
  * and nothing placed. It is what the app falls back on (saved data that cannot be read, the last
  * layout deleted); a new visitor describes their own room in the setup instead (see setup.ts).
  */
-export function defaultLayout(name = 'My storage room'): Layout {
+export function defaultLayout(name = DEFAULT_LAYOUT_NAME): Layout {
   return {
     schema: 'shelfvis',
     version: 2,

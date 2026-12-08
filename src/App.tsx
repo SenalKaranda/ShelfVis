@@ -1,17 +1,19 @@
 import {
-  ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Layers2, Monitor, Moon, PanelLeft, Redo2, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2, Warehouse,
-  ZoomIn, ZoomOut,
+  ChevronDown, ChevronUp, CircleAlert, Download, HelpCircle, Layers2, Monitor, Moon, PanelLeft, Redo2, RotateCcw, Ruler, Search, Settings2, SlidersHorizontal, Sun, Undo2,
+  Warehouse, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { blurActive } from './app/focus';
+import { requestPersistence } from './app/persistence';
 import { useDragController } from './app/useDragController';
 import { useNavigation } from './app/useNavigation';
 import { usePrint } from './app/usePrint';
 import { useShortcuts } from './app/useShortcuts';
 import { useToasts } from './app/useToasts';
 import { useUndoToast } from './app/useUndoToast';
-import { helpSeen, hintsSeen, markHelpSeen, markHintSeen, readView, saveView, type Hint } from './app/viewStore';
+import { hintsSeen, markHintSeen, readView, saveView, type Hint } from './app/viewStore';
 import { AlignGroup } from './components/AlignGroup';
+import { BackupNudge } from './components/BackupNudge';
 import { DragGhost } from './components/DragGhost';
 import { HoldingBar } from './components/HoldingBar';
 import { Inspector, inspects, type Api } from './components/Inspector';
@@ -20,12 +22,14 @@ import {
 } from './components/Modals';
 import { PrintView } from './components/PrintView';
 import { Rail, type RailHandle } from './components/Rail';
+import { SetupScreen } from './components/SetupScreen';
 import type { MiniDrop } from './components/RoomMap';
 import { ShelfSettings } from './components/ShelfSettings';
 import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Toasts } from './components/Toasts';
 import { Menu } from './components/ui';
-import { layoutName } from './model/defaults';
+import { addFromBackup, exportBackup, replaceWithBackup, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
+import { DEFAULT_LAYOUT_NAME, layoutName } from './model/defaults';
 import { search } from './model/io';
 import type { LibraryEntry } from './model/library';
 import { addBin, addItem, moveToShelf, newItem, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
@@ -33,9 +37,11 @@ import {
   countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
   type DragPayload,
 } from './model/rules';
+import { freeName, ownerRoom } from './model/setup';
 import { readSkipped } from './model/storage';
 import type { Layout, Selection } from './model/types';
-import { download } from './render/download';
+import { download, stamp } from './render/download';
+import { useBackupState } from './state/useBackupState';
 import { useLatest } from './state/useLatest';
 import { useLibrary } from './state/useLibrary';
 import { useStore } from './state/useStore';
@@ -46,7 +52,15 @@ type ModalKind = 'bins' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'he
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export default function App() {
-  const st = useStore();
+  /** The setup was completed in this visit (this page load): the backup reminder waits for the next one. */
+  const [setupThisVisit, setSetupThisVisit] = useState(false);
+  const backup = useBackupState(setupThisVisit);
+  const st = useStore(backup.changed);
+  /**
+   * The setup, when it is showing. 'first': nothing has ever been saved here, so it is the whole
+   * page until it is finished. 'again': asked for from the Setup menu, over the app, and closable.
+   */
+  const [setup, setSetup] = useState<'first' | 'again' | null>(st.firstRun ? 'first' : null);
   const theme = useTheme();
   const { layout } = st;
   const nav = useNavigation(layout);
@@ -72,10 +86,10 @@ export default function App() {
   const zoomBy = (dir: -1 | 1) => zoomTo((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
   const zoomToFit = () => zoomTo(() => 1);
   /** The saved custom items of this browser: the same list whichever layout is open. */
-  const custom = useLibrary();
+  const custom = useLibrary(backup.changed);
   /** The entry of the Custom library being edited (in the item dialog), if any. */
   const [editing, setEditing] = useState<LibraryEntry | null>(null);
-  const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) && !helpSeen() ? 'help' : null);
+  const [modal, setModal] = useState<ModalKind>(null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
   const { toasts, toast, dismiss: dismissToast } = useToasts();
   const [query, setQuery] = useState('');
@@ -248,7 +262,7 @@ export default function App() {
   }
 
   useShortcuts({
-    suspended: !!(modal || confirmSpec || dragUI),
+    suspended: !!(modal || confirmSpec || dragUI || setup),
     layout,
     selection,
     nav,
@@ -269,9 +283,88 @@ export default function App() {
     download('shelfvis-skipped-layouts.json', JSON.stringify(kept.length ? kept : st.skipped, null, 2), 'application/json');
   }
 
-  function closeHelp() {
-    setModal(null);
-    markHelpSeen();
+  // ------------------------------------------------------------------ backups
+  const preferences = (): Preferences => ({ theme: theme.mode, view: { shelfId, depth } });
+
+  /** Download everything as one file, and note that it was done. Returns the name of the file. */
+  function fullBackup(beforeImport = false): string {
+    const now = new Date();
+    const time = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+    const name = beforeImport ? `shelfvis-before-import-${stamp()}-${time}.json` : `shelfvis-backup-${stamp()}.json`;
+    download(name, exportBackup(st.store, custom.entries, preferences(), now), 'application/json');
+    backup.backedUp();
+    return name;
+  }
+
+  function backupNow() {
+    toast(`Backup downloaded: ${fullBackup()}. Keep it somewhere safe.`);
+  }
+
+  /** Theme and view as a backup had them. The shelf is opened if the layout now open has it. */
+  function applyPreferences(prefs: Preferences | null) {
+    if (!prefs) return;
+    theme.set(prefs.theme);
+    setDepth(prefs.view.depth);
+    if (prefs.view.shelfId) nav.openShelf(prefs.view.shelfId);
+  }
+
+  function importBackup(file: ParsedBackup, how: 'replace' | 'add') {
+    const n = plural(file.layouts.length, 'layout');
+    if (how === 'replace') {
+      // What is here now is downloaded first, so "replace" can always be taken back.
+      const copy = fullBackup(true);
+      st.replaceStore(replaceWithBackup(file));
+      custom.replace(file.library);
+      applyPreferences(file.preferences);
+      toast(`Replaced everything with the backup (${n}). What was here before is in ${copy}.`);
+      return;
+    }
+    const { store, added } = addFromBackup(st.store, file);
+    st.replaceStore(store);
+    const items = custom.merge(file.library);
+    const shown = added.find((l) => l.id === store.activeId) ?? added[0];
+    toast(`Added ${n}${items ? ` and ${plural(items, 'saved item')}` : ''}. Now showing "${layoutName(shown)}".`);
+  }
+
+  // ------------------------------------------------------------------ setup
+  /** The first-run setup is over: from here on this is an ordinary visit, except that the backup reminder waits for the next one. */
+  function leaveFirstRun() {
+    setSetupThisVisit(true);
+    setSetup(null);
+    // Ask the browser to keep this site's data. It may say no; nothing waits for the answer.
+    void requestPersistence();
+  }
+
+  /** A room was made: by the setup, or by the developer's shortcut. On a first visit it is the room; later it is one more layout. */
+  function roomMade(room: Layout) {
+    if (setup === 'first') {
+      st.replaceStore({ activeId: room.id, layouts: [room] });
+      leaveFirstRun();
+      // One message instead of a second wall of text: the help is a click away, here and under the ? button.
+      toast('Your room is ready. Click a size under Add to place a bin. The ? button explains the rest.', 'info', { label: 'How it works', run: () => setModal('help') });
+      return;
+    }
+    st.addLayout(room);
+    setSetup(null);
+    void requestPersistence();
+    toast(`Now editing "${layoutName(room)}". "${layoutName(layout)}" is still there, under its name in the top bar.`);
+  }
+
+  /** A first visit that starts from a file instead of the setup: a full backup puts everything back, a single layout becomes the room. */
+  function restoreFirst(file: ImportFile) {
+    if (file.kind === 'backup') {
+      st.replaceStore(replaceWithBackup(file.backup), { fromBackup: true });
+      custom.replace(file.backup.library);
+      applyPreferences(file.backup.preferences);
+      // What is here is exactly what that file has: it is the last backup.
+      backup.restored(file.backup.exportedAt);
+      toast(`Restored ${plural(file.backup.layouts.length, 'layout')} from your backup.`);
+    } else {
+      st.replaceStore({ activeId: file.layout.id, layouts: [file.layout] });
+      custom.merge(file.library);
+      toast(`Restored "${layoutName(file.layout)}".`);
+    }
+    leaveFirstRun();
   }
 
   const shelfErrors = current ? problems.filter((p) => p.level === 'error' && p.shelfId === current.shelf.id).length : 0;
@@ -295,10 +388,21 @@ export default function App() {
     };
   }, [panelOpen]);
   const ThemeIcon = theme.mode === 'system' ? Monitor : theme.dark ? Moon : Sun;
+  const notSaved = st.saveError ?? custom.saveError;
+
+  // A first visit: the setup is the whole page. There is no room to show behind it yet.
+  if (setup === 'first') {
+    return (
+      <>
+        <SetupScreen mode="first" layouts={[]} onFinish={roomMade} onDevSkip={() => roomMade(ownerRoom())} onRestore={restoreFirst} />
+        <Toasts toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
 
   return (
     <>
-      <div className={'app' + (railOpen ? ' rail-open' : '')}>
+      <div className={'app' + (railOpen ? ' rail-open' : '')} inert={setup !== null}>
         {/* ------------------------------------------------------ top bar */}
         <header className="topbar">
           <button className={'btn-icon rail-toggle' + (railOpen ? ' on' : '')} onClick={() => setRailOpen((o) => !o)} aria-label="Room map" aria-expanded={railOpen} title="Room map, problems, and bins to add">
@@ -362,10 +466,10 @@ export default function App() {
 
           <div className="topbar-right">
             <span
-              className={'save-state' + (st.saving ? '' : ' bad')}
-              title={st.saving ? 'Everything is saved in this browser' : st.stale ? 'Saving is paused: this layout was changed in another tab' : (st.saveError ?? st.bootWarning ?? 'Changes are not being saved')}
+              className={'save-state' + (st.saving && !notSaved ? '' : ' bad')}
+              title={st.saving && !notSaved ? 'Everything is saved in this browser' : st.stale ? 'Saving is paused: this layout was changed in another tab' : (notSaved ?? st.bootWarning ?? 'Changes are not being saved')}
             >
-              {st.saving ? 'Saved' : 'Not saved'}
+              {st.saving && !notSaved ? 'Saved' : 'Not saved'}
             </span>
             <div className="btn-group">
               <button className="btn-icon" onClick={undo} disabled={!st.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={17} /></button>
@@ -378,6 +482,7 @@ export default function App() {
                 { label: 'Bin sizes', icon: <Ruler size={15} />, onClick: () => setModal('bins') },
                 { label: 'Rack & shelves', icon: <Warehouse size={15} />, onClick: () => setModal('rack') },
                 { label: 'Placement rules', icon: <SlidersHorizontal size={15} />, onClick: () => setModal('rules') },
+                { label: 'Run setup again…', icon: <RotateCcw size={15} />, onClick: () => setSetup('again') },
               ]}
             />
             <Menu
@@ -390,11 +495,12 @@ export default function App() {
               ]}
             />
             <button className="btn-icon" onClick={() => setModal('help')} aria-label="Help" title="Help & shortcuts"><HelpCircle size={18} /></button>
+            {backup.reminder.show && !dragUI && <BackupNudge reminder={backup.reminder} onBackup={backupNow} onDismiss={backup.dismiss} />}
             <button className="btn btn-primary" onClick={() => setModal('export')}><Download size={16} /> Export</button>
           </div>
         </header>
 
-        {(st.stale || st.saveError || st.bootWarning) && (
+        {(st.stale || notSaved || st.bootWarning) && (
           <div className="banners" role="status">
             {st.stale && (
               <div className="banner">
@@ -403,6 +509,7 @@ export default function App() {
               </div>
             )}
             {st.saveError && <div className="banner"><span>{st.saveError}</span></div>}
+            {custom.saveError && <div className="banner"><span>{custom.saveError}</span></div>}
             {st.bootWarning && (
               <div className="banner">
                 <span>{st.bootWarning}</span>
@@ -511,6 +618,10 @@ export default function App() {
         <ExportModal
           api={api}
           problems={problems}
+          backup={backup}
+          layoutCount={st.layouts.length}
+          onFullBackup={backupNow}
+          onImportBackup={importBackup}
           onClose={() => setModal(null)}
           onPrint={(scope) => {
             setModal(null);
@@ -545,8 +656,13 @@ export default function App() {
           confirm={setConfirmSpec}
         />
       )}
-      {modal === 'help' && <HelpModal onClose={closeHelp} />}
+      {modal === 'help' && <HelpModal onClose={() => setModal(null)} />}
       {confirmSpec && <ConfirmModal spec={confirmSpec} onClose={() => setConfirmSpec(null)} />}
+
+      {setup === 'again' && (
+        <SetupScreen mode="again" layouts={st.layouts} current={layout} onFinish={roomMade} onClose={() => setSetup(null)}
+          onDevSkip={() => roomMade(ownerRoom(freeName(DEFAULT_LAYOUT_NAME, st.layouts)))} />
+      )}
 
       {printScope && <PrintView layout={layout} scope={printScope} />}
     </>
@@ -561,8 +677,4 @@ function columnOf(layout: Layout, sel: Selection): string | null {
   if (sel?.kind === 'column') return sel.columnId;
   if (sel?.kind === 'bin') return findBin(layout, sel.binId)?.ref.column.id ?? null;
   return null;
-}
-
-function isPristine(l: Layout) {
-  return l.holding.length === 0 && l.units.every((u) => u.shelves.every((s) => s.columns.length === 0));
 }
