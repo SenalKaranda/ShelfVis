@@ -1007,6 +1007,8 @@ textarea.soft { background: var(--surface-2); }
 /* a catalog line: its code, name and sizes are text, on the lines the fields of an editable row are on */
 .edit-table.fixed-rows td { vertical-align: middle; }
 .edit-table.fixed-rows td.num { padding-top: 3px; }
+/* the name takes the slack, so the columns of the two built-in lines stand under each other */
+.edit-table.fixed-rows th:nth-child(3) { width: 100%; }
 .fixed-code { display: inline-block; min-width: 64px; padding-left: 2px; font-family: var(--mono); font-weight: 700; }
 .fixed-name { color: var(--ink-2); }
 .fixed-size { display: inline-block; min-width: 76px; padding-left: 2px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
