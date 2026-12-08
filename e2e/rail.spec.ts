@@ -323,10 +323,12 @@ test.describe('dragging out of a scrolled rail', () => {
     await page.mouse.up();
     await expect(stageColumns(page)).toHaveCount(2);
     await page.keyboard.press('Escape');
-    // a bin size of one's own onto the depth strip
+    // a bin size of one's own onto the plan, in the room left of the 1753 (the plan pushes nothing aside:
+    // the box is 10" wide, and 12.5" is free at the left end of this 70" shelf)
     await page.getByRole('button', { name: 'Plan', exact: true }).click();
     const strip = (await page.locator('.stage-host [data-depth-strip]').boundingBox())!;
-    await dragTo(page, await centre(addCard(page, 'T1')), { x: strip.x + strip.width * 0.5, y: strip.y + strip.height / 2 });
+    await dragTo(page, await centre(addCard(page, 'T1')), { x: strip.x + strip.width * (6.25 / 70), y: strip.y + strip.height / 2 });
+    await expect(page.locator('.drag-ghost')).not.toHaveClass(/bad/);
     await page.mouse.up();
     await expect(stageColumns(page)).toHaveCount(3);
     await page.keyboard.press('Escape');

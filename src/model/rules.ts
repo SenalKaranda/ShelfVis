@@ -1160,8 +1160,15 @@ function pairProblem(layout: SizedLayout, c: Column): string | null {
   if (!freeStack && lower.kind === 'item' && upper.kind === 'item' && lower.link !== undefined && lower.link === upper.link)
     return 'these items are stacked, but only copies of one saved item whose "Copies stack" is on may be. Take the stack apart, or switch "Copies stack" on for the saved item.';
   // It would stand if smaller things went on larger ones here.
-  if (!freeStack && pairRule({ ...layout, settings: { ...layout.settings, freeStack: true } }, lower, upper))
-    return `the ${thingName(layout, upper)} stands on the ${thingName(layout, lower)}, but this layout does not put smaller things on larger ones. Take it off, or switch "Smaller things on larger ones" back on in Setup → Placement rules.`;
+  // (Between bins, the stacking rule is said as well: it was a change to it, or to a lid, that made this wrong.)
+  if (!freeStack && pairRule({ ...layout, settings: { ...layout.settings, freeStack: true } }, lower, upper)) {
+    const rule = !bins
+      ? 'this layout does not put smaller things on larger ones'
+      : stacking === 'lid'
+        ? 'they do not share a lid, and this layout does not put smaller things on larger ones'
+        : 'this layout stacks only identical bins, and does not put smaller things on larger ones';
+    return `the ${thingName(layout, upper)} stands on the ${thingName(layout, lower)}, but ${rule}. Take it off, or switch "Smaller things on larger ones" back on in Setup → Placement rules.`;
+  }
   if (freeStack && hasFlatTop(layout, lower))
     return `the ${thingName(layout, upper)} stands on the ${thingName(layout, lower)}, but it is larger than what it stands on. ${whyNotOn(layout, lower, upper)} Take it off, or turn it if it fits the other way round.`;
   if (lower.kind === 'item' && upper.kind === 'item')

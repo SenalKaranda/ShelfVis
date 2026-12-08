@@ -235,15 +235,16 @@ test.describe('the depth strip', () => {
     await expect(bars).toHaveCount(7);
     await expect(bars.first()).toContainText('7.375″');
     await expect(depthStrip(page).locator('[data-too-deep]')).toHaveCount(3);
-    await expect(depthStrip(page).locator('[data-too-deep]').first().locator('title')).toHaveText('"Work laptop": 14″ wide, 10″ deep · Fills the shelf front to back — 1″ past the back of this shelf');
-    await expect(bars.first().locator('title')).toHaveText('S bin ×5: 5.5″ wide, 7.375″ deep · At the front · 1.625″ behind it');
+    await expect(depthStrip(page).locator('[data-too-deep]').first().locator('title')).toHaveText('"Work laptop": 14″ wide, 10″ deep · At the front — 1″ too deep for this shelf');
+    await expect(bars.first().locator('title')).toHaveText('S stack ×5: 4.125″ wide, 7.375″ deep · At the front · 1.625″ left behind it');
 
     // the plan is drawn to the scale of the shelf under it, at any zoom: a 10" laptop is 10" of the view from front to back
-    const height = async () => (await depthStrip(page).locator('[data-too-deep] rect').first().boundingBox())!.height;
-    expect(Math.abs((await height()) - 10 * (await pxPerInch(page)))).toBeLessThan(1.5);
+    // (measured without its outline, which is drawn half outside the shape)
+    const height = () => depthStrip(page).locator('[data-too-deep] rect').first().evaluate((r) => (r as SVGRectElement).getBBox().height * (r as SVGRectElement).getScreenCTM()!.d);
+    expect(Math.abs((await height()) - 10 * (await pxPerInch(page)))).toBeLessThan(0.5);
     await page.getByRole('button', { name: 'Zoom in' }).click();
     await expect(page.locator('.zoom-val')).toHaveText('150%');
-    expect(Math.abs((await height()) - 10 * (await pxPerInch(page)))).toBeLessThan(1.5);
+    expect(Math.abs((await height()) - 10 * (await pxPerInch(page)))).toBeLessThan(0.5);
   });
 
   test('is a place to drop: the bin lands on the floor at that point', async ({ page }) => {

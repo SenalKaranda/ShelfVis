@@ -151,7 +151,7 @@ test.describe('first visit', () => {
       expect(l.name).toBe('Default');
       expect(shape(l)).toEqual([unit, unit]);
       expect('binTypes' in l).toBe(false);
-      expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position', stacking: 'identical' });
+      expect(l.settings).toEqual({ gap: 0, headroom: 0, snap: 0.25, codes: 'id+position', stacking: 'identical', freeStack: true });
       expect(empty(l)).toBe(true);
     });
     expect((await savedStore(page)).layouts).toHaveLength(1);

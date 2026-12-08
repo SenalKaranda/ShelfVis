@@ -32,9 +32,15 @@ async function place(page: Page, code: string) {
 }
 
 /** An empty room (one unit, 70 × 22) with something already on Unit 1 › Tier 3. */
-function roomWith(build: (l: SizedLayout, shelf: string) => SizedLayout, opts: { stacking?: 'identical' | 'lid'; depth?: number; bins?: BinRegistry } = {}): Layout {
+/**
+ * A layout with one bare shelf (Unit 1 › Tier 3) built up by `build`. `freeStack: false` switches off
+ * "smaller things on larger ones", for the tests of the lid rules: with it on, boxes of one footprint
+ * stand on each other whatever their lids.
+ */
+function roomWith(build: (l: SizedLayout, shelf: string) => SizedLayout, opts: { stacking?: 'identical' | 'lid'; freeStack?: boolean; depth?: number; bins?: BinRegistry } = {}): Layout {
   let l = sized({ ...defaultLayout('Garage'), id: 'l-garage' }, binTypes(opts.bins ?? emptyBins()));
   if (opts.stacking) l.settings.stacking = opts.stacking;
+  if (opts.freeStack !== undefined) l.settings.freeStack = opts.freeStack;
   if (opts.depth) l.units[0].shelves[1].d = opts.depth;
   l = build(l, l.units[0].shelves[1].id);
   return bare(l);
@@ -177,7 +183,7 @@ test.describe('the two lines of lidded boxes under ADD', () => {
     expect((await wording('.inspector-pane')).split('\n').filter((line) => inches.test(line))).toEqual([]);
     await page.keyboard.press('Escape');
     await depthToggle(page).click();
-    await expect(depthStrip(page).locator('[data-depth-col] title').first()).toHaveText(/^S22L, turned: 39\.4 cm deep/);
+    await expect(depthStrip(page).locator('[data-depth-col] title').first()).toHaveText(/^S22L bin, turned: 28\.6 cm wide, 39\.4 cm deep · At the front/);
     expect((await wording('.stage')).split('\n').filter((line) => inches.test(line))).toEqual([]);
     await openSetup(page, 'Bins');
     await expect(binRow(page, 'IKEA SAMLA', 'S22L').locator('.fixed-size')).toHaveText(['39.4 cm', '28.6 cm', '29.2 cm', '0 cm', 'yes', 'S11L']);
@@ -237,8 +243,8 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await expect(page.locator('.stage-host [data-side-opening]')).toHaveCount(2);
     await expectSaved(page, (l) => {
       expect(stacks(l)).toHaveLength(1);
-      expect(stacks(l)[0]).toMatchObject({ turned: true });
-      expect(stacks(l)[0].things).toHaveLength(2);
+      // (each thing carries its own turn: both are turned)
+      expect(stacks(l)[0].things.map((t) => t.turned)).toEqual([true, true]);
     });
     // it is not a problem, only a note
     await expect(page.locator('.rail-problems')).toContainText('Everything fits');
@@ -325,7 +331,7 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     await openWith(page, roomWith((l, shelf) => add(add(l, shelf, 'samla-22l', null, true), shelf, 'samla-11l')));
     await depthToggle(page).click();
     const bars = depthStrip(page).locator('[data-depth-col]');
-    await expect(bars.locator('title')).toHaveText([/^S22L, turned: 15\.5″ deep — 6\.5″ left behind it$/, /^S11L: 11\.25″ deep/]);
+    await expect(bars.locator('title')).toHaveText([/^S22L bin, turned: 11\.25″ wide, 15\.5″ deep · At the front · 6\.5″ left behind it$/, /^S11L bin: 15\.5″ wide, 11\.25″ deep · At the front/]);
     // the bar is as wide as the box stands, like the box under it
     const bar = (await bars.first().locator('rect').first().boundingBox())!;
     const box = (await stageColumns(page).first().locator('rect').first().boundingBox())!;
@@ -349,9 +355,10 @@ test.describe('Rotate: turning a stack or an item a quarter', () => {
     expect(text).toContain('S11L stack × 1  (15.5 W × 11.25 D, 6 tall)');
     const csv = await downloadFrom(page, () => page.getByRole('button', { name: 'Download CSV (Excel / Sheets)' }).click());
     const [head, turned, plain] = csv.text.trim().split(/\r?\n/);
-    expect(head.endsWith('Width (in),Depth (in),Height (in),From left (in),Turned')).toBe(true);
-    expect(turned.endsWith(',11.25,15.5,11.5,0,yes')).toBe(true);
-    expect(plain.endsWith(',15.5,11.25,6,11.25,')).toBe(true);
+    // (how far back each stands came as a last column with version 6: both are at the front)
+    expect(head.endsWith('Width (in),Depth (in),Height (in),From left (in),Turned,From front (in)')).toBe(true);
+    expect(turned.endsWith(',11.25,15.5,11.5,0,yes,0')).toBe(true);
+    expect(plain.endsWith(',15.5,11.25,6,11.25,,0')).toBe(true);
     // the layout file keeps it
     await page.getByRole('tab', { name: 'Backup & import' }).click();
     const file = await downloadFrom(page, () => pane(page).getByRole('button', { name: 'Download this layout (.json)' }).click());
@@ -423,7 +430,8 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
 
   test('dragged onto a stack: on it where the lids match, refused across lid groups when nothing can give way', async ({ page }) => {
     // a shelf just wide enough for one 20 Qt box, so nothing can be pushed aside
-    const narrow = roomWith((l, shelf) => add(l, shelf, 'sterilite-4244'), { stacking: 'lid' });
+    // (smaller things on larger ones off: with it on, the S5L would stand on the box's flat lid)
+    const narrow = roomWith((l, shelf) => add(l, shelf, 'sterilite-4244'), { stacking: 'lid', freeStack: false });
     narrow.units[0].shelves[1].w = 17;
     await openWith(page, narrow);
     const target = await centre(stageBins(page).first());
@@ -437,7 +445,7 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
     await expectSaved(page, (l) => expect(sizes(l)).toEqual([['sterilite-4244', 'sterilite-4243']]));
 
     // in a layout that stacks only identical bins, the same drop is refused with that rule
-    const strict = roomWith((l, shelf) => add(l, shelf, 'sterilite-4244'));
+    const strict = roomWith((l, shelf) => add(l, shelf, 'sterilite-4244'), { freeStack: false });
     strict.units[0].shelves[1].w = 17;
     await openWith(page, strict);
     const again = await centre(stageBins(page).first());
@@ -453,7 +461,7 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
       next = add(next, shelf, 'sterilite-4243', first(next));
       next = add(next, shelf, 'sterilite-4243');
       return add(next, shelf, 'sterilite-4244', next.units[0].shelves[1].columns[1].id);
-    }, { stacking: 'lid' });
+    }, { stacking: 'lid', freeStack: false });
     await openWith(page, mixed);
     await expect(stageColumns(page)).toHaveCount(2);
     await expect(page.locator('.rail-problems')).toContainText('Everything fits');
@@ -489,13 +497,13 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
     const mixed = roomWith((l, shelf) => {
       const next = add(l, shelf, 'sterilite-4244');
       return add(next, shelf, 'sterilite-4243', first(next));
-    }, { stacking: 'lid' });
+    }, { stacking: 'lid', freeStack: false });
     await openWith(page, { ...mixed, settings: { ...mixed.settings, stacking: 'identical' } });
     await expect(stageBins(page)).toHaveCount(2);
     await expect(problems(page)).toHaveCount(1);
     await expect(problems(page)).toContainText('this stack mixes sizes (4244, 4243)');
     await depthToggle(page).click();
-    await expect(depthStrip(page).locator('[data-depth-col] title')).toHaveText([/^4244\+4243 ×2: 11\.25″ deep/]);
+    await expect(depthStrip(page).locator('[data-depth-col] title')).toHaveText([/^4244\+4243 stack ×2: 16\.5″ wide, 11\.25″ deep · At the front/]);
 
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Text & spreadsheet' }).click();
@@ -503,7 +511,7 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
     expect(text).toContain('4244+4243 stack × 2  (16.5 W × 11.25 D, 14.375 tall)');
     const csv = await downloadFrom(page, () => page.getByRole('button', { name: 'Download CSV (Excel / Sheets)' }).click());
     const rows = csv.text.trim().split(/\r?\n/).slice(1);
-    expect(rows.map((r) => r.split(',').slice(-5, -1).join(','))).toEqual(['16.5,11.25,9,0', '16.5,11.25,5.375,0']);
+    expect(rows.map((r) => r.split(',').slice(-6, -2).join(','))).toEqual(['16.5,11.25,9,0', '16.5,11.25,5.375,0']);
     await page.getByRole('tab', { name: 'Picture / print' }).click();
     const svg = await downloadFrom(page, () => page.getByRole('button', { name: 'Download SVG (scalable)' }).click());
     expect(svg.text).toContain('Sterilite 20 Qt Storage Box');
@@ -515,7 +523,7 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
 
   test('Setup → Bins: "Stacks with" shows what the maker says for built-in sizes, and is a choice for Custom bins', async ({ page }) => {
     const bins: BinRegistry = { ...emptyBins(), mine: [TOTE] };
-    await openWith(page, roomWith((l, shelf) => add(l, shelf, 'sterilite-4243'), { stacking: 'lid', bins }), undefined, bins);
+    await openWith(page, roomWith((l, shelf) => add(l, shelf, 'sterilite-4243'), { stacking: 'lid', freeStack: false, bins }), undefined, bins);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE']);
     // nothing chosen yet: the tote goes beside the box, even with the box selected
     await stageBins(page).first().click();
@@ -570,7 +578,8 @@ test.describe('data from before a bin carried its own size (layout version 3)', 
     await expect(page.getByRole('button', { name: 'Got it' })).toHaveCount(0);
     await expectSaved(page, (l) => {
       expect(l.version).toBe(6);
-      expect(l.settings).toEqual({ ...DEMO_V3.settings, stacking: 'identical' });
+      // (smaller things on larger ones comes on with version 6: every stack of the old layout is of one size, so none is made wrong)
+      expect(l.settings).toEqual({ ...DEMO_V3.settings, stacking: 'identical', freeStack: true });
       expect(shape(l)).toEqual(shape(DEMO_V3));
       expect(l.lastRef).toEqual(DEMO_V3.lastRef);
       expect(JSON.stringify(l)).not.toContain('"turned"');
