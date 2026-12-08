@@ -1,34 +1,55 @@
 /**
  * The full backup: one file with everything needed to put the whole app back in another browser.
- * All layouts, which one was open, the Custom library, and the preferences (theme, and the view
- * that was open). One-time flags such as "this hint was seen" are not part of it.
+ * All layouts, which one was open, the bin registry (My bins, how many of each size are owned,
+ * the colours chosen for catalog sizes), the Custom library, and the preferences (theme, the view
+ * that was open, which groups ADD shows). One-time flags such as "this hint was seen" are not
+ * part of it.
  *
  * It is a different file from a single layout (io.ts, "schema": "shelfvis"): it has its own
  * schema marker and version. Each layout inside is an ordinary layout of whatever version it was
  * saved with, and goes through the same migration and checks as one read from browser storage.
  */
+import { adoptTypes, asFileTypes, emptyBins, parseRegistry, remapTypes, usedTypes, type BinRegistry, type FileBinType, type MyBin } from './bins';
+import { BIN_GROUPS, CATALOG } from './catalog';
 import { layoutName, uid } from './defaults';
 import { parseLayout, parseSavedLayout } from './io';
 import { LIBRARY_FIELD, libraryFromFile, parseLibrary, type LibraryEntry } from './library';
-import { ImportError } from './migrate';
-import { countBins } from './rules';
+import { ImportError, LAYOUT_VERSION } from './migrate';
 import type { Store } from './storage';
-import type { Layout } from './types';
+import type { BinGroup, Layout } from './types';
 
 const BACKUP_SCHEMA = 'shelfvis-backup';
+/** The name of the bin registry in a backup file. */
+const BINS_FIELD = 'bins';
 /**
  * The version of the backup file this build writes.
  *
  *  1  schema, version, exportedAt, activeId, layouts[], customLibrary[], preferences { theme, view }.
+ *     Every layout has its own bin sizes (layout versions 1 and 2).
+ *  2  Adds `bins`: the registry the layouts refer to (layout version 3, which has no sizes of
+ *     its own), and `preferences.add`: which groups of bin sizes ADD shows.
  */
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+
+/** Which groups of bin sizes ADD shows. A group that is not mentioned is shown. */
+export type AddGroups = Record<BinGroup, boolean>;
+
+export const ALL_GROUPS: AddGroups = { readyspace: true, akrobins: true, mine: true };
+
+/** Read which groups ADD shows from anything saved; whatever is not a clear "no" is shown. */
+export function parseAddGroups(v: unknown): AddGroups {
+  const o = isObj(v) ? v : {};
+  return Object.fromEntries(BIN_GROUPS.map((g) => [g.id, o[g.id] !== false])) as AddGroups;
+}
 
 /** What a backup carries besides the data: how the app was set, and where you were. */
 export interface Preferences {
   theme: ThemeMode;
   view: { shelfId: string | null; depth: boolean };
+  /** Null for a backup from before ADD had groups to choose from. */
+  add: AddGroups | null;
 }
 
 export interface BackupFile {
@@ -38,24 +59,26 @@ export interface BackupFile {
   /** The layout that was open. */
   activeId: string;
   layouts: Layout[];
+  [BINS_FIELD]: BinRegistry;
   [LIBRARY_FIELD]: LibraryEntry[];
   preferences: Preferences;
 }
 
-export function buildBackup(store: Store, library: LibraryEntry[], preferences: Preferences, now: Date = new Date()): BackupFile {
+export function buildBackup(store: Store, bins: BinRegistry, library: LibraryEntry[], preferences: Preferences, now: Date = new Date()): BackupFile {
   return {
     schema: BACKUP_SCHEMA,
     version: BACKUP_VERSION,
     exportedAt: now.toISOString(),
     activeId: store.activeId,
     layouts: store.layouts,
+    [BINS_FIELD]: bins,
     [LIBRARY_FIELD]: library,
     preferences,
   };
 }
 
-export const exportBackup = (store: Store, library: LibraryEntry[], preferences: Preferences, now?: Date): string =>
-  JSON.stringify(buildBackup(store, library, preferences, now), null, 2);
+export const exportBackup = (store: Store, bins: BinRegistry, library: LibraryEntry[], preferences: Preferences, now?: Date): string =>
+  JSON.stringify(buildBackup(store, bins, library, preferences, now), null, 2);
 
 /** A backup file that has been read and checked. Nothing in the app has changed yet. */
 export interface ParsedBackup {
@@ -63,17 +86,27 @@ export interface ParsedBackup {
   exportedAt: string | null;
   /** The layout that was open when it was made, if it is among `layouts`. */
   activeId: string | null;
-  /** The layouts that can be read, each with an id of its own. */
+  /** The layouts that can be read, each with an id of its own. Their stacks name sizes by the ids of `bins` (or of the catalog). */
   layouts: Layout[];
   /** The layouts that cannot: they are never left out without the owner being told. */
   invalid: Array<{ name: string; reason: string }>;
+  /**
+   * The registry the layouts refer to: the file's own, or for a backup from before sizes were
+   * shared, the one its layouts make together (as when such layouts are read from storage).
+   */
+  bins: BinRegistry;
+  /** Codes of the ReadySpace sizes that have the catalog's numbers now, where an older file had others. */
+  resized: string[];
   library: LibraryEntry[];
   /** Null for a file without preferences. */
   preferences: Preferences | null;
 }
 
 /** What a file turned out to be. */
-export type ImportFile = { kind: 'backup'; backup: ParsedBackup } | { kind: 'layout'; layout: Layout; library: LibraryEntry[] };
+export type ImportFile =
+  | { kind: 'backup'; backup: ParsedBackup }
+  /** A single layout, with the sizes it uses (`types`; its stacks name them by the file's ids) and what an older file had differently. */
+  | { kind: 'layout'; layout: Layout; types: FileBinType[]; resized: string[]; library: LibraryEntry[] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -83,12 +116,16 @@ function parsePreferences(v: unknown): Preferences | null {
   return {
     theme: v.theme === 'light' || v.theme === 'dark' ? v.theme : 'system',
     view: { shelfId: typeof view.shelfId === 'string' && view.shelfId.length < 100 ? view.shelfId : null, depth: view.depth === true },
+    add: isObj(v.add) ? parseAddGroups(v.add) : null,
   };
 }
 
+const CATALOG_IDS = CATALOG.flatMap((line) => line.bins.map((b) => b.id));
+const resizedCodes = (types: ReadonlyArray<FileBinType>) => types.filter((t) => t.was).map((t) => t.code);
+
 function parseBackup(file: Record<string, unknown>): ParsedBackup {
   const v = file.version;
-  if (v !== BACKUP_VERSION) {
+  if (v !== 1 && v !== BACKUP_VERSION) {
     throw new ImportError(
       typeof v === 'number' && v > BACKUP_VERSION
         ? `This backup was made by a newer version of ShelfVis (backup version ${v}; this one reads up to version ${BACKUP_VERSION}). Reload the page to update, then try again.`
@@ -96,14 +133,23 @@ function parseBackup(file: Record<string, unknown>): ParsedBackup {
     );
   }
   if (!Array.isArray(file.layouts) || file.layouts.length === 0) throw new ImportError('This backup has no layouts in it.');
+  let bins = v === 1 ? emptyBins() : parseRegistry(file[BINS_FIELD]);
+  // A layout without sizes of its own can only use what the file's registry has.
+  const known = new Set([...CATALOG_IDS, ...bins.mine.map((m) => m.id)]);
   const layouts: Layout[] = [];
   const invalid: ParsedBackup['invalid'] = [];
+  const resized = new Set<string>();
   const ids = new Set<string>();
   // The open layout is found by the id it has in the file; a second layout with the same id gets a new one.
   let activeId: string | null = null;
   for (const l of file.layouts) {
     try {
-      const layout = parseSavedLayout(l);
+      const read = parseSavedLayout(l, known);
+      // An older layout brings its own sizes: they make up the registry, as they would in storage.
+      const taken = adoptTypes(bins, read.types, { colors: true });
+      bins = taken.registry;
+      const layout = remapTypes(read.layout, taken.ids);
+      if (read.from < LAYOUT_VERSION) for (const code of resizedCodes(read.types)) resized.add(code);
       const was = layout.id;
       if (ids.has(layout.id)) layout.id = uid('l-');
       else if (was === file.activeId) activeId = was;
@@ -124,6 +170,8 @@ function parseBackup(file: Record<string, unknown>): ParsedBackup {
     activeId,
     layouts,
     invalid,
+    bins,
+    resized: [...resized],
     library: parseLibrary(file[LIBRARY_FIELD]),
     preferences: parsePreferences(file.preferences),
   };
@@ -142,7 +190,10 @@ export function readImportFile(text: string): ImportFile {
     throw new ImportError('This file is not valid JSON.');
   }
   if (isObj(file) && file.schema === BACKUP_SCHEMA) return { kind: 'backup', backup: parseBackup(file) };
-  if (isObj(file) && file.schema === 'shelfvis') return { kind: 'layout', layout: parseLayout(text), library: libraryFromFile(text) };
+  if (isObj(file) && file.schema === 'shelfvis') {
+    const read = parseLayout(text);
+    return { kind: 'layout', layout: read.layout, types: read.types, resized: read.from < LAYOUT_VERSION ? resizedCodes(read.types) : [], library: libraryFromFile(text) };
+  }
   throw new ImportError('This is not a ShelfVis file: it is neither a full backup nor a layout.');
 }
 
@@ -158,7 +209,7 @@ export interface LayoutSummary {
 
 export function summarize(layout: Layout): LayoutSummary {
   let bins = 0;
-  for (const n of countBins(layout).values()) bins += n.total;
+  for (const n of usedTypes(layout).values()) bins += n;
   const columns = [...layout.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...layout.holding];
   return {
     name: layoutName(layout),
@@ -184,6 +235,7 @@ export function importedName(name: string, taken: ReadonlySet<string>): string {
 /**
  * "Replace everything": the store is the backup's layouts, with the layout that was open in the
  * backup open again. Layout ids are kept, so the saved view still points at its shelf.
+ * The bin registry becomes the backup's (`backup.bins`), as it is.
  */
 export function replaceWithBackup(backup: ParsedBackup): Store {
   return { activeId: backup.activeId ?? backup.layouts[0].id, layouts: backup.layouts };
@@ -193,16 +245,30 @@ export function replaceWithBackup(backup: ParsedBackup): Store {
  * "Add to what I have": every layout of the backup becomes a new layout beside the ones here.
  * Each gets a new id, and a name that says it was imported if a layout by that name exists
  * already. The layout that was open in the backup is the one opened.
+ *
+ * The backup's bin sizes join the registry here (`bins`): My bins that are not here yet are added,
+ * the same size is kept once, and of two owned counts for a size the larger one stays. The added
+ * layouts point at the sizes as they are called here. Colours chosen here for catalog sizes stay.
  */
-export function addFromBackup(store: Store, backup: ParsedBackup): { store: Store; added: Layout[] } {
+export function addFromBackup(store: Store, bins: BinRegistry, backup: ParsedBackup): { store: Store; bins: BinRegistry; added: Layout[]; newBins: MyBin[] } {
+  const joined = adoptTypes(bins, asFileTypes(backup.bins));
   const taken = new Set(store.layouts.map((l) => layoutName(l).toLowerCase()));
   let activeId: string | null = null;
   const added = backup.layouts.map((l) => {
     const name = importedName(layoutName(l), taken);
     taken.add(name.toLowerCase());
-    const copy: Layout = { ...l, id: uid('l-'), name: name === layoutName(l) ? l.name : name };
+    const copy: Layout = { ...remapTypes(l, joined.ids), id: uid('l-'), name: name === layoutName(l) ? l.name : name };
     if (l.id === backup.activeId) activeId = copy.id;
     return copy;
   });
-  return { store: { activeId: activeId ?? added[0].id, layouts: [...store.layouts, ...added] }, added };
+  return { store: { activeId: activeId ?? added[0].id, layouts: [...store.layouts, ...added] }, bins: joined.registry, added, newBins: joined.added };
+}
+
+/**
+ * A single layout from a file, ready to join this browser: the sizes it came with are taken into
+ * the registry (the same rules as for a backup that is added), and its stacks point at them.
+ */
+export function takeLayout(bins: BinRegistry, layout: Layout, types: ReadonlyArray<FileBinType>): { layout: Layout; bins: BinRegistry; newBins: MyBin[] } {
+  const taken = adoptTypes(bins, types);
+  return { layout: remapTypes(layout, taken.ids), bins: taken.registry, newBins: taken.added };
 }

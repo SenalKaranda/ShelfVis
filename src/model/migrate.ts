@@ -5,15 +5,22 @@
  *  2  Every bin and custom item has a permanent ID (`ref`: B-001, I-001…),
  *     the layout records the highest number it has given out (`lastRef`), and
  *     `settings.codes` says whether IDs are shown.
+ *  3  Bin sizes are no longer the layout's own. The ReadySpace sizes every older layout carried
+ *     (ids bt-xl … bt-xs) are the built-in catalog entries (rs-xl … rs-xs) with the catalog's
+ *     numbers. A layout in browser storage has no `binTypes` at all: its stacks name sizes by id,
+ *     and the sizes are in the bin registry (bins.ts). A layout in a file still has `binTypes`,
+ *     with the sizes it uses, so that the file opens anywhere; whoever opens it takes them into
+ *     the registry (adoptTypes).
  *
  * migrate() takes the parsed JSON of any version this build knows and returns
  * it in the newest shape. It runs before the file has been checked, so it
  * leaves alone anything missing or malformed: parseLayout (io.ts) reports those.
  */
+import { catalogEntry, LEGACY_READYSPACE } from './catalog';
 import { binRef, itemRef } from './defaults';
 
 /** The version this build writes. */
-export const LAYOUT_VERSION = 2;
+export const LAYOUT_VERSION = 3;
 
 /** A layout file that cannot be read. The message is written for the person importing it. */
 export class ImportError extends Error {}
@@ -61,12 +68,46 @@ function v1to2(raw: Json): Json {
 }
 
 /**
+ * 2 → 3. A bin type with one of the old built-in ReadySpace ids, still under its own code, becomes
+ * the catalog entry: its id, name and numbers are the catalog's, and every stack of it points at
+ * the new id. What the numbers were is noted on the type (`was`) when they differ, so whoever
+ * opens the layout can say which sizes changed. Nothing is moved: a shelf that no longer fits
+ * shows up as a problem.
+ *
+ * Every other bin type is left as it is, for adoptTypes (bins.ts) to make one of My bins, or to
+ * recognise as a catalog size. A type with one of those ids whose code was changed is no longer
+ * that ReadySpace bin, and is treated like any other.
+ */
+function v2to3(raw: Json): Json {
+  const ids = new Map<string, string>();
+  const binTypes = !Array.isArray(raw.binTypes)
+    ? raw.binTypes
+    : raw.binTypes.map((t) => {
+        const to = isObj(t) && typeof t.id === 'string' && Object.hasOwn(LEGACY_READYSPACE, t.id) ? catalogEntry(LEGACY_READYSPACE[t.id])?.bin : undefined;
+        if (!isObj(t) || !to || typeof t.code !== 'string' || t.code.trim().toUpperCase() !== to.code) return t;
+        ids.set(t.id as string, to.id);
+        const overlap = typeof t.overlap === 'number' ? t.overlap : 0;
+        const same = t.w === to.w && t.d === to.d && t.h === to.h && overlap === 0;
+        return { ...t, id: to.id, code: to.code, name: to.name, w: to.w, d: to.d, h: to.h, overlap: 0, ...(same ? {} : { was: { w: t.w, d: t.d, h: t.h, overlap } }) };
+      });
+  const repoint = (cols: unknown): unknown =>
+    !Array.isArray(cols) ? cols : cols.map((c) => (isObj(c) && c.kind === 'stack' && typeof c.typeId === 'string' && ids.has(c.typeId) ? { ...c, typeId: ids.get(c.typeId) } : c));
+  const units = !Array.isArray(raw.units)
+    ? raw.units
+    : raw.units.map((u) =>
+        !isObj(u) || !Array.isArray(u.shelves) ? u : { ...u, shelves: u.shelves.map((s) => (isObj(s) ? { ...s, columns: repoint(s.columns) } : s)) },
+      );
+  return { ...raw, version: 3, binTypes, units, holding: repoint(raw.holding) };
+}
+
+/**
  * Bring a parsed layout file up to LAYOUT_VERSION, one version at a time.
  * The input is not changed. Throws ImportError for a version this build does not know.
  */
 export function migrate(raw: Json): Json {
   let out = raw;
   if (out.version === 1) out = v1to2(out);
+  if (out.version === 2) out = v2to3(out);
   if (out.version === LAYOUT_VERSION) return out;
   const v = raw.version;
   throw new ImportError(

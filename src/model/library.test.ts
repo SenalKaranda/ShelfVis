@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import demo from '../../e2e/fixtures/demo.shelfvis.json' with { type: 'json' };
-import { defaultLayout } from './defaults';
 import { exportJSON, parseLayout } from './io';
 import {
   addEntry, libraryFromFile, LIBRARY_FIELD, LIBRARY_KEY, loadLibrary, mergeLibrary, parseLibrary, removeEntry, restoreEntry, sameTemplate, saveLibrary, updateEntry,
@@ -9,6 +8,7 @@ import {
 import { addItem, applyDrop, newItem } from './ops';
 import { autoPlace, resolveDrop } from './rules';
 import { STORE_KEY } from './storage';
+import { testRoom } from './testing';
 import type { ItemColumn } from './types';
 
 const MONITOR: Template = { label: 'Dell 27in monitor', w: 24, d: 8, h: 16, color: '#0d9488' };
@@ -158,9 +158,9 @@ describe('the Custom library', () => {
   });
 
   describe('in a backup file', () => {
-    let layout = defaultLayout('Garage');
+    let layout = testRoom('Garage');
     beforeEach(() => {
-      layout = defaultLayout('Garage');
+      layout = testRoom('Garage');
     });
 
     it('rides along with the layout and comes back out of the file', () => {
@@ -170,29 +170,29 @@ describe('the Custom library', () => {
       expect(libraryFromFile(text)).toEqual(lib);
     });
 
-    it('does not get in the way of the layout: the file still reads as the same v2 layout, without the library in it', () => {
+    it('does not get in the way of the layout: the file still reads as the same v3 layout, without the library in it', () => {
       const text = exportJSON(layout, libraryOf(MONITOR));
-      const back = parseLayout(text);
+      const back = parseLayout(text).layout;
       // (reading a file stamps it with the time it was read)
-      expect({ ...back, updatedAt: '' }).toEqual({ ...parseLayout(exportJSON(layout)), updatedAt: '' });
+      expect({ ...back, updatedAt: '' }).toEqual({ ...parseLayout(exportJSON(layout)).layout, updatedAt: '' });
       expect(back.units).toEqual(layout.units);
-      expect(back.version).toBe(2);
+      expect(back.version).toBe(3);
       expect(LIBRARY_FIELD in back).toBe(false);
     });
 
     it('a backup made without saved items has no library field, and reads as an empty library', () => {
       const text = exportJSON(layout);
-      expect(text).toBe(JSON.stringify(layout, null, 2));
+      expect(LIBRARY_FIELD in (JSON.parse(text) as object)).toBe(false);
       expect(libraryFromFile(text)).toEqual([]);
       // every backup made before the library existed
       expect(libraryFromFile(JSON.stringify(demo))).toEqual([]);
-      expect(parseLayout(JSON.stringify(demo)).units).toHaveLength(4);
+      expect(parseLayout(JSON.stringify(demo)).layout.units).toHaveLength(4);
     });
 
     it('a library that cannot be read does not stop the layout from importing', () => {
       const text = JSON.stringify({ ...layout, [LIBRARY_FIELD]: { broken: true } });
       expect(libraryFromFile(text)).toEqual([]);
-      expect(parseLayout(text).name).toBe('Garage');
+      expect(parseLayout(text).layout.name).toBe('Garage');
       expect(libraryFromFile('not json at all')).toEqual([]);
     });
 
@@ -207,7 +207,7 @@ describe('the Custom library', () => {
 
   describe('placing a saved item', () => {
     it('makes a new item each time, with its own ID, on the floor of the shelf', () => {
-      let layout = defaultLayout();
+      let layout = testRoom();
       const shelf = layout.units[0].shelves[1];
       const [entry] = libraryOf(LAPTOP);
       for (let i = 0; i < 2; i++) {
@@ -227,7 +227,7 @@ describe('the Custom library', () => {
     });
 
     it('can be dragged from the library: onto a shelf, onto a shelf on the map, or into holding', () => {
-      const layout = defaultLayout();
+      const layout = testRoom();
       const shelf = layout.units[0].shelves[1];
       const payload = { kind: 'new-item' as const, item: MONITOR };
 
@@ -247,7 +247,7 @@ describe('the Custom library', () => {
     });
 
     it('is refused like any item that does not fit', () => {
-      const layout = defaultLayout();
+      const layout = testRoom();
       const shelf = layout.units[0].shelves[1];
       const tall = { kind: 'new-item' as const, item: { ...MONITOR, h: shelf.h + 1 } };
       const r = resolveDrop(layout, tall, { area: 'shelf', shelfId: shelf.id, x: 0, y: 0 });
@@ -257,7 +257,7 @@ describe('the Custom library', () => {
 
     it('changing or deleting the saved item afterwards leaves the placed ones alone', () => {
       const lib = libraryOf(LAPTOP);
-      const placed = addItem(defaultLayout(), newItem(lib[0]), null).layout;
+      const placed = addItem(testRoom(), newItem(lib[0]), null).layout;
       const before = JSON.stringify(placed.holding);
       updateEntry(lib, lib[0].id, { ...LAPTOP, label: 'Renamed', w: 99 });
       removeEntry(lib, lib[0].id);

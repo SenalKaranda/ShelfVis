@@ -1,6 +1,8 @@
 /**
- * Import / export: JSON (full backup), plain text and CSV.
+ * Import / export: JSON (one layout as a file), plain text and CSV.
  */
+import { usedTypes, type FileBinType } from './bins';
+import { groupLabel } from './catalog';
 import { binRef, DEFAULT_SETTINGS, itemRef, layoutName, uid } from './defaults';
 import { LIBRARY_FIELD, type LibraryEntry } from './library';
 import { ImportError, LAYOUT_VERSION, migrate } from './migrate';
@@ -8,19 +10,25 @@ import {
   allColumns, columnDims, countBins, fmt, freeWidth, getType, inch, largestFree, locationCode, shelfLabel, sortedColumns,
   showsIds, structuralProblems, typeOf, usableHeight, validateLayout,
 } from './rules';
-import type { Bin, BinType, Column, CustomItem, Layout, Shelf, Unit } from './types';
+import { bare, sized } from './sized';
+import type { Bin, Column, CustomItem, Layout, Shelf, SizedLayout, Unit } from './types';
 
 // ---------------------------------------------------------------------------
 // JSON
 // ---------------------------------------------------------------------------
 
 /**
- * A backup file: the layout, and with it the Custom library (saved custom items) when there is
- * one. The library is not part of the layout; it rides along under its own field, which
- * parseLayout leaves alone (see libraryFromFile).
+ * One layout as a file. A layout holds no bin sizes of its own, so the file carries the ones it
+ * uses under `binTypes` (with how many are owned): it then opens in a browser that has never seen
+ * them. The Custom library (saved custom items) rides along under its own field when there is
+ * one; parseLayout leaves that alone (see libraryFromFile).
  */
-export function exportJSON(layout: Layout, library: LibraryEntry[] = []): string {
-  return JSON.stringify(library.length ? { ...layout, [LIBRARY_FIELD]: library } : layout, null, 2);
+export function exportJSON(layout: SizedLayout, library: LibraryEntry[] = []): string {
+  const { schema, version, id, name, settings, units, holding, lastRef, updatedAt } = bare(layout);
+  const used = usedTypes(layout);
+  const binTypes: FileBinType[] = layout.binTypes.filter((t) => used.has(t.id)).map(({ group: _group, ...t }) => t);
+  const file = { schema, version, id, name, settings, binTypes, units, holding, lastRef, updatedAt };
+  return JSON.stringify(library.length ? { ...file, [LIBRARY_FIELD]: library } : file, null, 2);
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -33,14 +41,33 @@ function num(v: unknown, what: string, opts: { min?: number; allowZero?: boolean
   if (n > 10000) throw new ImportError(`${what} is unrealistically large (${n}).`);
   return n;
 }
+/** What the migration noted about a size whose numbers it replaced (migrate.ts): the numbers it had. */
+function sizesBefore(v: unknown): FileBinType['was'] {
+  return isObj(v) ? { w: sizeOr0(v.w), d: sizeOr0(v.d), h: sizeOr0(v.h), overlap: sizeOr0(v.overlap) } : undefined;
+}
+const sizeOr0 = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : 0);
 /** The ID counter from a file: never below a number that is in use, whatever the file claims. */
 const lastIssued = (v: unknown, used: Set<number>) => Math.max(typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : 0, ...used);
 const color = (v: unknown, fallback: string) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback);
 const id = (v: unknown, prefix: string) => (typeof v === 'string' && v.length > 0 && v.length < 100 ? v : uid(prefix));
 
+/** A layout that has been read and checked, with what came with it. Nothing in the app has changed yet. */
+export interface ParsedLayout {
+  /** The layout. Its stacks name bin sizes by the ids of `types`, or of the registry when it came without sizes. */
+  layout: Layout;
+  /**
+   * The bin sizes it came with: all of them for a layout from before version 3, the ones it uses
+   * for a file. Empty for a layout saved without sizes (browser storage, a full backup). They
+   * are not in the registry yet: adoptTypes (bins.ts) takes them in and says what each id became.
+   */
+  types: FileBinType[];
+  /** The version it was saved as. */
+  from: number;
+}
+
 /**
- * Parse and sanitise a layout file of any version this build knows (older ones
- * are migrated first). Throws ImportError with a readable message if the file
+ * Parse and sanitise a layout of any version this build knows (older ones
+ * are migrated first). Throws ImportError with a readable message if it
  * is not a ShelfVis layout. IDs are kept so references stay intact; duplicates
  * are re-issued. Permanent bin and item IDs (B-001, I-001) are kept too; one
  * that is missing or used twice is replaced by the next unused number.
@@ -48,8 +75,13 @@ const id = (v: unknown, prefix: string) => (typeof v === 'string' && v.length > 
  * `lenient` is for data this app saved itself: it skips the cross-field checks
  * (overlap < height, headroom < shortest shelf) that older versions did not
  * enforce, so such a layout still opens and shows up as a problem to fix.
+ *
+ * A layout that comes without bin sizes refers to sizes kept elsewhere. `known` says which ids
+ * exist there (a full backup's own registry); a stack of any other size makes the layout
+ * unreadable. Without `known`, a lenient read keeps every stack as it is: a size that is really
+ * missing shows up as a problem in the app instead of costing the whole layout.
  */
-export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Layout {
+export function parseLayout(text: string, opts: { lenient?: boolean; known?: ReadonlySet<string> } = {}): ParsedLayout {
   let file: unknown;
   try {
     file = JSON.parse(text);
@@ -84,8 +116,9 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
     return kind === 'B' ? binRef(n) : itemRef(n);
   };
 
-  if (!Array.isArray(raw.binTypes)) throw new ImportError('Missing bin types.');
-  const binTypes: BinType[] = raw.binTypes.map((t, i) => {
+  const embedded = Array.isArray(raw.binTypes);
+  if (!embedded && !opts.known && !opts.lenient) throw new ImportError('Missing bin types.');
+  const types: FileBinType[] = (embedded ? (raw.binTypes as unknown[]) : []).map((t, i) => {
     if (!isObj(t)) throw new ImportError(`Bin type #${i + 1} is malformed.`);
     const code = str(t.code).trim() || `B${i + 1}`;
     return {
@@ -98,9 +131,10 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
       overlap: t.overlap === undefined ? 0 : num(t.overlap, `${code} stack overlap`, { allowZero: true }),
       owned: t.owned === null || t.owned === undefined || t.owned === '' ? null : Math.floor(num(t.owned, `${code} owned`, { allowZero: true })),
       color: color(t.color, '#64748b'),
+      ...(t.was === undefined ? {} : { was: sizesBefore(t.was) }),
     };
   });
-  const typeIds = new Set(binTypes.map((t) => t.id));
+  const typeIds = embedded ? new Set(types.map((t) => t.id)) : opts.known;
 
   const parseBin = (b: unknown): Bin => {
     const o = isObj(b) ? b : {};
@@ -123,7 +157,7 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
       if (c.kind === 'item') out.push({ id: uniq(c.id, 'c-'), kind: 'item', x, item: parseItem(c.item) });
       else if (c.kind === 'stack') {
         const typeId = str(c.typeId);
-        if (!typeIds.has(typeId)) throw new ImportError(`A stack refers to unknown bin type "${typeId}".`);
+        if (typeIds ? !typeIds.has(typeId) : !typeId) throw new ImportError(`A stack refers to unknown bin type "${typeId}".`);
         const bins = Array.isArray(c.bins) ? c.bins.map(parseBin) : [];
         if (bins.length) out.push({ id: uniq(c.id, 'c-'), kind: 'stack', x, typeId, bins });
       }
@@ -156,7 +190,6 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
     id: id(raw.id, 'l-'),
     name: str(raw.name, 'Imported layout') || 'Imported layout',
     settings,
-    binTypes,
     units,
     holding,
     lastRef: { bin: lastIssued(counted.bin, taken.B), item: lastIssued(counted.item, taken.I) },
@@ -167,10 +200,11 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
     else for (const b of c.bins) b.ref ||= binRef(++layout.lastRef.bin);
   }
   if (!opts.lenient) {
-    const [bad] = structuralProblems(layout);
+    // The sizes are judged as the file gives them: where they end up is not this function's business.
+    const [bad] = structuralProblems(sized(layout, types.map((t) => ({ ...t, group: 'mine' }))));
     if (bad) throw new ImportError(bad);
   }
-  return layout;
+  return { layout, types, from: typeof file.version === 'number' ? file.version : LAYOUT_VERSION };
 }
 
 /**
@@ -178,11 +212,11 @@ export function parseLayout(text: string, opts: { lenient?: boolean } = {}): Lay
  * Checked like any other, but leniently (see parseLayout), and it keeps the time it was last
  * changed instead of counting as changed now. Throws ImportError if it cannot be read.
  */
-export function parseSavedLayout(value: unknown): Layout {
-  const layout = parseLayout(JSON.stringify(value), { lenient: true });
+export function parseSavedLayout(value: unknown, known?: ReadonlySet<string>): ParsedLayout {
+  const parsed = parseLayout(JSON.stringify(value), { lenient: true, known });
   const at = isObj(value) ? value.updatedAt : null;
-  if (typeof at === 'string' && !Number.isNaN(Date.parse(at))) layout.updatedAt = at;
-  return layout;
+  if (typeof at === 'string' && !Number.isNaN(Date.parse(at))) parsed.layout.updatedAt = at;
+  return parsed;
 }
 
 /** The number in a permanent ID: 12 for "B-012" (also "b012" and "B-12"); null for anything else. */
@@ -215,7 +249,7 @@ export interface Row {
   x: number | '';
 }
 
-function rows(layout: Layout): Row[] {
+function rows(layout: SizedLayout): Row[] {
   const out: Row[] = [];
   const emit = (unit: Unit | null, shelf: Shelf | null, cols: Column[], colNo: (c: Column, i: number) => number) => {
     cols.forEach((c, i) => {
@@ -253,7 +287,7 @@ function csvCell(v: string | number): string {
 }
 
 /** One row per bin and item. The first column is the permanent ID, unless the layout shows position codes only. */
-export function exportCSV(layout: Layout): string {
+export function exportCSV(layout: SizedLayout): string {
   const ids = showsIds(layout);
   const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', 'Width (in)', 'Depth (in)', 'Height (in)', 'From left (in)'];
   const body = rows(layout).map((r) =>
@@ -269,7 +303,7 @@ export function exportCSV(layout: Layout): string {
 
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, '; ').trim();
 
-function columnText(layout: Layout, c: Column, code: (level?: number) => string, indent: string, prefix: string): string[] {
+function columnText(layout: SizedLayout, c: Column, code: (level?: number) => string, indent: string, prefix: string): string[] {
   const lines: string[] = [];
   const dims = columnDims(layout, c);
   // The permanent ID comes first, as its own column, when the layout shows IDs.
@@ -291,7 +325,7 @@ function columnText(layout: Layout, c: Column, code: (level?: number) => string,
   return lines;
 }
 
-export function exportText(layout: Layout): string {
+export function exportText(layout: SizedLayout): string {
   const L: string[] = [];
   const date = new Date().toLocaleString();
   L.push(`SHELFVIS LAYOUT: ${layoutName(layout)}`);
@@ -325,12 +359,18 @@ export function exportText(layout: Layout): string {
   L.push('');
 
   L.push(`==== BIN TOTALS ${'='.repeat(48)}`);
+  // Every size is there to use, so only the ones this layout has, or that are counted as owned, are listed.
+  let listed = 0;
   for (const [typeId, n] of countBins(layout)) {
     const t = getType(layout, typeId);
-    if (!t) continue;
+    if (!t || (n.total === 0 && t.owned === null)) continue;
+    listed++;
     const owned = t.owned === null ? '' : `  | owned ${t.owned}${n.total > t.owned ? `  → BUY ${n.total - t.owned} MORE` : ''}`;
-    L.push(`  ${t.code.padEnd(4)} ${t.name.padEnd(22)} ${String(n.total).padStart(3)} used (${n.placed} on shelves, ${n.holding} holding)${owned}`);
+    // Where the size comes from is said for My bins: one of them may have the code of a catalog size.
+    const name = t.group === 'mine' ? `${t.name} (${groupLabel(t.group)})` : t.name;
+    L.push(`  ${t.code.padEnd(4)} ${name.padEnd(24)} ${String(n.total).padStart(3)} used (${n.placed} on shelves, ${n.holding} holding)${owned}`);
   }
+  if (!listed) L.push('  No bins.');
   const items = layout.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)).filter((c) => c.kind === 'item').length +
     layout.holding.filter((c) => c.kind === 'item').length;
   L.push(`  Custom items: ${items}`);
@@ -359,7 +399,7 @@ export interface SearchHit {
  * Something that looks like an ID ("b-042", "B042", "b42") also finds that bin or item, listed first,
  * unless the layout shows position codes only.
  */
-export function search(layout: Layout, query: string): SearchHit[] {
+export function search(layout: SizedLayout, query: string): SearchHit[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const ids = showsIds(layout);

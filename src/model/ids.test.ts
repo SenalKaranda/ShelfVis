@@ -3,25 +3,25 @@
  */
 import { describe, expect, it } from 'vitest';
 import demoV1 from '../../e2e/fixtures/demo-v1.shelfvis.json' with { type: 'json' };
-import demoV2 from '../../e2e/fixtures/demo.shelfvis.json' with { type: 'json' };
+import demoV2 from '../../e2e/fixtures/demo-v2.shelfvis.json' with { type: 'json' };
 import { defaultLayout } from './defaults';
 import { exportCSV, exportJSON, exportText, parseLayout, refNumber, search } from './io';
-import { addBin, addItem, applyDrop, duplicate, moveToHolding, moveToShelf, newItem, removeBinType, removeSelection, updateBin } from './ops';
+import { addBin, addItem, applyDrop, duplicate, moveToHolding, moveToShelf, newItem, removeSelection, updateBin } from './ops';
 import { allColumns, resolveDrop } from './rules';
-import { fourUnits } from './testing';
-import type { Layout } from './types';
+import { fourUnits, reopen, testRoom } from './testing';
+import type { SizedLayout } from './types';
 
 const S = 'bt-s';
 const XL = 'bt-xl';
 
-function must<R extends { ok: boolean; layout: Layout; reason?: string }>(r: R): R {
+function must<R extends { ok: boolean; layout: SizedLayout; reason?: string }>(r: R): R {
   if (!r.ok) throw new Error('expected ok, got: ' + r.reason);
   return r;
 }
 
 /** Every permanent ID in the layout, in reading order. */
-const refs = (l: Layout) => [...allColumns(l)].flatMap((c) => (c.kind === 'item' ? [c.item.ref] : c.bins.map((b) => b.ref)));
-const binByRef = (l: Layout, ref: string) => [...allColumns(l)].flatMap((c) => (c.kind === 'stack' ? c.bins : [])).find((b) => b.ref === ref)!;
+const refs = (l: SizedLayout) => [...allColumns(l)].flatMap((c) => (c.kind === 'item' ? [c.item.ref] : c.bins.map((b) => b.ref)));
+const binByRef = (l: SizedLayout, ref: string) => [...allColumns(l)].flatMap((c) => (c.kind === 'stack' ? c.bins : [])).find((b) => b.ref === ref)!;
 
 /** Three S bins stacked on Unit 1 › Tier 3, a laptop beside them, one XL on Unit 2 › Tier 3. */
 function room() {
@@ -36,7 +36,7 @@ function room() {
 
 describe('issuing IDs', () => {
   it('a new layout has issued none; bins count B-001…, items I-001…, each on its own counter', () => {
-    expect(defaultLayout()).toMatchObject({ version: 2, lastRef: { bin: 0, item: 0 } });
+    expect(defaultLayout()).toMatchObject({ version: 3, lastRef: { bin: 0, item: 0 } });
     const { layout } = room();
     expect(refs(layout)).toEqual(['B-001', 'B-002', 'B-003', 'I-001', 'B-004']);
     expect(layout.lastRef).toEqual({ bin: 4, item: 1 });
@@ -60,7 +60,7 @@ describe('issuing IDs', () => {
   });
 
   it('goes past 999 without running out', () => {
-    const l = { ...defaultLayout(), lastRef: { bin: 999, item: 0 } };
+    const l = { ...testRoom(), lastRef: { bin: 999, item: 0 } };
     expect(refs(must(addBin(l, S, null)).layout)).toEqual(['B-1000']);
   });
 });
@@ -115,8 +115,9 @@ describe('IDs are permanent', () => {
     const next = must(addBin(gone, S, a)).layout;
     expect(refs(next)).toContain('B-005');
     expect(refs(next)).not.toContain('B-003');
-    // the same when a whole bin type goes, and for items
-    const noXl = removeBinType(next, XL);
+    // the same when a whole stack goes, and for items
+    const xl = [...allColumns(next)].find((c) => c.kind === 'stack' && c.typeId === XL)!;
+    const noXl = must(removeSelection(next, { kind: 'column', columnId: xl.id })).layout;
     expect(refs(must(addBin(noXl, S, a)).layout)).toContain('B-006');
     const laptop = layout.units[0].shelves[1].columns.find((c) => c.kind === 'item')!;
     const noItem = must(removeSelection(layout, { kind: 'column', columnId: laptop.id })).layout;
@@ -128,13 +129,13 @@ describe('files', () => {
   const v1 = JSON.stringify(demoV1);
   const v2 = JSON.stringify(demoV2);
 
-  it('export writes version 2 with the IDs and the counter, and importing it back keeps them', () => {
+  it('export writes version 3 with the IDs and the counter, and importing it back keeps them', () => {
     const { layout } = room();
     const file = JSON.parse(exportJSON(layout));
-    expect(file.version).toBe(2);
+    expect(file.version).toBe(3);
     expect(file.lastRef).toEqual({ bin: 4, item: 1 });
     expect(file.settings.codes).toBe('id+position');
-    const back = parseLayout(exportJSON(layout));
+    const back = reopen(exportJSON(layout));
     expect(refs(back)).toEqual(refs(layout));
     expect(back.lastRef).toEqual(layout.lastRef);
     expect(back.units).toEqual(layout.units);
@@ -144,23 +145,23 @@ describe('files', () => {
     const { layout, a } = room();
     const xl = binByRef(layout, 'B-004');
     const gone = must(removeSelection(layout, { kind: 'bin', binId: xl.id })).layout;
-    const back = parseLayout(exportJSON(gone));
+    const back = reopen(exportJSON(gone));
     expect(refs(must(addBin(back, S, a)).layout)).toContain('B-005');
   });
 
   it('a version-1 file is migrated on the way in: the demo room gets its IDs in reading order', () => {
-    const l = parseLayout(v1);
-    expect(l.version).toBe(2);
+    const l = reopen(v1);
+    expect(l.version).toBe(3);
     expect(l.settings).toEqual({ gap: 0.25, headroom: 0.5, snap: 0.25, codes: 'id+position' });
     expect(l.lastRef).toEqual({ bin: 48, item: 6 });
     const label = (ref: string) => binByRef(l, ref).label;
     expect([label('B-001'), label('B-004'), label('B-010'), label('B-047'), label('B-048')]).toEqual(['Holiday decor', 'Network gear', 'Mice', 'Paper', 'Misc']);
     expect(l.units[0].shelves[0].columns.map((c) => c.kind === 'item' && c.item.ref)).toEqual(['I-001', 'I-002', false]);
     // exactly what the version-2 fixture holds, and the same every time
-    const now = parseLayout(v2);
+    const now = reopen(v2);
     expect(l.units).toEqual(now.units);
     expect(l.holding).toEqual(now.holding);
-    expect(parseLayout(v1).units).toEqual(l.units);
+    expect(reopen(v1).units).toEqual(l.units);
   });
 
   it('repairs a version-2 file whose IDs are missing, malformed or used twice, without disturbing the good ones', () => {
@@ -171,7 +172,7 @@ describe('files', () => {
     bins[1].ref = 'B-003'; // the same as the bin above it
     file.units[1].shelves[1].columns[0].bins[0].ref = 'XL-9'; // not an ID
     file.lastRef = { bin: 1, item: 'lots' }; // and a counter that is behind
-    const l = parseLayout(JSON.stringify(file));
+    const l = reopen(JSON.stringify(file));
     // B-003 goes to the first bin that claims it, in file order; the other three get new numbers above every number in use
     expect(refs(l)).toEqual(['B-004', 'B-003', 'B-005', 'I-001', 'B-006']);
     expect(l.lastRef).toEqual({ bin: 6, item: 1 });
@@ -181,19 +182,19 @@ describe('files', () => {
     const { layout } = room();
     const file = JSON.parse(exportJSON(layout));
     file.units[0].shelves[1].columns[0].bins[0].ref = 'B-41';
-    const l = parseLayout(JSON.stringify(file));
+    const l = reopen(JSON.stringify(file));
     expect(refs(l)[0]).toBe('B-041');
     expect(l.lastRef.bin).toBe(41);
   });
 
   it('refuses a file from a newer version, saying so', () => {
-    const file = { ...JSON.parse(exportJSON(room().layout)), version: 3 };
-    expect(() => parseLayout(JSON.stringify(file))).toThrow(/saved by a newer version of ShelfVis \(layout version 3; this one reads up to version 2\)/);
+    const file = { ...JSON.parse(exportJSON(room().layout)), version: 4 };
+    expect(() => parseLayout(JSON.stringify(file))).toThrow(/saved by a newer version of ShelfVis \(layout version 4; this one reads up to version 3\)/);
   });
 });
 
 /** The same layout set to show position codes only. */
-const hidden = (l: Layout): Layout => ({ ...l, settings: { ...l.settings, codes: 'position' } });
+const hidden = (l: SizedLayout): SizedLayout => ({ ...l, settings: { ...l.settings, codes: 'position' } });
 
 describe('where IDs show', () => {
   it('reads an ID however it is typed', () => {
@@ -240,7 +241,7 @@ describe('where IDs show', () => {
     expect(search(l, 'b-002')).toEqual([]);
     expect(search(l, 'laptop')[0]).toMatchObject({ id: null, code: 'U1-T3-C2' });
     // the backup still carries them, and new bins still take the next number
-    const back = parseLayout(exportJSON(l));
+    const back = reopen(exportJSON(l));
     expect(back.settings.codes).toBe('position');
     expect(refs(back)).toEqual(refs(layout));
     expect(refs(must(addBin(l, S, null)).layout)).toContain('B-005');

@@ -1,913 +1,913 @@
 {
- "schema": "shelfvis",
- "version": 2,
- "id": "l-demo",
- "name": "Demo storage room",
- "settings": {
-  "gap": 0.25,
-  "headroom": 0.5,
-  "snap": 0.25,
-  "codes": "id+position"
- },
- "binTypes": [
-  {
-   "id": "bt-xl",
-   "code": "XL",
-   "name": "XL Stacking Bin",
-   "w": 16.5,
-   "d": 14.75,
-   "h": 7,
-   "overlap": 0,
-   "owned": 6,
-   "color": "#2563eb"
+  "schema": "shelfvis",
+  "version": 3,
+  "id": "l-demo",
+  "name": "Demo storage room",
+  "settings": {
+    "gap": 0.25,
+    "headroom": 0.5,
+    "snap": 0.25,
+    "codes": "id+position"
   },
-  {
-   "id": "bt-l",
-   "code": "L",
-   "name": "L Stacking Bin",
-   "w": 8,
-   "d": 14,
-   "h": 7,
-   "overlap": 0,
-   "owned": null,
-   "color": "#0891b2"
-  },
-  {
-   "id": "bt-mw",
-   "code": "MW",
-   "name": "MW Stacking Bin",
-   "w": 11,
-   "d": 11,
-   "h": 5,
-   "overlap": 0,
-   "owned": null,
-   "color": "#7c3aed"
-  },
-  {
-   "id": "bt-mt",
-   "code": "MT",
-   "name": "MT Stacking Bin",
-   "w": 11,
-   "d": 7,
-   "h": 8,
-   "overlap": 0,
-   "owned": null,
-   "color": "#db2777"
-  },
-  {
-   "id": "bt-m",
-   "code": "M",
-   "name": "M Stacking Bin",
-   "w": 5.5,
-   "d": 11,
-   "h": 5,
-   "overlap": 0,
-   "owned": null,
-   "color": "#16a34a"
-  },
-  {
-   "id": "bt-s",
-   "code": "S",
-   "name": "S Stacking Bin",
-   "w": 4,
-   "d": 7,
-   "h": 3,
-   "overlap": 0,
-   "owned": 20,
-   "color": "#ea580c"
-  },
-  {
-   "id": "bt-xs",
-   "code": "XS",
-   "name": "XS Stacking Bin",
-   "w": 4,
-   "d": 5,
-   "h": 3,
-   "overlap": 0,
-   "owned": null,
-   "color": "#ca8a04"
-  }
- ],
- "units": [
-  {
-   "id": "u-1",
-   "name": "Unit 1",
-   "shelves": [
+  "binTypes": [
     {
-     "id": "s-9",
-     "name": "Top",
-     "code": "TOP",
-     "w": 70,
-     "d": 22,
-     "h": 24,
-     "open": true,
-     "columns": [
-      {
-       "id": "c-1",
-       "kind": "item",
-       "x": 0,
-       "item": {
-        "id": "i-2",
-        "ref": "I-001",
-        "label": "Monitor (boxed)",
-        "w": 26,
-        "d": 7,
-        "h": 17,
-        "contents": "",
-        "notes": "",
-        "color": "#0d9488"
-       }
-      },
-      {
-       "id": "c-3",
-       "kind": "item",
-       "x": 26.25,
-       "item": {
-        "id": "i-4",
-        "ref": "I-002",
-        "label": "Backpack",
-        "w": 12,
-        "d": 8,
-        "h": 18,
-        "contents": "",
-        "notes": "",
-        "color": "#9333ea"
-       }
-      },
-      {
-       "id": "c-5",
-       "kind": "stack",
-       "x": 38.5,
-       "typeId": "bt-xl",
-       "bins": [
-        {
-         "id": "b-6",
-         "ref": "B-001",
-         "label": "Holiday decor",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-7",
-         "ref": "B-002",
-         "label": "Spare cables",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-8",
-         "ref": "B-003",
-         "label": "Tools",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      }
-     ]
+      "id": "rs-xl",
+      "code": "XL",
+      "name": "ReadySpace Extra-Large",
+      "w": 16.5,
+      "d": 14.75,
+      "h": 7,
+      "overlap": 0,
+      "owned": 6,
+      "color": "#2563eb"
     },
     {
-     "id": "s-34",
-     "name": "Tier 3",
-     "code": "T3",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": [
-      {
-       "id": "c-10",
-       "kind": "stack",
-       "x": 0,
-       "typeId": "bt-xl",
-       "bins": [
-        {
-         "id": "b-11",
-         "ref": "B-004",
-         "label": "Network gear",
-         "contents": "Switch\nPatch cables\nAccess point",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-12",
-         "ref": "B-005",
-         "label": "Adapters & dongles",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-13",
-       "kind": "stack",
-       "x": 16.75,
-       "typeId": "bt-l",
-       "bins": [
-        {
-         "id": "b-14",
-         "ref": "B-006",
-         "label": "Batteries",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-15",
-         "ref": "B-007",
-         "label": "Chargers",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-16",
-       "kind": "stack",
-       "x": 25,
-       "typeId": "bt-l",
-       "bins": [
-        {
-         "id": "b-17",
-         "ref": "B-008",
-         "label": "Tape & glue",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-18",
-         "ref": "B-009",
-         "label": "Labels",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-19",
-       "kind": "stack",
-       "x": 33.25,
-       "typeId": "bt-mt",
-       "bins": [
-        {
-         "id": "b-20",
-         "ref": "B-010",
-         "label": "Mice",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-21",
-         "ref": "B-011",
-         "label": "Keyboards",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-22",
-       "kind": "stack",
-       "x": 44.5,
-       "typeId": "bt-mw",
-       "bins": [
-        {
-         "id": "b-23",
-         "ref": "B-012",
-         "label": "Headsets",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-24",
-         "ref": "B-013",
-         "label": "Webcams",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-25",
-         "ref": "B-014",
-         "label": "Speakers",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-26",
-       "kind": "stack",
-       "x": 55.75,
-       "typeId": "bt-m",
-       "bins": [
-        {
-         "id": "b-27",
-         "ref": "B-015",
-         "label": "Screws",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-28",
-         "ref": "B-016",
-         "label": "Zip ties",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-29",
-         "ref": "B-017",
-         "label": "Velcro",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-30",
-       "kind": "stack",
-       "x": 61.5,
-       "typeId": "bt-m",
-       "bins": [
-        {
-         "id": "b-31",
-         "ref": "B-018",
-         "label": "SD cards",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-32",
-         "ref": "B-019",
-         "label": "USB sticks",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-33",
-         "ref": "B-020",
-         "label": "Spare keys",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      }
-     ]
+      "id": "rs-l",
+      "code": "L",
+      "name": "ReadySpace Large",
+      "w": 8.25,
+      "d": 14.75,
+      "h": 7,
+      "overlap": 0,
+      "owned": null,
+      "color": "#0891b2"
     },
     {
-     "id": "s-64",
-     "name": "Tier 2",
-     "code": "T2",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": [
-      {
-       "id": "c-35",
-       "kind": "stack",
-       "x": 0,
-       "typeId": "bt-s",
-       "bins": [
-        {
-         "id": "b-36",
-         "ref": "B-021",
-         "label": "M2",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-37",
-         "ref": "B-022",
-         "label": "M3",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-38",
-         "ref": "B-023",
-         "label": "M4",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-39",
-         "ref": "B-024",
-         "label": "M5",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-40",
-         "ref": "B-025",
-         "label": "M6",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-41",
-       "kind": "stack",
-       "x": 4.25,
-       "typeId": "bt-s",
-       "bins": [
-        {
-         "id": "b-42",
-         "ref": "B-026",
-         "label": "Nuts",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-43",
-         "ref": "B-027",
-         "label": "Washers",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-44",
-         "ref": "B-028",
-         "label": "Springs",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-45",
-         "ref": "B-029",
-         "label": "Pins",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-46",
-         "ref": "B-030",
-         "label": "Clips",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-47",
-       "kind": "stack",
-       "x": 8.5,
-       "typeId": "bt-xs",
-       "bins": [
-        {
-         "id": "b-48",
-         "ref": "B-031",
-         "label": "Fuses",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-49",
-         "ref": "B-032",
-         "label": "LEDs",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-50",
-         "ref": "B-033",
-         "label": "Resistors",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-51",
-         "ref": "B-034",
-         "label": "Caps",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-52",
-         "ref": "B-035",
-         "label": "Diodes",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-53",
-       "kind": "stack",
-       "x": 12.75,
-       "typeId": "bt-xs",
-       "bins": [
-        {
-         "id": "b-54",
-         "ref": "B-036",
-         "label": "Jumpers",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-55",
-         "ref": "B-037",
-         "label": "Headers",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-56",
-         "ref": "B-038",
-         "label": "Switches",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-57",
-       "kind": "item",
-       "x": 17.25,
-       "item": {
-        "id": "i-58",
-        "ref": "I-003",
-        "label": "Work laptop",
-        "w": 14,
-        "d": 10,
-        "h": 1,
-        "contents": "",
-        "notes": "",
-        "color": "#475569"
-       }
-      },
-      {
-       "id": "c-59",
-       "kind": "item",
-       "x": 31.5,
-       "item": {
-        "id": "i-60",
-        "ref": "I-004",
-        "label": "Spare laptop",
-        "w": 14,
-        "d": 10,
-        "h": 1,
-        "contents": "",
-        "notes": "",
-        "color": "#64748b"
-       }
-      },
-      {
-       "id": "c-61",
-       "kind": "stack",
-       "x": 45.75,
-       "typeId": "bt-mw",
-       "bins": [
-        {
-         "id": "b-62",
-         "ref": "B-039",
-         "label": "Docking stations",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-63",
-         "ref": "B-040",
-         "label": "HDMI",
-         "contents": "HDMI 2m x4\nHDMI-USB-C",
-         "notes": "",
-         "color": null
-        }
-       ]
-      }
-     ]
+      "id": "rs-mw",
+      "code": "MW",
+      "name": "ReadySpace Medium-Wide",
+      "w": 11,
+      "d": 11,
+      "h": 5,
+      "overlap": 0,
+      "owned": null,
+      "color": "#7c3aed"
     },
     {
-     "id": "s-75",
-     "name": "Tier 1",
-     "code": "T1",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": [
-      {
-       "id": "c-65",
-       "kind": "item",
-       "x": 0,
-       "item": {
-        "id": "i-66",
-        "ref": "I-005",
-        "label": "Duffel bag",
-        "w": 22,
-        "d": 11,
-        "h": 11,
-        "contents": "",
-        "notes": "",
-        "color": "#65a30d"
-       }
-      },
-      {
-       "id": "c-67",
-       "kind": "item",
-       "x": 22.25,
-       "item": {
-        "id": "i-68",
-        "ref": "I-006",
-        "label": "Printer",
-        "w": 18,
-        "d": 16,
-        "h": 9,
-        "contents": "",
-        "notes": "",
-        "color": "#475569"
-       }
-      },
-      {
-       "id": "c-69",
-       "kind": "stack",
-       "x": 40.5,
-       "typeId": "bt-xl",
-       "bins": [
-        {
-         "id": "b-70",
-         "ref": "B-041",
-         "label": "Camera gear",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-71",
-         "ref": "B-042",
-         "label": "Mic & stands",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-72",
-       "kind": "stack",
-       "x": 57.25,
-       "typeId": "bt-l",
-       "bins": [
-        {
-         "id": "b-73",
-         "ref": "B-043",
-         "label": "Cleaning",
-         "contents": "",
-         "notes": "",
-         "color": null
-        },
-        {
-         "id": "b-74",
-         "ref": "B-044",
-         "label": "First aid",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      }
-     ]
+      "id": "rs-mt",
+      "code": "MT",
+      "name": "ReadySpace Medium-Tall",
+      "w": 8.25,
+      "d": 11,
+      "h": 7,
+      "overlap": 0,
+      "owned": null,
+      "color": "#db2777"
+    },
+    {
+      "id": "rs-m",
+      "code": "M",
+      "name": "ReadySpace Medium",
+      "w": 5.5,
+      "d": 11,
+      "h": 5,
+      "overlap": 0,
+      "owned": null,
+      "color": "#16a34a"
+    },
+    {
+      "id": "rs-s",
+      "code": "S",
+      "name": "ReadySpace Small",
+      "w": 4.125,
+      "d": 7.375,
+      "h": 3,
+      "overlap": 0,
+      "owned": 20,
+      "color": "#ea580c"
+    },
+    {
+      "id": "rs-xs",
+      "code": "XS",
+      "name": "ReadySpace Extra-Small",
+      "w": 4.125,
+      "d": 5.375,
+      "h": 3,
+      "overlap": 0,
+      "owned": null,
+      "color": "#ca8a04"
     }
-   ]
-  },
-  {
-   "id": "u-2",
-   "name": "Unit 2",
-   "shelves": [
+  ],
+  "units": [
     {
-     "id": "s-76",
-     "name": "Top",
-     "code": "TOP",
-     "w": 70,
-     "d": 22,
-     "h": 24,
-     "open": true,
-     "columns": []
-    },
-    {
-     "id": "s-77",
-     "name": "Tier 3",
-     "code": "T3",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": [
-      {
-       "id": "c-80",
-       "kind": "stack",
-       "x": 0,
-       "typeId": "bt-xl",
-       "bins": [
+      "id": "u-1",
+      "name": "Unit 1",
+      "shelves": [
         {
-         "id": "b-81",
-         "ref": "B-045",
-         "label": "Archive 2024",
-         "contents": "",
-         "notes": "",
-         "color": null
+          "id": "s-9",
+          "name": "Top",
+          "code": "TOP",
+          "w": 70,
+          "d": 22,
+          "h": 24,
+          "open": true,
+          "columns": [
+            {
+              "id": "c-1",
+              "kind": "item",
+              "x": 0,
+              "item": {
+                "id": "i-2",
+                "ref": "I-001",
+                "label": "Monitor (boxed)",
+                "w": 26,
+                "d": 7,
+                "h": 17,
+                "contents": "",
+                "notes": "",
+                "color": "#0d9488"
+              }
+            },
+            {
+              "id": "c-3",
+              "kind": "item",
+              "x": 26.25,
+              "item": {
+                "id": "i-4",
+                "ref": "I-002",
+                "label": "Backpack",
+                "w": 12,
+                "d": 8,
+                "h": 18,
+                "contents": "",
+                "notes": "",
+                "color": "#9333ea"
+              }
+            },
+            {
+              "id": "c-5",
+              "kind": "stack",
+              "x": 38.5,
+              "typeId": "rs-xl",
+              "bins": [
+                {
+                  "id": "b-6",
+                  "ref": "B-001",
+                  "label": "Holiday decor",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-7",
+                  "ref": "B-002",
+                  "label": "Spare cables",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-8",
+                  "ref": "B-003",
+                  "label": "Tools",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            }
+          ]
         },
         {
-         "id": "b-82",
-         "ref": "B-046",
-         "label": "Archive 2025",
-         "contents": "",
-         "notes": "",
-         "color": null
-        }
-       ]
-      },
-      {
-       "id": "c-83",
-       "kind": "stack",
-       "x": 16.75,
-       "typeId": "bt-mt",
-       "bins": [
+          "id": "s-34",
+          "name": "Tier 3",
+          "code": "T3",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": [
+            {
+              "id": "c-10",
+              "kind": "stack",
+              "x": 0,
+              "typeId": "rs-xl",
+              "bins": [
+                {
+                  "id": "b-11",
+                  "ref": "B-004",
+                  "label": "Network gear",
+                  "contents": "Switch\nPatch cables\nAccess point",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-12",
+                  "ref": "B-005",
+                  "label": "Adapters & dongles",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-13",
+              "kind": "stack",
+              "x": 16.75,
+              "typeId": "rs-l",
+              "bins": [
+                {
+                  "id": "b-14",
+                  "ref": "B-006",
+                  "label": "Batteries",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-15",
+                  "ref": "B-007",
+                  "label": "Chargers",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-16",
+              "kind": "stack",
+              "x": 25.25,
+              "typeId": "rs-l",
+              "bins": [
+                {
+                  "id": "b-17",
+                  "ref": "B-008",
+                  "label": "Tape & glue",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-18",
+                  "ref": "B-009",
+                  "label": "Labels",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-19",
+              "kind": "stack",
+              "x": 33.75,
+              "typeId": "rs-mt",
+              "bins": [
+                {
+                  "id": "b-20",
+                  "ref": "B-010",
+                  "label": "Mice",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-21",
+                  "ref": "B-011",
+                  "label": "Keyboards",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-22",
+              "kind": "stack",
+              "x": 42.25,
+              "typeId": "rs-mw",
+              "bins": [
+                {
+                  "id": "b-23",
+                  "ref": "B-012",
+                  "label": "Headsets",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-24",
+                  "ref": "B-013",
+                  "label": "Webcams",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-25",
+                  "ref": "B-014",
+                  "label": "Speakers",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-26",
+              "kind": "stack",
+              "x": 53.5,
+              "typeId": "rs-m",
+              "bins": [
+                {
+                  "id": "b-27",
+                  "ref": "B-015",
+                  "label": "Screws",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-28",
+                  "ref": "B-016",
+                  "label": "Zip ties",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-29",
+                  "ref": "B-017",
+                  "label": "Velcro",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-30",
+              "kind": "stack",
+              "x": 59.25,
+              "typeId": "rs-m",
+              "bins": [
+                {
+                  "id": "b-31",
+                  "ref": "B-018",
+                  "label": "SD cards",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-32",
+                  "ref": "B-019",
+                  "label": "USB sticks",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-33",
+                  "ref": "B-020",
+                  "label": "Spare keys",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            }
+          ]
+        },
         {
-         "id": "b-84",
-         "ref": "B-047",
-         "label": "Paper",
-         "contents": "",
-         "notes": "",
-         "color": null
+          "id": "s-64",
+          "name": "Tier 2",
+          "code": "T2",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": [
+            {
+              "id": "c-35",
+              "kind": "stack",
+              "x": 0,
+              "typeId": "rs-s",
+              "bins": [
+                {
+                  "id": "b-36",
+                  "ref": "B-021",
+                  "label": "M2",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-37",
+                  "ref": "B-022",
+                  "label": "M3",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-38",
+                  "ref": "B-023",
+                  "label": "M4",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-39",
+                  "ref": "B-024",
+                  "label": "M5",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-40",
+                  "ref": "B-025",
+                  "label": "M6",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-41",
+              "kind": "stack",
+              "x": 4.375,
+              "typeId": "rs-s",
+              "bins": [
+                {
+                  "id": "b-42",
+                  "ref": "B-026",
+                  "label": "Nuts",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-43",
+                  "ref": "B-027",
+                  "label": "Washers",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-44",
+                  "ref": "B-028",
+                  "label": "Springs",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-45",
+                  "ref": "B-029",
+                  "label": "Pins",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-46",
+                  "ref": "B-030",
+                  "label": "Clips",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-47",
+              "kind": "stack",
+              "x": 8.75,
+              "typeId": "rs-xs",
+              "bins": [
+                {
+                  "id": "b-48",
+                  "ref": "B-031",
+                  "label": "Fuses",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-49",
+                  "ref": "B-032",
+                  "label": "LEDs",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-50",
+                  "ref": "B-033",
+                  "label": "Resistors",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-51",
+                  "ref": "B-034",
+                  "label": "Caps",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-52",
+                  "ref": "B-035",
+                  "label": "Diodes",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-53",
+              "kind": "stack",
+              "x": 13.125,
+              "typeId": "rs-xs",
+              "bins": [
+                {
+                  "id": "b-54",
+                  "ref": "B-036",
+                  "label": "Jumpers",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-55",
+                  "ref": "B-037",
+                  "label": "Headers",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-56",
+                  "ref": "B-038",
+                  "label": "Switches",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-57",
+              "kind": "item",
+              "x": 17.75,
+              "item": {
+                "id": "i-58",
+                "ref": "I-003",
+                "label": "Work laptop",
+                "w": 14,
+                "d": 10,
+                "h": 1,
+                "contents": "",
+                "notes": "",
+                "color": "#475569"
+              }
+            },
+            {
+              "id": "c-59",
+              "kind": "item",
+              "x": 32,
+              "item": {
+                "id": "i-60",
+                "ref": "I-004",
+                "label": "Spare laptop",
+                "w": 14,
+                "d": 10,
+                "h": 1,
+                "contents": "",
+                "notes": "",
+                "color": "#64748b"
+              }
+            },
+            {
+              "id": "c-61",
+              "kind": "stack",
+              "x": 46.25,
+              "typeId": "rs-mw",
+              "bins": [
+                {
+                  "id": "b-62",
+                  "ref": "B-039",
+                  "label": "Docking stations",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-63",
+                  "ref": "B-040",
+                  "label": "HDMI",
+                  "contents": "HDMI 2m x4\nHDMI-USB-C",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s-75",
+          "name": "Tier 1",
+          "code": "T1",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": [
+            {
+              "id": "c-65",
+              "kind": "item",
+              "x": 0,
+              "item": {
+                "id": "i-66",
+                "ref": "I-005",
+                "label": "Duffel bag",
+                "w": 22,
+                "d": 11,
+                "h": 11,
+                "contents": "",
+                "notes": "",
+                "color": "#65a30d"
+              }
+            },
+            {
+              "id": "c-67",
+              "kind": "item",
+              "x": 22.25,
+              "item": {
+                "id": "i-68",
+                "ref": "I-006",
+                "label": "Printer",
+                "w": 18,
+                "d": 16,
+                "h": 9,
+                "contents": "",
+                "notes": "",
+                "color": "#475569"
+              }
+            },
+            {
+              "id": "c-69",
+              "kind": "stack",
+              "x": 40.5,
+              "typeId": "rs-xl",
+              "bins": [
+                {
+                  "id": "b-70",
+                  "ref": "B-041",
+                  "label": "Camera gear",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-71",
+                  "ref": "B-042",
+                  "label": "Mic & stands",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-72",
+              "kind": "stack",
+              "x": 57.25,
+              "typeId": "rs-l",
+              "bins": [
+                {
+                  "id": "b-73",
+                  "ref": "B-043",
+                  "label": "Cleaning",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-74",
+                  "ref": "B-044",
+                  "label": "First aid",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            }
+          ]
         }
-       ]
-      }
-     ]
+      ]
     },
     {
-     "id": "s-78",
-     "name": "Tier 2",
-     "code": "T2",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
+      "id": "u-2",
+      "name": "Unit 2",
+      "shelves": [
+        {
+          "id": "s-76",
+          "name": "Top",
+          "code": "TOP",
+          "w": 70,
+          "d": 22,
+          "h": 24,
+          "open": true,
+          "columns": []
+        },
+        {
+          "id": "s-77",
+          "name": "Tier 3",
+          "code": "T3",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": [
+            {
+              "id": "c-80",
+              "kind": "stack",
+              "x": 0,
+              "typeId": "rs-xl",
+              "bins": [
+                {
+                  "id": "b-81",
+                  "ref": "B-045",
+                  "label": "Archive 2024",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                },
+                {
+                  "id": "b-82",
+                  "ref": "B-046",
+                  "label": "Archive 2025",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            },
+            {
+              "id": "c-83",
+              "kind": "stack",
+              "x": 16.75,
+              "typeId": "rs-mt",
+              "bins": [
+                {
+                  "id": "b-84",
+                  "ref": "B-047",
+                  "label": "Paper",
+                  "contents": "",
+                  "notes": "",
+                  "color": null
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "s-78",
+          "name": "Tier 2",
+          "code": "T2",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        },
+        {
+          "id": "s-79",
+          "name": "Tier 1",
+          "code": "T1",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        }
+      ]
     },
     {
-     "id": "s-79",
-     "name": "Tier 1",
-     "code": "T1",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
+      "id": "u-3",
+      "name": "Unit 3",
+      "shelves": [
+        {
+          "id": "s-85",
+          "name": "Top",
+          "code": "TOP",
+          "w": 70,
+          "d": 22,
+          "h": 24,
+          "open": true,
+          "columns": []
+        },
+        {
+          "id": "s-86",
+          "name": "Tier 3",
+          "code": "T3",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        },
+        {
+          "id": "s-87",
+          "name": "Tier 2",
+          "code": "T2",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        },
+        {
+          "id": "s-88",
+          "name": "Tier 1",
+          "code": "T1",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        }
+      ]
+    },
+    {
+      "id": "u-4",
+      "name": "Unit 4",
+      "shelves": [
+        {
+          "id": "s-89",
+          "name": "Top",
+          "code": "TOP",
+          "w": 70,
+          "d": 22,
+          "h": 24,
+          "open": true,
+          "columns": []
+        },
+        {
+          "id": "s-90",
+          "name": "Tier 3",
+          "code": "T3",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        },
+        {
+          "id": "s-91",
+          "name": "Tier 2",
+          "code": "T2",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        },
+        {
+          "id": "s-92",
+          "name": "Tier 1",
+          "code": "T1",
+          "w": 70,
+          "d": 22,
+          "h": 17,
+          "open": false,
+          "columns": []
+        }
+      ]
     }
-   ]
+  ],
+  "holding": [
+    {
+      "id": "c-93",
+      "kind": "stack",
+      "x": 0,
+      "typeId": "rs-s",
+      "bins": [
+        {
+          "id": "b-94",
+          "ref": "B-048",
+          "label": "Misc",
+          "contents": "",
+          "notes": "",
+          "color": null
+        }
+      ]
+    }
+  ],
+  "lastRef": {
+    "bin": 48,
+    "item": 6
   },
-  {
-   "id": "u-3",
-   "name": "Unit 3",
-   "shelves": [
-    {
-     "id": "s-85",
-     "name": "Top",
-     "code": "TOP",
-     "w": 70,
-     "d": 22,
-     "h": 24,
-     "open": true,
-     "columns": []
-    },
-    {
-     "id": "s-86",
-     "name": "Tier 3",
-     "code": "T3",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
-    },
-    {
-     "id": "s-87",
-     "name": "Tier 2",
-     "code": "T2",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
-    },
-    {
-     "id": "s-88",
-     "name": "Tier 1",
-     "code": "T1",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
-    }
-   ]
-  },
-  {
-   "id": "u-4",
-   "name": "Unit 4",
-   "shelves": [
-    {
-     "id": "s-89",
-     "name": "Top",
-     "code": "TOP",
-     "w": 70,
-     "d": 22,
-     "h": 24,
-     "open": true,
-     "columns": []
-    },
-    {
-     "id": "s-90",
-     "name": "Tier 3",
-     "code": "T3",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
-    },
-    {
-     "id": "s-91",
-     "name": "Tier 2",
-     "code": "T2",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
-    },
-    {
-     "id": "s-92",
-     "name": "Tier 1",
-     "code": "T1",
-     "w": 70,
-     "d": 22,
-     "h": 17,
-     "open": false,
-     "columns": []
-    }
-   ]
-  }
- ],
- "holding": [
-  {
-   "id": "c-93",
-   "kind": "stack",
-   "x": 0,
-   "typeId": "bt-s",
-   "bins": [
-    {
-     "id": "b-94",
-     "ref": "B-048",
-     "label": "Misc",
-     "contents": "",
-     "notes": "",
-     "color": null
-    }
-   ]
-  }
- ],
- "lastRef": {
-  "bin": 48,
-  "item": 6
- },
- "updatedAt": "2026-12-07T00:00:00Z"
+  "updatedAt": "2026-12-07T00:00:00Z"
 }
