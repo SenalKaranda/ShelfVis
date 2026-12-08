@@ -4,7 +4,7 @@ import type { BinRegistry, MyBin } from '../model/bins';
 import { groupTag } from '../model/catalog';
 import { duplicate, moveToHolding, updateBin, updateItem, type OpResult } from '../model/ops';
 import { columnDims, findBin, findColumn, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
-import { fmt } from '../model/units';
+import { fmt, len, unitSymbol } from '../model/units';
 import type { SizedLayout, Selection, StackColumn } from '../model/types';
 import type { Library } from '../state/useLibrary';
 import { BinGlyph, ChipsInput, LengthField, Swatches } from './ui';
@@ -128,7 +128,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       // Keyed by what is selected: a half-typed field never carries over to the next bin.
       return (
         <div className="panel" key={`bin:${b.id}`}>
-          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupTag(t.group)} · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} in`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
+          <Head glyph={<BinGlyph color={b.color ?? t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} bin · ${groupTag(t.group)} · ${fmt(t.w)}×${fmt(t.d)}×${fmt(t.h)} ${unitSymbol()}`} id={ids ? b.ref : undefined} code={locationCode(layout, col.id, f.binIndex + 1)} onClose={close} />
           <input ref={labelRef} className="title-input" value={b.label} placeholder="Name this bin…" aria-label="Label"
             onChange={(e) => set({ label: e.target.value }, 'label')}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.closest('.panel')?.querySelector<HTMLInputElement>('.chips input')?.focus())} />
@@ -154,7 +154,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
             <section className="sub">
               <div className="sub-head">
                 <span><Layers size={14} /> Stack of {col.bins.length}</span>
-                <span className="muted">{fmt(stackH)}″{max !== null && ` / ${fmt(max)}″ max`}</span>
+                <span className="muted">{len(stackH)}{max !== null && ` / ${len(max)} max`}</span>
               </div>
               <ol className="levels">
                 {[...col.bins].reverse().map((x, i) => (
@@ -242,7 +242,7 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       const h = columnDims(layout, c).h;
       return (
         <div className="panel" key={`stack:${c.id}`}>
-          <Head glyph={<BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} stack · ${c.bins.length} bin${c.bins.length === 1 ? '' : 's'} · ${fmt(h)}″ tall`} code={locationCode(layout, c.id)} onClose={close} />
+          <Head glyph={<BinGlyph color={t.color} w={t.w} h={t.h} maxW={maxW} maxH={maxH} />} eyebrow={`${t.code} stack · ${c.bins.length} bin${c.bins.length === 1 ? '' : 's'} · ${len(h)} tall`} code={locationCode(layout, c.id)} onClose={close} />
           <ol className="levels">
             {[...c.bins].reverse().map((x, i) => (
               <li key={x.id}>

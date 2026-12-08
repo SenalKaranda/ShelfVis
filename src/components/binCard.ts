@@ -1,7 +1,7 @@
 import type { PointerEvent } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import { groupLabel } from '../model/catalog';
-import { fmt } from '../model/units';
+import { fmt, len, unitWord } from '../model/units';
 import type { BinType } from '../model/types';
 
 /** How many of a bin size the plan uses. */
@@ -38,8 +38,8 @@ export function binCard(t: BinType, counts: Map<string, BinCount>, onStartDrag: 
       },
       // A real click handler, so mouse, Enter/Space and assistive tech all add the same way.
       onClick: () => onAdd(t.id),
-      'aria-label': `Add ${t.code} bin (${group}), ${fmt(t.w)} by ${fmt(t.d)} by ${fmt(t.h)} inches. ${tally}`,
-      title: `${t.name} · ${group}\n${fmt(t.w)}″ wide × ${fmt(t.d)}″ deep × ${fmt(t.h)}″ tall\n${tally}\nDrag onto the shelf, or click to add it to this shelf: on a matching stack while one has room, else in a new column.`,
+      'aria-label': `Add ${t.code} bin (${group}), ${fmt(t.w)} by ${fmt(t.d)} by ${fmt(t.h)} ${unitWord()}. ${tally}`,
+      title: `${t.name} · ${group}\n${len(t.w)} wide × ${len(t.d)} deep × ${len(t.h)} tall\n${tally}\nDrag onto the shelf, or click to add it to this shelf: on a matching stack while one has room, else in a new column.`,
     },
   };
 }

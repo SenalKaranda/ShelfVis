@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { layoutName } from '../model/defaults';
 import { errorColumnIds, validateLayout } from '../model/rules';
 import type { SizedLayout } from '../model/types';
+import { unitWord } from '../model/units';
 import { computeGeometry } from './geometry';
 import { RackDrawing } from './RackDrawing';
 
@@ -11,7 +12,7 @@ import type { VisualScope } from './download';
 /** Standalone SVG markup of the chosen units at `scale` px per inch. Problems are outlined in red, as on screen. */
 export function buildSVG(layout: SizedLayout, scope: VisualScope, scale: number): { svg: string; width: number; height: number } {
   const geo = computeGeometry(layout, scope.unitIds, scope.holding);
-  const title = `${layoutName(layout)} — ${new Date().toLocaleDateString()}`;
+  const title = `${layoutName(layout)} — ${new Date().toLocaleDateString()} — sizes in ${unitWord()}`;
   const errorIds = errorColumnIds(validateLayout(layout));
   const markup = renderToStaticMarkup(createElement(RackDrawing, { layout, geo, scale, title, errorIds }));
   const titleH = 4;

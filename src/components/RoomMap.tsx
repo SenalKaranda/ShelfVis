@@ -1,6 +1,7 @@
+import { useUnits } from '../state/useUnits';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { columnDims, freeWidth, typeOf } from '../model/rules';
-import { fmt } from '../model/units';
+import { fmt, len, unitWord } from '../model/units';
 import type { SizedLayout } from '../model/types';
 import { FONT } from '../render/RackDrawing';
 import { truncate } from '../render/text';
@@ -38,6 +39,8 @@ interface Props {
  * The drawings are to scale and shrink with the rail; the shelf codes beside them do not.
  */
 export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId, errorShelfIds, drop, onOpen }: Props) {
+  // Memoised, so it asks for itself: the free widths it reads out are in the unit shown.
+  useUnits();
   const gridRef = useRef<HTMLDivElement>(null);
   const [gridW, setGridW] = useState(196);
   useLayoutEffect(() => {
@@ -87,7 +90,7 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                 return (
                   <g key={s.id} data-mini-shelf={s.id} style={{ cursor: 'pointer' }}
                     role="button" tabIndex={0} aria-current={cur ? 'true' : undefined}
-                    aria-label={`${u.name}, ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${fmt(free)} inches free${errorShelfIds.has(s.id) ? ', has problems' : ''}`}
+                    aria-label={`${u.name}, ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${fmt(free)} ${unitWord()} free${errorShelfIds.has(s.id) ? ', has problems' : ''}`}
                     onClick={(e) => {
                       // A mouse click should not leave focus parked here: the shelf shortcuts stay live.
                       if (e.detail > 0) e.currentTarget.blur();
@@ -99,7 +102,7 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                         onOpen(s.id);
                       }
                     }}>
-                    <title>{`${u.name} › ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${fmt(free)}″ free`}</title>
+                    <title>{`${u.name} › ${s.name}: ${n} thing${n === 1 ? '' : 's'}, ${len(free)} free`}</title>
                     <rect x={0} y={top * k} width={W} height={(s.h + BOARD) * k} fill="transparent" />
                     <g transform={`translate(${CODE_W} 0) scale(${k})`}>
                       <rect x={POST} y={top} width={s.w} height={s.h}

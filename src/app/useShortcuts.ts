@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { duplicate, nudge, type OpResult } from '../model/ops';
+import { fromUnits } from '../model/units';
 import { findBin } from '../model/rules';
 import type { SizedLayout, Selection } from '../model/types';
 import { useLatest } from '../state/useLatest';
@@ -95,8 +96,8 @@ function onKey(e: KeyboardEvent, s: Shortcuts) {
     e.preventDefault();
     const colId = selection.kind === 'column' ? selection.columnId : findBin(layout, selection.binId)?.ref.column.id;
     if (!colId) return;
-    // Shift moves a whole inch; otherwise one snap step.
-    const amount = (e.shiftKey ? 1 : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);
+    // Shift moves a whole inch (or centimetre, when that is the unit shown); otherwise one snap step.
+    const amount = (e.shiftKey ? fromUnits(1) : layout.settings.snap) * (e.key === 'ArrowLeft' ? -1 : 1);
     const r = nudge(layout, colId, amount);
     // Keyed, so a run of nudges is one undo step.
     if (r.ok) s.commit(r.layout, `nudge:${colId}`);

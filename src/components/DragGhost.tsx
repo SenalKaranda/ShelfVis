@@ -1,6 +1,6 @@
 import type { DragUI } from '../app/useDragController';
 import { findShelf } from '../model/rules';
-import { fmt } from '../model/units';
+import { len } from '../model/units';
 import type { SizedLayout } from '../model/types';
 
 const pushes = (n: number) => (n ? ` · pushes ${n === 1 ? 'its neighbour' : `${n} neighbours`} aside` : '');
@@ -22,7 +22,7 @@ export function DragGhost({ drag, layout }: { drag: DragUI; layout: SizedLayout 
                 ? `Send to ${target ? `${target.unit.name} › ${target.shelf.code}` : 'shelf'} · hold to open`
                 : drag.result.mode === 'stack'
                   ? 'Stack it here'
-                  : `${fmt(drag.result.x ?? 0)}″ from the left${pushes(drag.result.moves?.length ?? 0)}`}
+                  : `${len(drag.result.x ?? 0)} from the left${pushes(drag.result.moves?.length ?? 0)}`}
       </span>
     </div>
   );

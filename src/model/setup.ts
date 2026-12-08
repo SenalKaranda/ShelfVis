@@ -9,7 +9,7 @@
 import { catalogTwin, codeKey, sameSize, type MyBin } from './bins';
 import { catalogLinesWithCode, groupLabel } from './catalog';
 import { DEFAULT_LAYOUT_NAME, DEFAULT_SETTINGS, layoutName, makeShelf, makeUnit, uid } from './defaults';
-import { defaultSnap, fromUnits, getUnits, len, sizes, unitSymbol } from './units';
+import { defaultSnap, fromUnits, getUnits, len, dims, unitSymbol } from './units';
 import type { Layout } from './types';
 
 /** The most the setup accepts. Generous, but enough to catch a slipped decimal point or feet typed as inches. */
@@ -18,7 +18,7 @@ export const SETUP_LIMITS = { units: 20, tiers: 12, w: 240, d: 96, h: 120 } as c
 const SETUP_LIMITS_CM = { w: 600, d: 240, h: 300 } as const;
 
 /** The largest width, depth or height the setup accepts, in inches like every length: round in the unit in force. */
-export const setupLimit = (side: 'w' | 'd' | 'h'): number => (getUnits() === 'cm' ? fromUnits(SETUP_LIMITS_CM[side]) : SETUP_LIMITS[side]);
+const setupLimit = (side: 'w' | 'd' | 'h'): number => (getUnits() === 'cm' ? fromUnits(SETUP_LIMITS_CM[side]) : SETUP_LIMITS[side]);
 
 /**
  * The shelving as described so far. A measurement is null until it has been typed in: the setup
@@ -102,7 +102,7 @@ export interface BinRowProblem {
   unfinished: boolean;
 }
 
-const sizesOf = (t: Pick<MyBin, 'w' | 'd' | 'h'>) => `${sizes([t.w, t.d, t.h])}${unitSymbol() === 'in' ? '″' : ' cm'}`;
+const sizesOf = (t: Pick<MyBin, 'w' | 'd' | 'h'>) => `${dims([t.w, t.d, t.h])}${unitSymbol() === 'in' ? '″' : ' cm'}`;
 
 /**
  * What stops each row of the setup's bins step from being used, by row id: no code, a code

@@ -2,7 +2,7 @@ import { Pencil, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { StartDrag } from '../app/useDragController';
 import type { LibraryEntry } from '../model/library';
-import { fmt } from '../model/units';
+import { fmt, len, unitWord } from '../model/units';
 import type { BinType } from '../model/types';
 import { binCard, type BinCount } from './binCard';
 import { BinGlyph } from './ui';
@@ -121,8 +121,8 @@ export function CustomPanel(p: Props) {
                       }}
                       // A real click handler, so mouse, Enter/Space and assistive tech all place it the same way.
                       onClick={() => p.onPlace(e)}
-                      aria-label={`Place ${e.label}: ${fmt(e.w)} by ${fmt(e.d)} by ${fmt(e.h)} inches`}
-                      title={`${e.label}\n${fmt(e.w)}″ wide × ${fmt(e.d)}″ deep × ${fmt(e.h)}″ tall\nClick to put one on this shelf, or drag it where you want it.\n${COPIES}`}
+                      aria-label={`Place ${e.label}: ${fmt(e.w)} by ${fmt(e.d)} by ${fmt(e.h)} ${unitWord()}`}
+                      title={`${e.label}\n${len(e.w)} wide × ${len(e.d)} deep × ${len(e.h)} tall\nClick to put one on this shelf, or drag it where you want it.\n${COPIES}`}
                     >
                       <span className="dot" style={{ background: e.color }} />
                       <span className="custom-name">{e.label}</span>

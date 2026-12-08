@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { blurActive } from '../app/focus';
 import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
 import { columnDims, showsIds, sortedColumns, typeOf, usableHeight, type DropResult } from '../model/rules';
-import { fmt } from '../model/units';
+import { fmt, len, fromUnits, rulerSteps, toUnits } from '../model/units';
 import type { SizedLayout, Selection, Shelf } from '../model/types';
 import { ColumnFront, FONT, HatchDefs, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { emWidth } from '../render/text';
@@ -370,9 +370,16 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   };
 
   // ticks for the ruler
+  // The ruler counts in the unit in force: `one` is that unit in inches, which is what the drawing is in.
+  const one = fromUnits(1);
+  const ruler = rulerSteps(scale * one);
+  const end = Math.floor(toUnits(shelf.w) + 1e-6);
   const ticks: number[] = [];
-  for (let i = 0; i <= Math.floor(shelf.w); i++) ticks.push(i);
-  const end = Math.floor(shelf.w);
+  for (let i = 0; i <= end; i += ruler.tick) ticks.push(i);
+  if (ticks[ticks.length - 1] !== end) ticks.push(end);
+  /** Half-way marks, where half a step is a whole number of small marks (5 in 10, 25 in 50; not in 5 or 25). */
+  const half = ruler.label % 2 === 0 && (ruler.label / 2) % ruler.tick === 0 ? ruler.label / 2 : 0;
+  const rulerLabel = (i: number) => (one === 1 ? `${i}″` : `${i} cm`);
 
   const selectedColId =
     p.selection?.kind === 'column'
@@ -423,9 +430,9 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                 <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.floorY - usable} y2={g.floorY - usable} stroke={th.guide} strokeWidth={1 * u} strokeDasharray={`${5 * u} ${4 * u}`} />
                 {/* Written once: on the board above when the line sits right under it, else just over the line. */}
                 {!shelf.open && headroomPx < 15 ? (
-                  boardPx >= 13 && <Txt x={g.x0 + shelf.w - 6 * u} y={g.topY - BOARD / 2} s={`max stack ${fmt(usable)}″`} size={text} anchor="end" fill={th.boardTextDim} />
+                  boardPx >= 13 && <Txt x={g.x0 + shelf.w - 6 * u} y={g.topY - BOARD / 2} s={`max stack ${len(usable)}`} size={text} anchor="end" fill={th.boardTextDim} />
                 ) : (
-                  <Txt x={g.x0 + shelf.w - 6 * u} y={g.floorY - usable - 8 * u} s={`max stack ${fmt(usable)}″`} size={text} anchor="end" fill={th.inkDim} />
+                  <Txt x={g.x0 + shelf.w - 6 * u} y={g.floorY - usable - 8 * u} s={`max stack ${len(usable)}`} size={text} anchor="end" fill={th.inkDim} />
                 )}
               </g>
             )}
@@ -438,14 +445,14 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
             {/* ruler */}
             <g style={{ pointerEvents: 'none' }} data-ruler="">
               {ticks.map((i) => {
-                const major = i % 10 === 0;
-                const mid = i % 5 === 0;
-                if (!major && !mid && scale < 7) return null;
-                const len = (major ? 8 : mid ? 6 : 3.5) * u;
-                return <line key={i} x1={g.x0 + i} x2={g.x0 + i} y1={g.rulerY + 2 * u} y2={g.rulerY + 2 * u + len} stroke={th.inkDim} strokeWidth={(major ? 1 : 0.75) * u} opacity={major ? 0.9 : 0.6} />;
+                const major = i % ruler.label === 0;
+                const mid = half > 0 && i % half === 0;
+                if (!major && !mid && scale * one * ruler.tick < 7 && one === 1) return null;
+                const tall = (major ? 8 : mid ? 6 : 3.5) * u;
+                return <line key={i} x1={g.x0 + i * one} x2={g.x0 + i * one} y1={g.rulerY + 2 * u} y2={g.rulerY + 2 * u + tall} stroke={th.inkDim} strokeWidth={(major ? 1 : 0.75) * u} opacity={major ? 0.9 : 0.6} />;
               })}
-              {ticks.filter((i) => i === end || (i % 10 === 0 && (end - i) * scale > 30)).map((i) => (
-                <Txt key={i} x={g.x0 + i} y={g.rulerY + 19 * u} s={`${i}″`} size={text} anchor="middle" fill={th.inkDim} />
+              {ticks.filter((i) => i === end || (i % ruler.label === 0 && (end - i) * one * scale > (one === 1 ? 30 : 48))).map((i) => (
+                <Txt key={i} x={g.x0 + i * one} y={g.rulerY + 19 * u} s={rulerLabel(i)} size={text} anchor="middle" fill={th.inkDim} />
               ))}
             </g>
 
@@ -469,7 +476,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
               <g data-depth-strip="">
                 <Txt x={g.x0} y={g.stripTop - (PX.stripCaption / 2 + 1) * u} s="DEPTH" size={text} weight={700} fill={th.inkDim} />
                 <Txt x={g.x0 + (emWidth('DEPTH') * PX.text + 7) * u} y={g.stripTop - (PX.stripCaption / 2 + 1) * u}
-                  s={`↑ back of the shelf, ${fmt(shelf.d)}″ deep`} size={text} fill={th.inkDim} />
+                  s={`↑ back of the shelf, ${len(shelf.d)} deep`} size={text} fill={th.inkDim} />
                 <rect x={g.x0} y={g.stripTop} width={shelf.w} height={stripH} fill={th.plan} />
                 <line x1={g.x0} x2={g.x0 + shelf.w} y1={g.stripTop} y2={g.stripTop} stroke={th.frame} strokeWidth={2 * u} />
                 {sortedColumns(shelf).map((c) => {
@@ -483,14 +490,14 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                   const name = c.kind === 'item' ? c.item.label || 'Custom item' : `${typeOf(layout, c).code}${c.bins.length > 1 ? ` ×${c.bins.length}` : ''}`;
                   // The number sits above the bar, in the room left behind it, or inside when the bar reaches the back.
                   const inside = (stripH - h) * scale < PX.text + 4;
-                  const full = `${fmt(d.d)}″`;
+                  const full = len(d.d);
                   const fits = (s: string) => emWidth(s) * text <= d.w - 4 * u;
                   const number = fits(full) ? full : fits(fmt(d.d)) ? fmt(d.d) : '';
                   return (
                     <g key={c.id} data-depth-col={c.id} data-too-deep={deep ? '' : undefined} opacity={fadedIds.has(c.id) ? 0.3 : 1}>
                       <title>{deep
-                        ? `${name}: ${fmt(d.d)}″ deep — ${fmt(d.d - shelf.d)}″ too deep for this shelf`
-                        : `${name}: ${fmt(d.d)}″ deep — ${fmt(shelf.d - d.d)}″ left behind it`}</title>
+                        ? `${name}: ${len(d.d)} deep — ${len(d.d - shelf.d)} too deep for this shelf`
+                        : `${name}: ${len(d.d)} deep — ${len(shelf.d - d.d)} left behind it`}</title>
                       <rect x={x} y={y} width={d.w} height={h} rx={Math.min(2 * u, h / 2)} fill={deep ? mix(th.error, th.plan, 0.72) : k.body}
                         stroke={sel ? th.select : deep ? th.error : k.stroke} strokeWidth={(sel ? 2 : deep ? 1.5 : 1) * u} />
                       {!deep && <rect x={x} y={g.stripBottom - 2.5 * u} width={d.w} height={2.5 * u} fill={k.mouth} opacity={0.9} />}

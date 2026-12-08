@@ -46,10 +46,12 @@ export const SHELVING_PRESETS: readonly ShelvingPreset[] = [
   shelving('garage', 42, 18),
 ];
 
+/** A preset's size in whole centimetres, "122 × 61": it is a nominal size, so tenths would claim too much. */
+export const presetCm = (p: ShelvingPreset): string => `${Math.round(p.w * 2.54)} × ${Math.round(p.d * 2.54)}`;
+
 /**
  * What a preset is called in each unit. The name is the product's, which is sold by its size in
- * inches everywhere; someone who measures in centimetres is told what that comes to, in whole
- * centimetres (it is a nominal size): "Wire shelving 48 × 24 in (122 × 61 cm)".
+ * inches everywhere; someone who measures in centimetres is told what that comes to:
+ * "Wire shelving 48 × 24 in (122 × 61 cm)".
  */
-export const presetLabel = (p: ShelvingPreset, units: Units): string =>
-  units === 'cm' ? `${p.name} in (${Math.round(p.w * 2.54)} × ${Math.round(p.d * 2.54)} cm)` : p.name;
+export const presetLabel = (p: ShelvingPreset, units: Units): string => (units === 'cm' ? `${p.name} in (${presetCm(p)} cm)` : p.name);

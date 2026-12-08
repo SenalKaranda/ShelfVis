@@ -1,7 +1,7 @@
 import { Eraser, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { clearShelf, isTopShelf, updateShelf } from '../model/ops';
-import { fmt } from '../model/units';
+import { fmt, unitSymbol, unitWord } from '../model/units';
 import type { Shelf } from '../model/types';
 import type { Api } from './Inspector';
 import { LengthField } from './ui';
@@ -44,9 +44,9 @@ export function ShelfSettings({ api, shelf }: { api: Api; shelf: Shelf }) {
   return (
     <div className="shelf-settings" ref={wrapRef}>
       <button ref={buttonRef} className={'chip-stat chip-btn' + (open ? ' on' : '')} onClick={() => setOpen((o) => !o)}
-        aria-haspopup="dialog" aria-expanded={open} aria-label={`Shelf settings: ${fmt(s.w)} by ${fmt(s.d)} by ${fmt(s.h)} inches`}
+        aria-haspopup="dialog" aria-expanded={open} aria-label={`Shelf settings: ${fmt(s.w)} by ${fmt(s.d)} by ${fmt(s.h)} ${unitWord()}`}
         title="Width × depth × clear height. Click to change this shelf.">
-        <Settings2 size={13} /> {fmt(s.w)} × {fmt(s.d)} × {fmt(s.h)} in
+        <Settings2 size={13} /> {fmt(s.w)} × {fmt(s.d)} × {fmt(s.h)} {unitSymbol()}
       </button>
       {open && (
         <div className="popover" role="dialog" aria-label="Shelf settings">

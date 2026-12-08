@@ -287,15 +287,17 @@ function csvCell(v: string | number): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+/** A length as a CSV cell: inches as they are stored; centimetres as the app shows them, to a tenth. */
+const csvSize = (n: number | '') => (n === '' || getUnits() === 'in' ? n : fmt(n));
+
 /** One row per bin and item. The first column is the permanent ID, unless the layout shows position codes only. */
 export function exportCSV(layout: SizedLayout): string {
   const ids = showsIds(layout);
-  // The unit is in the headings. Inches are written as they are stored; centimetres as the app shows them, to a tenth.
+  // The unit is in the headings.
   const u = unitSymbol();
-  const size = (n: number | '') => (n === '' || getUnits() === 'in' ? n : fmt(n));
   const head = [...(ids ? ['ID'] : []), 'Location', 'Unit', 'Shelf', 'Column', 'Level (1=bottom)', 'Kind', 'Type', 'Label', 'Contents', 'Notes', `Width (${u})`, `Depth (${u})`, `Height (${u})`, `From left (${u})`];
   const body = rows(layout).map((r) =>
-    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, size(r.w), size(r.d), size(r.h), size(r.x)].map(csvCell).join(','),
+    [...(ids ? [r.id] : []), r.location, r.unit, r.shelf, r.column, r.level, r.kind, r.type, r.label, r.contents, r.notes, csvSize(r.w), csvSize(r.d), csvSize(r.h), csvSize(r.x)].map(csvCell).join(','),
   );
   // The byte-order mark makes Excel read the file as UTF-8 (accents, ″, × …).
   return '\uFEFF' + [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';

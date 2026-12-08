@@ -1,11 +1,11 @@
 import { ArrowLeft, ArrowRight, Check, Minus, Plus, Upload, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { readImportFile, summarize, type ImportFile } from '../model/backup';
 import { emptyBin, type MyBin } from '../model/bins';
 import { DEFAULT_LAYOUT_NAME, layoutName } from '../model/defaults';
 import { ImportError } from '../model/migrate';
-import { presetLabel, SHELVING_PRESETS, type ShelvingPreset } from '../model/presets';
-import { fmt, len, sizes, unitWord } from '../model/units';
+import { presetCm, presetLabel, SHELVING_PRESETS, type ShelvingPreset } from '../model/presets';
+import { fmt, len, dims, unitWord } from '../model/units';
 import {
   binProblems, binRowNote, blankDraft, buildRoom, freeName, isNewSize, SETUP_LIMITS, shelvingProblems, tidyRows, tierHeights, withPerTier, withTiers,
   type RoomDraft, type ShelvingField,
@@ -15,7 +15,7 @@ import { useLatest } from '../state/useLatest';
 import { useUnits } from '../state/useUnits';
 import { BackupContents, ResizedNote } from './BackupContents';
 import { BinTypeTable } from './BinTypeTable';
-import { LengthField, TextField, UnitSwitch, useFormValidity } from './ui';
+import { Affiliation, LengthField, TextField, UnitSwitch, useFormValidity } from './ui';
 
 const STEPS = ['Shelving', 'Bins', 'Your data'] as const;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -42,6 +42,8 @@ export function SetupScreen(p: {
   /** A backup file (or a single layout) to start from instead (`first` only). */
   onRestore?: (file: ImportFile) => void;
   onClose?: () => void;
+  /** Something to say above the setup (that this is a phone): part of the page, so it covers none of it. */
+  notice?: ReactNode;
 }) {
   const first = p.mode === 'first';
   /** Inches or centimetres: everything below is written, read and checked in it. */
@@ -167,6 +169,7 @@ export function SetupScreen(p: {
 
   return (
     <div className={'setup' + (first ? '' : ' setup-again')} ref={root} tabIndex={-1} role={first ? 'main' : 'dialog'} aria-modal={first ? undefined : true} aria-label={title}>
+      {p.notice}
       <div className="setup-page">
         <header className="setup-head">
           <div className="brand">
@@ -234,7 +237,7 @@ export function SetupScreen(p: {
                   <div className="setup-q">
                     <h2>How many shelving units?</h2>
                     <div className="setup-fields setup-inline">
-                      <Stepper label="Shelving units" bare value={draft.units} min={1} max={SETUP_LIMITS.units} onChange={(units) => set({ ...draftRef.current, units })} />
+                      <Stepper label="Shelving units" bare value={draft.units} min={1} max={SETUP_LIMITS.units} onChange={(n) => set({ ...draftRef.current, units: n })} />
                       <p className="hint">They all start out the same. Make one different later in Setup → Rack &amp; shelves.</p>
                     </div>
                   </div>
@@ -247,7 +250,7 @@ export function SetupScreen(p: {
                           <span className="size-kind">{kind === 'wire' ? 'Wire shelving' : 'Steel garage shelving'}</span>
                           {SHELVING_PRESETS.filter((s) => s.kind === kind).map((s) => (
                             <button key={s.id} type="button" className={'chip-choice' + (size === s.id ? ' on' : '')} aria-pressed={size === s.id} aria-label={presetLabel(s, units)} title={presetLabel(s, units)} onClick={() => pickSize(s)}>
-                              {s.w} × {s.d}{units === 'cm' && <span className="chip-alt"> in · {sizes([s.w, s.d])} cm</span>}
+                              {s.w} × {s.d}{units === 'cm' && <span className="chip-alt"> in · {presetCm(s)} cm</span>}
                             </button>
                           ))}
                         </div>
@@ -371,7 +374,7 @@ export function SetupScreen(p: {
                   <h2>{first ? 'Your room' : 'The new layout'}</h2>
                   <TextField label="Name" value={name} onChange={setName} placeholder={DEFAULT_LAYOUT_NAME} />
                   <ul className="summary-list">
-                    <li>{plural(draft.units, 'unit')}, {sizes([draft.w ?? 0, draft.d ?? 0])}{units === 'cm' ? ' cm' : '″'}</li>
+                    <li>{plural(draft.units, 'unit')}, {dims([draft.w ?? 0, draft.d ?? 0])}{units === 'cm' ? ' cm' : '″'}</li>
                     <li>
                       {plural(draft.tiers, 'tier')}{' '}
                       ({new Set(heights).size === 1 ? `${len(heights[0] ?? 0)} clear` : `${heights.map((h) => fmt(h ?? 0)).reverse().join(', ')}${units === 'cm' ? ' cm' : '″'} clear, highest first`})
@@ -410,6 +413,7 @@ export function SetupScreen(p: {
             </footer>
           </>
         )}
+        <Affiliation />
       </div>
     </div>
   );

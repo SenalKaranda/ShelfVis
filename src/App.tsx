@@ -20,6 +20,7 @@ import { Inspector, inspects, type Api, type BinsApi } from './components/Inspec
 import {
   BinSizeModal, BinsModal, ConfirmModal, ExportModal, HelpModal, ItemModal, LayoutsModal, ProblemList, RackModal, SettingsModal, type ConfirmSpec,
 } from './components/Modals';
+import { PhoneNotice } from './components/PhoneNotice';
 import { PrintView } from './components/PrintView';
 import { Rail, type RailHandle } from './components/Rail';
 import { SetupScreen } from './components/SetupScreen';
@@ -27,7 +28,7 @@ import type { MiniDrop } from './components/RoomMap';
 import { ShelfSettings } from './components/ShelfSettings';
 import { ShelfStage, type StageHandle } from './components/ShelfStage';
 import { Toasts } from './components/Toasts';
-import { Menu } from './components/ui';
+import { Menu, UnitSwitch } from './components/ui';
 import { addFromBackup, exportBackup, replaceWithBackup, takeLayout, type ImportFile, type ParsedBackup, type Preferences } from './model/backup';
 import { addSize, adoptTypes, binTypes, binUsage, usedTypes, type BinRegistry, type MyBin } from './model/bins';
 import { layoutName } from './model/defaults';
@@ -38,7 +39,7 @@ import {
   countBins, errorColumnIds, findBin, findShelf, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
   type DragPayload,
 } from './model/rules';
-import { fmt } from './model/units';
+import { len, setUnits, type Units } from './model/units';
 import type { CatalogLine } from './model/catalog';
 import { sized } from './model/sized';
 import { clearNotice, loadEverything, originalAsBackup, readNotice, readSkipped, type BinsNotice } from './model/storage';
@@ -48,8 +49,10 @@ import { useBackupState } from './state/useBackupState';
 import { useBins } from './state/useBins';
 import { useLatest } from './state/useLatest';
 import { useLibrary } from './state/useLibrary';
+import { usePhone } from './state/usePhone';
 import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
+import { useUnits } from './state/useUnits';
 
 type ModalKind = 'bins' | 'bin' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
 
@@ -71,6 +74,8 @@ export default function App() {
    */
   const [setup, setSetup] = useState<'first' | 'again' | null>(st.firstRun ? 'first' : null);
   const theme = useTheme();
+  /** Inches or centimetres, for the whole app. Reading it here redraws everything when it changes. */
+  const units = useUnits();
   const { layout } = st;
   const nav = useNavigation(layout);
   const { shelfId, selection } = nav;
@@ -87,6 +92,9 @@ export default function App() {
     setHints((h) => (h[hint] ? h : { ...h, [hint]: true }));
     markHintSeen(hint);
   }, []);
+  /** On a phone, until "Continue anyway": the notice that this is made for a larger screen. */
+  const phone = usePhone();
+  const phoneNotice = phone && !hints.phone ? <PhoneNotice onDismiss={() => learned('phone')} /> : null;
   const [zoom, setZoom] = useState(1);
   /** The place in the stage header where the stage shows its overview. */
   const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
@@ -147,9 +155,9 @@ export default function App() {
 
   const current = shelfId ? findShelf(layout, shelfId) : null;
 
-  useEffect(() => saveView({ shelfId, depth, add: addGroups }), [shelfId, depth, addGroups]);
+  useEffect(() => saveView({ shelfId, depth, add: addGroups, units }), [shelfId, depth, addGroups, units]);
 
-  const problems = useMemo(() => validateLayout(layout), [layout]);
+  const problems = useMemo(() => problemsIn(layout, units), [layout, units]);
   const errorIds = useMemo(() => errorColumnIds(problems), [problems]);
   const errorShelfIds = useMemo(() => new Set(problems.filter((p) => p.level === 'error' && p.shelfId).map((p) => p.shelfId!)), [problems]);
   const hits = useMemo(() => search(layout, query), [layout, query]);
@@ -397,7 +405,7 @@ export default function App() {
   }
 
   // ------------------------------------------------------------------ backups
-  const preferences = (): Preferences => ({ theme: theme.mode, view: { shelfId, depth }, add: addGroups });
+  const preferences = (): Preferences => ({ theme: theme.mode, view: { shelfId, depth }, add: addGroups, units });
 
   /** Download everything as one file, and note that it was done. Returns the name of the file. */
   function fullBackup(beforeImport = false): string {
@@ -419,6 +427,8 @@ export default function App() {
     theme.set(prefs.theme);
     setDepth(prefs.view.depth);
     if (prefs.add) setAddGroups(prefs.add);
+    // A file from before there was a choice says nothing: the unit stays as it is.
+    if (prefs.units) setUnits(prefs.units);
     if (prefs.view.shelfId) nav.openShelf(prefs.view.shelfId);
   }
 
@@ -517,7 +527,7 @@ export default function App() {
   if (setup === 'first') {
     return (
       <>
-        <SetupScreen mode="first" layouts={[]} mine={bins.registry.mine} onFinish={roomMade} onRestore={restoreFirst} />
+        <SetupScreen mode="first" layouts={[]} mine={bins.registry.mine} notice={phoneNotice} onFinish={roomMade} onRestore={restoreFirst} />
         <Toasts toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -608,6 +618,7 @@ export default function App() {
                 { label: 'Run setup again…', icon: <RotateCcw size={15} />, onClick: () => setSetup('again') },
               ]}
             />
+            <UnitSwitch />
             <Menu
               label="Theme"
               trigger={<ThemeIcon size={16} />}
@@ -623,8 +634,9 @@ export default function App() {
           </div>
         </header>
 
-        {(st.stale || notSaved || st.bootWarning || binsNotice) && (
+        {(st.stale || notSaved || st.bootWarning || binsNotice || phoneNotice) && (
           <div className="banners" role="status">
+            {phoneNotice}
             {binsNotice && (
               <BinsNoticeBanner
                 notice={binsNotice}
@@ -683,7 +695,7 @@ export default function App() {
               </div>
               <div className="stage-meta">
                 <ShelfSettings api={api} shelf={current.shelf} />
-                <span className="chip-stat" title={`Width you can still use on this shelf${gapNote(layout)}`}>{fmt(free)}″ free</span>
+                <span className="chip-stat" title={`Width you can still use on this shelf${gapNote(layout)}`}>{len(free)} free</span>
                 {shelfErrors > 0 && (
                   <button className="chip-stat chip-btn bad" onClick={showProblems} title="Show the problems">
                     <CircleAlert size={13} /> {shelfErrors} problem{shelfErrors === 1 ? '' : 's'}
@@ -821,6 +833,9 @@ export default function App() {
 }
 
 const EMPTY = new Set<string>();
+
+/** The problems of a layout, as worded in `_units`: the unit in force (units.ts), named here so that they are worked out again when it changes. */
+const problemsIn = (layout: SizedLayout, _units: Units) => validateLayout(layout);
 const ZOOMS = [1, 1.5, 2, 3];
 
 /** The stack or item column a selection is (in). */

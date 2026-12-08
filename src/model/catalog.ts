@@ -131,3 +131,12 @@ export function catalogLinesWithCode(code: string): CatalogLine[] {
 export const LEGACY_READYSPACE: Readonly<Record<string, string>> = {
   'bt-xl': 'rs-xl', 'bt-l': 'rs-l', 'bt-mw': 'rs-mw', 'bt-mt': 'rs-mt', 'bt-m': 'rs-m', 'bt-s': 'rs-s', 'bt-xs': 'rs-xs',
 };
+
+/**
+ * Who ShelfVis is not: said wherever the makers' names are shown. The names are read from the
+ * catalog, so a line added to it is named here too. It says nothing about who owns which name.
+ */
+export const AFFILIATION =
+  'ShelfVis is an independent tool, not affiliated with or endorsed by any of the makers named in it. ' +
+  `Brand and product names (${CATALOG.map((line) => line.label).join(', ')}) belong to their owners. ` +
+  'Sizes come from the makers’ published specifications; measure before you buy.';

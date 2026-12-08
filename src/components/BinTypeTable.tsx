@@ -1,7 +1,7 @@
 import { Copy, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { MyBin } from '../model/bins';
-import { fmt } from '../model/units';
+import { len } from '../model/units';
 import { LengthField, MiniBin } from './ui';
 
 /** A row of the table: a size, and how many of it are owned where that is shown. */
@@ -56,7 +56,7 @@ export function BinTypeTable(p: {
   /** A width, depth or height field. */
   const dim = (t: BinRow, k: 'w' | 'd' | 'h', what: 'width' | 'depth' | 'height') =>
     p.fixed ? (
-      <span className="fixed-size">{fmt(t[k])}″</span>
+      <span className="fixed-size">{len(t[k])}</span>
     ) : (
       <LengthField name={what[0].toUpperCase() + what.slice(1)} value={p.blanks && !(t[k] > 0) ? null : t[k]} allowEmpty={p.blanks} onEmpty={() => p.onChange?.(t, { [k]: 0 }, `${t.code} ${what}`)}
         onCommit={(v) => p.onChange?.(t, { [k]: v }, `${t.code} ${what}`)} onValidity={p.onValidity?.(`${t.id}:${k}`)}
@@ -105,7 +105,7 @@ export function BinTypeTable(p: {
                 {full && (
                   <>
                     <td>
-                      {p.fixed ? <span className="fixed-size">{fmt(t.overlap)}″</span> : (
+                      {p.fixed ? <span className="fixed-size">{len(t.overlap)}</span> : (
                         <LengthField name="Stack overlap" value={t.overlap} allowZero onCommit={(overlap) => p.onChange?.(t, { overlap }, `${t.code} stack overlap`)} width={84} />
                       )}
                     </td>

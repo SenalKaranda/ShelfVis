@@ -1,7 +1,8 @@
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { AFFILIATION } from '../model/catalog';
 import { PALETTE } from '../model/defaults';
-import { fmt, readLength, setUnits, unitSymbol } from '../model/units';
+import { fmt, fromUnits, len, readLength, setUnits, unitSymbol } from '../model/units';
 import { useLatest } from '../state/useLatest';
 import { useUnits } from '../state/useUnits';
 
@@ -136,7 +137,9 @@ export function LengthField(p: {
     const v = p.integer ? (/^\d+$/.test(text.trim()) ? Number(text.trim()) : null) : readLength(text, p.value, units);
     if (v === null) return fail(p.integer ? 'Whole number' : units === 'cm' ? 'e.g. 37.5 or 375 mm' : 'e.g. 14.75 or 14 3/4');
     if (p.allowZero ? v < 0 : v <= 0) return fail(p.allowZero ? 'Must be ≥ 0' : 'Must be > 0');
-    if (v > 2000) return fail('Too large');
+    // Nothing here is 50 m long: a slipped decimal point, or the wrong unit. The limit is round in the unit shown.
+    const most = p.integer ? 2000 : fromUnits(units === 'cm' ? 5000 : 2000, units);
+    if (v > most + 1e-9) return fail(p.integer ? 'Too large' : `At most ${len(most, units)}`);
     fail(null);
     setText(show(v));
     if (v !== p.value) {
@@ -200,12 +203,19 @@ export function UnitSwitch({ words, labelledBy }: { words?: boolean; labelledBy?
     <div className={'seg-radio unit-switch' + (words ? '' : ' compact')} role="radiogroup" aria-label={labelledBy ? undefined : 'Units'} aria-labelledby={labelledBy}>
       {([['in', 'Inches'], ['cm', 'Centimetres']] as const).map(([u, word]) => (
         <label key={u} className={units === u ? 'on' : ''} title={words ? undefined : `Show and type sizes in ${word.toLowerCase()}`}>
-          <input type="radio" name={name} checked={units === u} onChange={() => setUnits(u)} aria-label={word} />
+          <input type="radio" name={name} checked={units === u} onChange={() => setUnits(u)} aria-label={word}
+            // Chosen with the mouse, it gives focus back, so the shelf's plain-key shortcuts go on working.
+            onClick={(e) => e.detail > 0 && e.currentTarget.blur()} />
           {words ? word : u}
         </label>
       ))}
     </div>
   );
+}
+
+/** The small print about the makers whose sizes are built in (catalog.ts). */
+export function Affiliation() {
+  return <p className="affiliation">{AFFILIATION}</p>;
 }
 
 /**

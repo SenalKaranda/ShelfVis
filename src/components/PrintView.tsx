@@ -3,7 +3,7 @@ import { RackDrawing } from '../render/RackDrawing';
 import type { VisualScope } from '../render/download';
 import { layoutName } from '../model/defaults';
 import { countBins, errorColumnIds, getType, locationCode, showsIds, sortedColumns, typeOf, validateLayout } from '../model/rules';
-import { fmt } from '../model/units';
+import { fmt, lenText, unitWord } from '../model/units';
 import type { Column, SizedLayout } from '../model/types';
 
 /** Column headings of the location tables; the ID column is there only when the layout shows IDs. */
@@ -56,7 +56,7 @@ export function PrintView({ layout, scope }: { layout: SizedLayout; scope: Visua
         const geo = computeGeometry(layout, [u.id], false);
         return (
           <section className="print-page" key={u.id}>
-            <h1>{u.name} <span className="muted">· {layoutName(layout)} · {new Date().toLocaleDateString()}</span></h1>
+            <h1>{u.name} <span className="muted">· {layoutName(layout)} · {new Date().toLocaleDateString()} · sizes in {unitWord()}</span></h1>
             <div className="print-drawing">
               <RackDrawing layout={layout} geo={geo} errorIds={errorIds} />
             </div>
@@ -64,7 +64,7 @@ export function PrintView({ layout, scope }: { layout: SizedLayout; scope: Visua
               <Heads layout={layout} />
               {u.shelves.map((s) => (
                 <tbody key={s.id}>
-                  <tr className="shelf-row"><th colSpan={showsIds(layout) ? 5 : 4}>{s.name} ({s.code}) · {fmt(s.w)}×{fmt(s.d)}×{fmt(s.h)}"{s.columns.length ? '' : ' · empty'}</th></tr>
+                  <tr className="shelf-row"><th colSpan={showsIds(layout) ? 5 : 4}>{s.name} ({s.code}) · {fmt(s.w)}×{fmt(s.d)}×{lenText(s.h)}{s.columns.length ? '' : ' · empty'}</th></tr>
                   <Rows layout={layout} cols={sortedColumns(s)} />
                 </tbody>
               ))}

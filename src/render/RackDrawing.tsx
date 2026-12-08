@@ -4,7 +4,7 @@
  * data-* attributes; the canvas handles events.
  */
 import { columnDims, freeWidth, showsIds, typeOf, usableHeight } from '../model/rules';
-import { fmt } from '../model/units';
+import { fmt, lenText, unitSymbol } from '../model/units';
 import type { Column, SizedLayout, Selection } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
 import { fitLabel, truncate, type LabelLine } from './text';
@@ -96,7 +96,7 @@ export function ColumnFront({ layout, c, x, floorY, st }: { layout: SizedLayout;
     const above = lines ? '' : truncate(name, (it.w - 0.2) / min);
     return (
       <g data-col-id={c.id} style={{ cursor: 'grab' }} opacity={st.fadedIds?.has(c.id) ? 0.3 : 1}>
-        <title>{`${st.ids ? `${it.ref} · ` : ''}${it.label} — custom item ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)} in`}</title>
+        <title>{`${st.ids ? `${it.ref} · ` : ''}${it.label} — custom item ${fmt(it.w)}×${fmt(it.d)}×${fmt(it.h)} ${unitSymbol()}`}</title>
         <rect x={x} y={y} width={it.w} height={it.h} rx={Math.min(0.45, it.h / 3)} fill={k.body} stroke={k.stroke} strokeWidth={0.1} />
         <rect x={x} y={y} width={it.w} height={it.h} rx={Math.min(0.45, it.h / 3)} fill="url(#hatch)" />
         <rect x={x} y={y} width={strip} height={it.h} rx={0.2} fill={it.color} opacity={0.9} />
@@ -208,13 +208,13 @@ export function RackDrawing(p: DrawingProps) {
                   <Txt x={u.x + (G.GUTTER - 0.4) / 2} y={mid + 1.2} s={fitText(s.name, G.GUTTER - 0.4, 0.75)} size={0.75} anchor="middle" fill={th.inkDim} />
                   <rect x={sg.x0} y={sg.topY} width={s.w} height={s.h} fill={s.open ? th.shelfOpen : th.shelf}
                     stroke={s.open ? th.shelfOpenStroke : 'none'} strokeWidth={0.12} strokeDasharray={s.open ? '0.8 0.5' : undefined} />
-                  {s.open && <Txt x={sg.x0 + 0.6} y={sg.topY + 1} s={`open top · max ${fmt(usable)}" stack`} size={0.8} fill={th.inkDim} />}
+                  {s.open && <Txt x={sg.x0 + 0.6} y={sg.topY + 1} s={`open top · max ${lenText(usable)} stack`} size={0.8} fill={th.inkDim} />}
                   {layout.settings.headroom > 0 && !s.open && (
                     <line x1={sg.x0} x2={sg.x0 + s.w} y1={sg.floorY - usable} y2={sg.floorY - usable} stroke={th.guide} strokeWidth={0.06} strokeDasharray="0.5 0.5" />
                   )}
                   <rect x={u.frameX} y={sg.floorY} width={fw} height={G.BOARD} fill={th.board} />
-                  <Txt x={sg.x0 + 0.4} y={sg.floorY + G.BOARD / 2} s={`${fmt(s.w)} × ${fmt(s.d)} × ${fmt(s.h)} in`} size={0.8} fill={th.boardTextDim} />
-                  <Txt x={sg.x0 + s.w - 0.4} y={sg.floorY + G.BOARD / 2} s={`${fmt(free)}" free`} size={0.85} anchor="end" weight={700} fill={th.boardText} />
+                  <Txt x={sg.x0 + 0.4} y={sg.floorY + G.BOARD / 2} s={`${fmt(s.w)} × ${fmt(s.d)} × ${fmt(s.h)} ${unitSymbol()}`} size={0.8} fill={th.boardTextDim} />
+                  <Txt x={sg.x0 + s.w - 0.4} y={sg.floorY + G.BOARD / 2} s={`${lenText(free)} free`} size={0.85} anchor="end" weight={700} fill={th.boardText} />
                   {s.columns.map((c) => <ColumnFront key={c.id} layout={layout} c={c} x={sg.x0 + c.x} floorY={sg.floorY} st={st} />)}
                 </g>
               );

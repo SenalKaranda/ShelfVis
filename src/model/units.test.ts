@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  defaultSnap, fmt, fromUnits, getUnits, len, lenText, localeUnits, parseLength, parseUnits, readLength, rulerSteps, setUnits, sizes, snapSteps, subscribeUnits, unitSymbol,
+  defaultSnap, fmt, fromUnits, getUnits, len, lenText, localeUnits, parseLength, parseUnits, readLength, rulerSteps, setUnits, dims, snapSteps, subscribeUnits, unitSymbol,
   unitWord, type Units,
 } from './units';
 
@@ -60,8 +60,8 @@ describe('showing a length', () => {
   it('with its unit: ″ or cm on screen, " or cm in plain text', () => {
     expect([len(14.75, 'in'), lenText(14.75, 'in')]).toEqual(['14.75″', '14.75"']);
     expect([len(16.5, 'cm'), lenText(16.5, 'cm')]).toEqual(['41.9 cm', '41.9 cm']);
-    expect(sizes([16.5, 18, 11], '×', 'cm')).toBe('41.9×45.7×27.9');
-    expect(sizes([16.5, 14.75, 7], ' × ', 'in')).toBe('16.5 × 14.75 × 7');
+    expect(dims([16.5, 18, 11], '×', 'cm')).toBe('41.9×45.7×27.9');
+    expect(dims([16.5, 14.75, 7], ' × ', 'in')).toBe('16.5 × 14.75 × 7');
     expect([unitSymbol('in'), unitWord('in'), unitSymbol('cm'), unitWord('cm')]).toEqual(['in', 'inches', 'cm', 'centimetres']);
   });
   it('follows the unit in force, and tells whoever is listening when it changes', () => {

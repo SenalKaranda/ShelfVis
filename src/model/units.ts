@@ -68,7 +68,7 @@ export const len = (n: number, units: Units = current): string => (units === 'cm
 export const lenText = (n: number, units: Units = current): string => (units === 'cm' ? `${fmt(n, units)} cm` : `${fmt(n, units)}"`);
 
 /** Several lengths that share one unit: "16.5 × 14.75 × 7" (`by` is what goes between them). */
-export const sizes = (ns: ReadonlyArray<number>, by = ' × ', units: Units = current): string => ns.map((n) => fmt(n, units)).join(by);
+export const dims = (ns: ReadonlyArray<number>, by = ' × ', units: Units = current): string => ns.map((n) => fmt(n, units)).join(by);
 
 /** The unit's symbol, for after a size or beside a field: "in" or "cm". */
 export const unitSymbol = (units: Units = current): string => units;

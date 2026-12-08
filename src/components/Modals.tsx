@@ -1,3 +1,4 @@
+import { fromUnits, getUnits, len, lenText, snapSteps, unitSymbol, unitWord } from '../model/units';
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ParsedBackup } from '../model/backup';
@@ -15,7 +16,7 @@ import type { BackupStatus } from '../state/useBackupState';
 import { BackupPane } from './BackupPane';
 import { BinTypeTable, cleanCode, type BinRow } from './BinTypeTable';
 import type { Api } from './Inspector';
-import { LengthField, MiniBin, Modal, Swatches, TextField, useFormValidity } from './ui';
+import { LengthField, MiniBin, Modal, Swatches, TextField, useFormValidity, Affiliation } from './ui';
 
 // ---------------------------------------------------------------------------
 // Confirm
@@ -123,7 +124,7 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
         )}
         <button className="btn add-bin" onClick={add}><Plus size={15} /> Add a bin</button>
         <p className="hint">
-          Use the <b>outside</b> size, including rims and lips. Width = across the front opening, depth = front to back. Fractions are fine (<code>14 3/4</code>).
+          Use the <b>outside</b> size, including rims and lips. Width = across the front opening, depth = front to back. {getUnits() === 'cm' ? <>Sizes are in centimetres; millimetres work too (<code>375 mm</code>).</> : <>Fractions are fine (<code>14 3/4</code>).</>}
           <b> Stack overlap</b>: how far each bin sinks into the one below when stacked (0 if they sit fully on top).
           Changing a size changes it in every layout that uses it.
         </p>
@@ -136,6 +137,7 @@ export function BinsModal({ api, focus, onClose }: { api: Api; focus?: string | 
         </section>
       ))}
       <p className="hint">Built-in sizes cannot be changed. If your bin measures differently, <b>Copy to Custom bins</b> and correct the copy.</p>
+      <Affiliation />
     </Modal>
   );
 }
@@ -239,7 +241,7 @@ export function BinSizeModal({ api, onClose }: { api: Api; onClose: () => void }
       </div>
       {note && !codeSaid && <p className="bin-quick-note" role="status">{note}</p>}
       <p className="hint">
-        The <b>outside</b> size in inches, rims and lips included: width across the front opening, depth front to back. Fractions are fine (<code>14 3/4</code>).
+        The <b>outside</b> size in {unitWord()}, rims and lips included: width across the front opening, depth front to back. {getUnits() === 'cm' ? <>Millimetres work too (<code>375 mm</code>).</> : <>Fractions are fine (<code>14 3/4</code>).</>}
       </p>
       <p className="hint bin-quick-colour">
         <MiniBin color={color} w={bin.w || 12} h={bin.h || 8} />
@@ -296,7 +298,7 @@ export function RackModal({ api, onClose, confirm }: { api: Api; onClose: () => 
                 }}><Trash2 size={16} /></button>
             </header>
             <table className="edit-table compact">
-              <thead><tr><th>Name</th><th>Code</th><th>W</th><th>D</th><th>Clear H</th><th title="Open top: nothing above it. Only the top shelf of a unit can be open.">Open</th><th></th></tr></thead>
+              <thead><tr><th>Name</th><th>Code</th><th>W ({unitSymbol()})</th><th>D ({unitSymbol()})</th><th>Clear H ({unitSymbol()})</th><th title="Open top: nothing above it. Only the top shelf of a unit can be open.">Open</th><th></th></tr></thead>
               <tbody>
                 {u.shelves.map((s, i) => (
                   <tr key={s.id}>
@@ -355,8 +357,17 @@ export function SettingsModal({ api, onClose }: { api: Api; onClose: () => void 
         <p className="hint">Side-to-side space kept between stacks and items so you can grab them. 0 = neighbours can touch.</p>
         <LengthField label="Headroom above stacks" value={s.headroom} allowZero onCommit={(headroom) => set({ headroom }, 'headroom')} />
         <p className="hint">Space kept free above the tallest stack, so you can lift the top bin out. 0 = stacks can reach the shelf above. Above 0, a dashed line on each shelf shows the limit; it must be less than your shortest shelf.</p>
-        <LengthField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
-        <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within 1". Dropped on a spot that is taken, a thing pushes its neighbours aside if the shelf has room for them all.</p>
+        <div className="snap-field">
+          <LengthField label="Drag snapping" value={s.snap} onCommit={(snap) => set({ snap }, 'snap')} />
+          <div className="snap-steps" role="group" aria-label="Common steps">
+            {snapSteps().map((step) => (
+              <button key={step} type="button" className={'chip-choice' + (Math.abs(s.snap - step) < 1e-9 ? ' on' : '')} aria-pressed={Math.abs(s.snap - step) < 1e-9} onClick={() => set({ snap: step }, 'snap')}>
+                {len(step)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="hint">Positions snap to this step while dragging. Things also snap to a neighbour's edge when within {lenText(1)}. Dropped on a spot that is taken, a thing pushes its neighbours aside if the shelf has room for them all.</p>
       </div>
       <h4>Labels &amp; codes</h4>
       <div className="choices" role="radiogroup" aria-label="Labels and codes">
@@ -654,7 +665,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
     ['V', 'Show / hide the depth strip'],
     ['+ / − / 0', 'Zoom in / out / fit'],
     ['Drag empty space', 'Move around a zoomed shelf (or drag the frame in the small overview)'],
-    ['← / →', `Nudge the selection by the snap step (Shift = 1")`],
+    ['← / →', `Nudge the selection by the snap step (Shift = ${lenText(fromUnits(1))})`],
     ['Delete', 'Delete what’s selected'],
     ['Ctrl/⌘ + D', 'Duplicate'],
     ['Ctrl/⌘ + Z / Shift + Z', 'Undo / redo (and go to the shelf that changed)'],
@@ -675,9 +686,11 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
       <table className="keys">
         <tbody>{keys.map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}</tbody>
       </table>
-      <p className="hint">Sizes are in inches. Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your bins, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
+      <p className="hint">Sizes are shown and typed in {unitWord()}; the <b>in | cm</b> switch in the top bar changes that for the whole app, and changes nothing that is stored. In either unit a size can be typed with its own: <code>375 mm</code>, <code>37.5 cm</code>, <code>14 3/4 in</code>.</p>
+      <p className="hint">Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your bins, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
       <p className="hint">Layouts from before bin sizes were built in: their ReadySpace sizes are now the built-in ones (L, MT, S and XS got the maker’s numbers), and any other size they had is under Custom. No bin was moved or deleted; what no longer fits is listed under Problems.</p>
       <p className="hint">The drawing is to scale, so what you see matches the real proportions.</p>
+      <Affiliation />
     </Modal>
   );
 }
