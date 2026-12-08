@@ -27,7 +27,8 @@ import { Toasts } from './components/Toasts';
 import { Menu } from './components/ui';
 import { layoutName } from './model/defaults';
 import { search } from './model/io';
-import { addBin, moveToShelf, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
+import type { LibraryEntry } from './model/library';
+import { addBin, addItem, moveToShelf, newItem, removalSummary, removeSelection, touch, type OpResult } from './model/ops';
 import {
   countBins, errorColumnIds, findBin, findShelf, fmt, freeWidth, gapNote, problemKey, shelfLabel, structuralProblems, validateLayout,
   type DragPayload,
@@ -36,10 +37,13 @@ import { readSkipped } from './model/storage';
 import type { Layout, Selection } from './model/types';
 import { download } from './render/download';
 import { useLatest } from './state/useLatest';
+import { useLibrary } from './state/useLibrary';
 import { useStore } from './state/useStore';
 import { useTheme } from './state/useTheme';
 
 type ModalKind = 'bins' | 'rack' | 'rules' | 'export' | 'item' | 'layouts' | 'help' | null;
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 export default function App() {
   const st = useStore();
@@ -67,6 +71,10 @@ export default function App() {
   };
   const zoomBy = (dir: -1 | 1) => zoomTo((z) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + dir))] ?? 1);
   const zoomToFit = () => zoomTo(() => 1);
+  /** The saved custom items of this browser: the same list whichever layout is open. */
+  const custom = useLibrary();
+  /** The entry of the Custom library being edited (in the item dialog), if any. */
+  const [editing, setEditing] = useState<LibraryEntry | null>(null);
   const [modal, setModal] = useState<ModalKind>(st.layouts.length === 1 && isPristine(layout) && !helpSeen() ? 'help' : null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
   const { toasts, toast, dismiss: dismissToast } = useToasts();
@@ -191,7 +199,7 @@ export default function App() {
     offerUndo(msg);
   }
 
-  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast };
+  const api: Api = { layout, commit, commitChecked, commitUndoable, run, moveTo, remove, select: nav.reveal, toast, custom };
 
   // A drag out of the rail has to reach the stage: where the rail is a drawer over it, the drawer gets out of the way.
   const { drag: dragUI, startDrag } = useDragController({ layoutRef, stageRef, land, toast, nav, onLeaveRail: () => setRailOpen(false) });
@@ -205,6 +213,23 @@ export default function App() {
     run(r);
     learned('tray');
     nav.focusLabel();
+  }
+
+  /** A click on a saved custom item: one more of it on the shelf in view (on the floor: items never stack), ready to be named. */
+  function placeCustom(entry: LibraryEntry) {
+    blurActive(true);
+    const { label, w, d, h, color } = entry;
+    const r = addItem(layoutRef.current, newItem({ label, w, d, h, color }), shelfId);
+    if (!r.ok) return toast(r.reason ?? 'No room here.', 'error');
+    run(r, shelfId ? undefined : `"${label}" is in the holding area. Drag it onto a shelf.`);
+    nav.focusLabel();
+  }
+
+  /** Deleting a saved item is not a change to the layout, so it has its own Undo, on the message that says it is gone. */
+  function deleteCustom(entry: LibraryEntry) {
+    const at = custom.remove(entry.id);
+    if (at < 0) return;
+    toast(`Deleted "${entry.label}" from Custom. The ones already placed stay.`, 'info', { label: 'Undo', run: () => custom.restore(entry, at) });
   }
 
   const { openShelf } = nav;
@@ -390,7 +415,8 @@ export default function App() {
         {/* ------------------------------------------------------ room rail */}
         <Rail ref={railRef} layout={layout} theme={theme.draw} currentShelfId={shelfId} problems={problems} errorShelfIds={errorShelfIds} counts={counts}
           drop={miniDrop} tip={!hints.map} addHint={!hints.tray} onOpen={openFromMap} onSelect={nav.reveal}
-          onStartDrag={startDrag} onAdd={addHere} onAddItem={() => setModal('item')} />
+          onStartDrag={startDrag} onAdd={addHere}
+          custom={custom.entries} onPlaceCustom={placeCustom} onNewCustom={() => setModal('item')} onEditCustom={setEditing} onDeleteCustom={deleteCustom} />
 
         {/* ------------------------------------------------------ stage */}
         <main className="stage">
@@ -480,6 +506,7 @@ export default function App() {
       {modal === 'item' && (
         <ItemModal api={api} shelfId={shelfId} shelfName={current ? shelfLabel(current.unit, current.shelf) : null} onClose={() => setModal(null)} />
       )}
+      {editing && <ItemModal api={api} shelfId={null} shelfName={null} edit={editing} onClose={() => setEditing(null)} />}
       {modal === 'export' && (
         <ExportModal
           api={api}
@@ -489,12 +516,16 @@ export default function App() {
             setModal(null);
             print(scope);
           }}
-          onImport={(l, how) => {
+          onImport={(l, how, library) => {
+            // Saved custom items in the file join the ones here (those already here are not doubled).
+            const added = custom.merge(library);
+            const also = added ? ` ${plural(added, 'saved item')} added to Custom.` : '';
             if (how === 'new') {
               st.addLayout(l);
-              toast(`Imported "${layoutName(l)}" as a new layout.`);
+              toast(`Imported "${layoutName(l)}" as a new layout.${also}`);
             } else {
               commitUndoable({ ...l, id: layout.id }, `Replaced with "${layoutName(l)}"`);
+              if (also) toast(also.trim());
             }
           }}
         />

@@ -1,8 +1,9 @@
-import { ArrowRightLeft, Copy, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, BookmarkCheck, BookmarkPlus, Copy, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { duplicate, moveToHolding, updateBin, updateItem, type OpResult } from '../model/ops';
 import { columnDims, findBin, findColumn, fmt, locationCode, showsIds, typeOf, usableHeight, type DragPayload } from '../model/rules';
 import type { Layout, Selection, StackColumn } from '../model/types';
+import type { Library } from '../state/useLibrary';
 import { BinGlyph, ChipsInput, InchField, Swatches } from './ui';
 
 export interface Api {
@@ -19,6 +20,8 @@ export interface Api {
   remove: (sel: Selection) => void;
   select: (s: Selection) => void;
   toast: (msg: string, kind?: 'info' | 'error') => void;
+  /** The Custom library: custom items saved to place again, shared by every layout. */
+  custom: Library;
 }
 
 function MoveTo({ api, payload, here }: { api: Api; payload: DragPayload; here: string | null }) {
@@ -196,6 +199,22 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
               <button className="btn" onClick={() => api.run(duplicate(layout, selection), 'Duplicated.')}><Copy size={15} /> Duplicate</button>
               {here && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Moved to holding.')}><Inbox size={15} /> Holding</button>}
               <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> Delete</button>
+            </div>
+            <div className="actions">
+              {api.custom.has(it) ? (
+                <span className="in-custom" title="An item with this label, size and colour is saved under Custom in the left rail."><BookmarkCheck size={15} /> Saved in Custom</span>
+              ) : (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    api.custom.add(it);
+                    api.toast(`Saved "${it.label.trim() || 'Custom item'}" to Custom.`);
+                  }}
+                  title="Keep its label, size and colour under Custom in the left rail, to place more of them in any layout. This item itself stays as it is."
+                >
+                  <BookmarkPlus size={15} /> Save to Custom
+                </button>
+              )}
             </div>
             <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
           </div>

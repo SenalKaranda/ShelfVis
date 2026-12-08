@@ -14,12 +14,13 @@ The app refuses arrangements that can't exist physically, and tells you why. Exa
 - Two things overlapping.
 - A bin stacked on a different kind of bin, or anything stacked on a custom item.
 
-Everything is saved in the browser's `localStorage`. Each person who opens the app gets their own layouts. Use **Export → Backup** to move layouts between browsers.
+Everything is saved in the browser's `localStorage`. Each person who opens the app gets their own layouts and their own Custom library. Use **Export → Backup** to move a layout between browsers; the file also carries the Custom library, and importing it adds the saved items that are not there yet.
 
 ## Features
 
 - **Bin sizes:** an editable table, pre-filled with XL / L / MW / MT / M / S / XS. Accepts tape-measure fractions such as `14 3/4`.
 - **Custom items:** laptops, monitors, bags and so on, with your own dimensions. Nothing stacks on them.
+- **Custom library:** items you save appear under **Custom** in the left rail, in every layout. Click one to put another on the shelf in view, or drag it onto a shelf, the room map or holding. Save one from the **New item** dialog ("Save to Custom" is ticked by default) or with **Save to Custom** on a selected item. A saved item is a template: each one you place is its own item with its own ID, so editing or deleting the saved one never changes what is already on your shelves. Deleting one offers Undo.
 - **Rack setup:** a new layout starts with one unit (three tiers under an open top). Add any number of units, each with any number of shelves. Only the top shelf of a unit can be an open top, which can go up to the ceiling. The size in the shelf's header opens the settings for that one shelf.
 - **Readable labels:** nothing on the shelf is drawn smaller than 10 px. A label that does not fit is cut with an ellipsis (hover for all of it); something too thin to write on, such as a laptop lying flat, is named just above it.
 - **Depth strip:** press **Depth** or `V`. It sits above the shelf: one bar per stack or item, with its depth; red if it is deeper than the shelf. Click a bar to select its column, or drop a bin on the strip. It is off until you switch it on.
@@ -42,7 +43,7 @@ Everything is saved in the browser's `localStorage`. Each person who opens the a
 The layout is made for a laptop, 1280 to 1440 px wide, and has room to spare on anything larger.
 
 - The panel for the selected bin opens over the right edge of the shelf and closes when nothing is selected. Opening it never changes the size of the drawing: the shelf slides, if it has to, so that what you selected stays in view.
-- In a window narrower than 1280 px the left rail (room map, problems, bins to add) folds away behind the button at the left of the top bar, and the shelf takes the full width. There is no phone layout.
+- In a window narrower than 1280 px the left rail (room map, problems, bins to add, saved custom items) folds away behind the button at the left of the top bar, and the shelf takes the full width. There is no phone layout.
 
 ## Develop
 

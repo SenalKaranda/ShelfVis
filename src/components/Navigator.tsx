@@ -37,7 +37,8 @@ interface Metrics {
 }
 
 function measure(el: HTMLElement): Metrics {
-  const covered = parseFloat(getComputedStyle(el.firstElementChild!).paddingRight) || 0;
+  // Whole px: the last value seen of a padding that is easing back to 0 can be a hair above it.
+  const covered = Math.round(parseFloat(getComputedStyle(el.firstElementChild!).paddingRight) || 0);
   const w = el.scrollWidth - covered;
   const h = el.scrollHeight;
   return {

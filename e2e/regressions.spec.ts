@@ -166,7 +166,7 @@ test.describe('dialogs', () => {
 
   test('the custom-item form will not add an item while a size is unreadable', async ({ page }) => {
     await gotoShelf(page, SHELF.U3_T2);
-    await page.getByRole('button', { name: 'Item custom size' }).click();
+    await page.getByRole('region', { name: 'Custom items' }).getByRole('button', { name: 'New item' }).click();
     const form = dialogs(page);
     const width = form.locator('.dims input').first();
     const add = form.getByRole('button', { name: 'Add to Unit 3 › Tier 2' });
