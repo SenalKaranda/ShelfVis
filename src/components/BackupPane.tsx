@@ -91,7 +91,7 @@ export function BackupPane({ api, layoutCount, status, onFullBackup, onImportLay
                 <button className="linkish" onClick={async () => {
                   setAsked(true);
                   setKept((await requestPersistence()) ?? false);
-                }}>Ask it to keep the data</button>
+                }}>Ask it to keep the data</button>.
               </>
             )}
             {kept === false && asked && ' It did not agree this time: browsers decide this by how much you use a site.'}

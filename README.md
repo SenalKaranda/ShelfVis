@@ -24,7 +24,7 @@ A browser with nothing saved opens on the setup, not on an example room. It has 
 2. **Bins.** Start from ReadySpace stacking bins (XS to XL) or AkroBins (30210 to 30270) and edit the table, or add your own sizes. The preset numbers are the makers' published outside dimensions; measure your own bins where a fit is tight.
 3. **Your data.** Where the plan is kept, what can delete it, and a name for the room (it is called "Default" unless you say otherwise). Finishing also asks the browser to keep the data.
 
-**Have a backup file? Restore it**, on every step, puts back a full backup (or a single exported layout) and skips the setup.
+**Have a backup file? Restore it**, on the first step, puts back a full backup (or a single exported layout) and skips the setup.
 
 Later, **Setup → Run setup again…** goes through the same steps to make another layout; the ones you have stay as they are. In the layout list, **New layout (same shelves & bins)** makes an empty copy of the room you are in.
 
