@@ -503,12 +503,14 @@ test.describe('the stacking rule, and stacks of more than one size', () => {
     await expect(problems(page)).toHaveCount(1);
     await expect(problems(page)).toContainText('this stack mixes sizes (4244, 4243)');
     await depthToggle(page).click();
-    await expect(depthStrip(page).locator('[data-depth-col] title')).toHaveText([/^4244\+4243 stack ×2: 16\.5″ wide, 11\.25″ deep · At the front/]);
+    // a mixed stack is named by its layers, bottom first, with no count ("×2" would read as two of the whole stack)
+    await expect(depthStrip(page).locator('[data-depth-col] title')).toHaveText([/^4244\+4243 stack: 16\.5″ wide, 11\.25″ deep · At the front/]);
+    await expect(depthStrip(page).locator('[data-depth-col] text')).toHaveText(['4244+4243']);
 
     await page.getByRole('button', { name: 'Export' }).click();
     await page.getByRole('tab', { name: 'Text & spreadsheet' }).click();
     const text = await page.getByRole('textbox', { name: 'Text export' }).inputValue();
-    expect(text).toContain('4244+4243 stack × 2  (16.5 W × 11.25 D, 14.375 tall)');
+    expect(text).toContain('4244+4243 stack  (16.5 W × 11.25 D, 14.375 tall)');
     const csv = await downloadFrom(page, () => page.getByRole('button', { name: 'Download CSV (Excel / Sheets)' }).click());
     const rows = csv.text.trim().split(/\r?\n/).slice(1);
     expect(rows.map((r) => r.split(',').slice(-6, -2).join(','))).toEqual(['16.5,11.25,9,0', '16.5,11.25,5.375,0']);

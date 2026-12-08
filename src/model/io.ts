@@ -337,7 +337,8 @@ function columnText(layout: SizedLayout, c: Column, code: (level?: number) => st
   const boxes = columnBoxes(layout, c);
   const allTurned = columnTurned(c);
   const what = !mixed && only.kind === 'item' ? `Custom item "${only.label}"` : stackCode(layout, c);
-  lines.push(`${indent}${prefix}${what} stack × ${c.things.length}${allTurned ? ', turned' : ''}  (${fmt(dims.w)} W × ${fmt(dims.d)} D, ${fmt(dims.h)} tall)`);
+  // "× 3" is three of one kind; a mixed stack's name already says what it is made of.
+  lines.push(`${indent}${prefix}${what} stack${mixed ? '' : ` × ${c.things.length}`}${allTurned ? ', turned' : ''}  (${fmt(dims.w)} W × ${fmt(dims.d)} D, ${fmt(dims.h)} tall)`);
   // Top first, as the stack is seen.
   for (let i = c.things.length - 1; i >= 0; i--) {
     const t = c.things[i];

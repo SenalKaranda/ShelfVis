@@ -5,7 +5,7 @@ import { exportCSV, exportJSON, exportText, parseLayout, search } from './io';
 import { addBin, addItem, applyDrop, moveToHolding, newItem, rotate, updateShelf } from './ops';
 import {
   autoPlace, binsOf, columnBoxes, columnDims, columnTurned, countBins, describeColumn, isBin, isItem, isMixed, pairRule, resolveDrop, stackCode, stackOf, turnedToFit, turnToFit, validateLayout,
-  type DragPayload,
+  type DragPayload, type ThingLike,
 } from './rules';
 import { sized } from './sized';
 import type { SizedLayout, Column, StackingRule } from './types';
@@ -312,6 +312,22 @@ describe('a mixed stack', () => {
     expect(counts.get('sterilite-4243')).toEqual({ placed: 1, holding: 0, total: 1 });
   });
 
+  it('is named by its layers, bottom first, each run of one size as code×k, with no count at the end', () => {
+    const l = mixed();
+    const lamp = { kind: 'item', label: 'Lamp', w: 6, d: 6, h: 10, color: '#888888' } as const;
+    const name = (...things: ThingLike[]) => [stackCode(l, { things }), describeColumn(l, { things })];
+    // one kind: its code, and "×N" for how many
+    expect(name(of('samla-5l'), of('samla-5l'))).toEqual(['S5L', 'S5L stack ×2']);
+    expect(name(of('samla-5l'))).toEqual(['S5L', 'S5L bin']);
+    expect(name(lamp, lamp, lamp)).toEqual(['"Lamp"', '"Lamp" ×3']);
+    // mixed: no count after the name, which already says what it is made of
+    expect(name(of('samla-11l'), of('samla-1l'))).toEqual(['S11L+S1L', 'S11L+S1L stack']);
+    expect(name(of('samla-5l'), of('samla-5l'), of('samla-1l'))).toEqual(['S5L×2+S1L', 'S5L×2+S1L stack']);
+    expect(name(of('samla-5l'), lamp)).toEqual(['S5L+"Lamp"', 'S5L+"Lamp" stack']);
+    // a kind that comes back after another is its own run: the name says the layers as they are
+    expect(name(of('samla-5l'), of('samla-1l'), of('samla-5l'))).toEqual(['S5L+S1L+S5L', 'S5L+S1L+S5L stack']);
+  });
+
   it('must fit like any stack: a bin that would make it too tall is refused', () => {
     // 9 + 5.375 + 5.375 = 19.75 on a tier that is 17 clear
     const l = mixed();
@@ -327,7 +343,9 @@ describe('a mixed stack', () => {
   it('is in the exports with the size of each level', () => {
     const l = mixed();
     const text = exportText(l);
-    expect(text).toContain('4244+4243 stack × 2  (16.5 W × 11.25 D, 14.375 tall)');
+    // a mixed stack is named by its layers, with no count ("× 2" would read as two of the whole stack)
+    expect(text).toContain('4244+4243 stack  (16.5 W × 11.25 D, 14.375 tall)');
+    expect(text).not.toContain('4244+4243 stack ×');
     expect(text).toMatch(/L2 .*4243/);
     expect(text).toMatch(/L1 .*4244/);
     const rows = exportCSV(l).trim().split(/\r?\n/).slice(1);

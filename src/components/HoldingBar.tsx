@@ -61,8 +61,10 @@ export function HoldingBar({ layout, selection, holdHot, onStartDrag, onSelect }
               (selection?.kind === 'item' && c.things.some((t) => t.id === selection.itemId));
             const color = thingColor(layout, first);
             const title = first.kind === 'item' ? first.label : first.label || binType(layout, first).code;
-            const what = first.kind === 'item' && !isMixed(c) ? 'item' : stackCode(layout, c);
-            const sub = `${what}${n > 1 ? ` ×${n}` : ''}${columnTurned(c) ? ', turned' : ''}`;
+            const mixed = isMixed(c);
+            const what = first.kind === 'item' && !mixed ? 'item' : stackCode(layout, c);
+            // "×N" is N of one kind; a mixed stack is named by its layers.
+            const sub = `${what}${n > 1 && !mixed ? ` ×${n}` : ''}${columnTurned(c) ? ', turned' : ''}`;
             // One thing has one ID; a taller stack lists its things' IDs in the tooltip, bottom first.
             const refs = c.things.map((t) => t.ref);
             const id = ids && n === 1 ? refs[0] : null;

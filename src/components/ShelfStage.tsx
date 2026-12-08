@@ -522,7 +522,9 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
                   const sel = selectedColId === c.id && !topSel;
                   const bad = deep || p.errorIds.has(c.id);
                   const n = c.things.length;
-                  const name = `${first.kind === 'item' && !isMixed(c) ? first.label || 'Custom item' : stackCode(layout, c)}${n > 1 ? ` ×${n}` : ''}`;
+                  // "×N" is N of one kind; a mixed column is named by its layers.
+                  const mixed = isMixed(c);
+                  const name = `${first.kind === 'item' && !mixed ? first.label || 'Custom item' : stackCode(layout, c)}${n > 1 && !mixed ? ` ×${n}` : ''}`;
                   // Its name, and under it how far back it stands, where they fit: a little larger on a large shape, never under the smallest text.
                   const fs = Math.max(text, Math.min(PX.planMax * u, d.w / 9, d.d / 3.2));
                   const room = d.w - 4 * u;

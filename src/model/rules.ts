@@ -248,16 +248,24 @@ const kindKey = (t: ThingLike): string => (t.kind === 'bin' ? `bin:${t.typeId}` 
 /** A column of more than one kind of thing: bins of several sizes, different items, or bins and items. */
 export const isMixed = (col: Pile): boolean => col.things.some((t) => kindKey(t) !== kindKey(col.things[0]));
 
-/** What a column is called by what is in it, each kind once, bottom first: "XL", "4243+4244", or "S22L+"Lamp"". */
+/** One thing's kind, as a stack's name says it: a bin's code ("XL"), an item's name in quotes ("Lamp"). */
+const kindName = (layout: SizedLayout, t: ThingLike): string => (t.kind === 'bin' ? binType(layout, t).code : `"${t.label || 'custom item'}"`);
+
+/**
+ * What a column is called by what is in it. Things of one kind: that kind ("XL", or "Lamp" in
+ * quotes). A mixed column: its layers bottom to top, each run of one kind as `code×k`, joined with
+ * "+": "S11L+S1L", "S5L×2+S1L", `S5L+"Lamp"`. A mixed name has no count after it: "×N" at the end
+ * of a name always means N of one kind (see describeColumn).
+ */
 export function stackCode(layout: SizedLayout, col: Pile): string {
-  const seen = new Set<string>();
-  const out: string[] = [];
+  if (!isMixed(col)) return kindName(layout, col.things[0]);
+  const runs: Array<{ key: string; name: string; n: number }> = [];
   for (const t of col.things) {
-    if (seen.has(kindKey(t))) continue;
-    seen.add(kindKey(t));
-    out.push(t.kind === 'bin' ? binType(layout, t).code : `"${t.label || 'custom item'}"`);
+    const last = runs.at(-1);
+    if (last?.key === kindKey(t)) last.n++;
+    else runs.push({ key: kindKey(t), name: kindName(layout, t), n: 1 });
   }
-  return out.join('+');
+  return runs.map((r) => (r.n > 1 ? `${r.name}×${r.n}` : r.name)).join('+');
 }
 
 /** Tallest stack a shelf accepts: clear height minus headroom (never negative). */
@@ -277,10 +285,15 @@ function gapNote(layout: Layout): string {
   return gap > 0 ? `, after keeping the ${lenText(gap)} gap between neighbours` : '';
 }
 
+/**
+ * A column in a message: "XL bin", "30239 stack ×2" (two of one size), "Lamp" in quotes, "Lamp" ×3;
+ * a mixed one by its layers (stackCode): "S11L+S1L stack", "S5L×2+S1L stack".
+ */
 export function describeColumn(layout: SizedLayout, col: Pile): string {
   const n = col.things.length;
   const [first] = col.things;
-  if (first.kind === 'item' && !isMixed(col)) return `"${first.label || 'custom item'}"${n > 1 ? ` ×${n}` : ''}`;
+  if (isMixed(col)) return `${stackCode(layout, col)} stack`;
+  if (first.kind === 'item') return `"${first.label || 'custom item'}"${n > 1 ? ` ×${n}` : ''}`;
   const code = stackCode(layout, col);
   return n === 1 ? `${code} bin` : `${code} stack ×${n}`;
 }

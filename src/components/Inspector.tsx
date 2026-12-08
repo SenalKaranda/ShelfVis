@@ -332,10 +332,10 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       const mixed = isMixed(c);
       const bins = binsOf(c).length;
       const turned = c.things.every((t) => t.turned);
-      // What it is: a stack of one kind of bin or of copies of one item, or a mixed one.
+      // What it is: a stack of one kind of bin or of copies of one item, or a mixed one, named by its layers (stackCode).
       const what = first.kind === 'item' && !mixed
         ? `Stack of ${n} · ${first.label || 'Custom item'}`
-        : bins === n ? `${stackCode(layout, c)} stack · ${n} bin${n === 1 ? '' : 's'}` : `Mixed stack · ${n} things`;
+        : `${stackCode(layout, c)} stack · ${n} ${bins === n ? `bin${n === 1 ? '' : 's'}` : 'things'}`;
       const glyph = first.kind === 'item'
         ? <BinGlyph color={first.color} w={dims.w} h={dims.h} maxW={Math.max(dims.w, maxW)} maxH={Math.max(dims.h, maxH)} item />
         : <BinGlyph color={thingColor(layout, first)} w={binType(layout, first).w} h={binType(layout, first).h} maxW={maxW} maxH={maxH} />;
