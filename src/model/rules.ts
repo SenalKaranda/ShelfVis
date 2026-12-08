@@ -22,7 +22,7 @@
  *     The first three stand the same way round; in the last, each may be turned on its own.
  */
 import type { Template } from './library';
-import { lenText } from './units';
+import { fmt, lenText } from './units';
 import type { Bin, BinType, Column, ColumnRef, CustomItem, Layout, Shelf, SizedLayout, Thing, Unit } from './types';
 
 export const EPS = 1e-6;
@@ -552,6 +552,64 @@ export function depthRoom(layout: SizedLayout, shelf: Shelf, col: Column): Depth
     }
   }
   return out;
+}
+
+/** A way a column is moved on its shelf: from side to side, or front to back. */
+export type Way = 'left' | 'right' | 'back' | 'forward';
+
+/** What stops a column moving each way, as a message says it: the end of the shelf, and where a neighbour that stops it stands. */
+const WAYS: Record<Way, { end: string; edge: string; where: string }> = {
+  left: { end: 'at the left end of the shelf', edge: 'the left end of the shelf', where: 'beside it' },
+  right: { end: 'at the right end of the shelf', edge: 'the right end of the shelf', where: 'beside it' },
+  back: { end: 'at the back of the shelf', edge: 'the back of the shelf', where: 'behind it' },
+  forward: { end: 'at the front edge', edge: 'the front edge', where: 'in front of it' },
+};
+
+/**
+ * How far a column can move one way where it stands, and what stops it there (null for the end
+ * of the shelf). Side to side, only the columns it shares depth with are in its way, and it keeps
+ * the gap from them; front to back, the ones it overlaps from side to side (see depthRoom).
+ */
+function roomTowards(layout: SizedLayout, shelf: Shelf, col: Column, way: Way): { free: number; by: Column | null } {
+  if (way === 'back' || way === 'forward') {
+    const room = depthRoom(layout, shelf, col);
+    return way === 'back' ? { free: room.back - col.z, by: room.behind } : { free: col.z - room.front, by: room.ahead };
+  }
+  const me = footprint(layout, col);
+  const gap = layout.settings.gap;
+  let lo = 0;
+  let hi = shelf.w - me.w;
+  let left: Column | null = null;
+  let right: Column | null = null;
+  for (const o of shelf.columns) {
+    if (o.id === col.id) continue;
+    const f = footprint(layout, o);
+    if (!sharesDepth(me, f)) continue;
+    if (f.x + f.w / 2 < me.x + me.w / 2) {
+      if (f.x + f.w + gap > lo) [lo, left] = [f.x + f.w + gap, o];
+    } else if (f.x - gap - me.w < hi) [hi, right] = [f.x - gap - me.w, o];
+  }
+  return way === 'left' ? { free: me.x - lo, by: left } : { free: hi - me.x, by: right };
+}
+
+/**
+ * Why a column cannot go one way where it stands, in the owner's words: what is in the way and
+ * how ("Can't go further back: the S5L bin is right behind it."), or which end of the shelf it is
+ * at ("It is at the front edge already."). With `step` (inches), why it cannot go that far: when
+ * there is some room, but less, it says how much ("…only 0.1" is free between it and…"). Null
+ * when nothing that way stops it: whatever refuses the move is something else.
+ */
+export function blockedWay(layout: SizedLayout, shelf: Shelf, col: Column, way: Way, step?: number): string | null {
+  const { free, by } = roomTowards(layout, shelf, col, way);
+  const w = WAYS[way];
+  const none = free <= EPS || fmt(free) === '0';
+  if (step !== undefined ? step <= free + EPS : !none) return null;
+  const side = way === 'left' || way === 'right';
+  const gap = layout.settings.gap;
+  const kept = by && side && gap > 0 ? ` (a ${lenText(gap)} gap is kept)` : '';
+  if (none) return by ? `Can't go further ${way}: the ${describeColumn(layout, by)} is right ${w.where}${kept}.` : `It is ${w.end} already.`;
+  const short = `Can't go ${lenText(step!)} further ${way}: only ${lenText(free)} is free`;
+  return by ? `${short} between it and the ${describeColumn(layout, by)} ${w.where}${kept}.` : `${short} before ${w.edge}.`;
 }
 
 /** The column that stands in front of this one and hides it (at least partly) in the front view: the nearest one, or null. */

@@ -15,6 +15,7 @@ import {
   type DragPayload, type DropTarget,
 } from './rules';
 import { sized } from './sized';
+import { setUnits } from './units';
 import type { Column, CustomItem, Settings, SizedLayout, Thing } from './types';
 
 let n = 0;
@@ -106,11 +107,11 @@ describe('Push to back and Pull to front', () => {
     let l = three();
     l = must(slideDepth(l, 'c1', 'back')).layout;
     expect(col(l, 'c1').z).toBe(7.25); // 15 − 7.75: its back against the S1L's front
-    expect(slideDepth(l, 'c1', 'back').reason).toBe('It is already against the S1L bin behind it.');
+    expect(slideDepth(l, 'c1', 'back').reason).toBe("Can't go further back: the S1L bin is right behind it.");
     // the one beside it is not in its way
     l = must(slideDepth(l, 'c3', 'back')).layout;
     expect(col(l, 'c3').z).toBe(14.25);
-    expect(slideDepth(l, 'c3', 'back').reason).toBe('It is already at the back of the shelf.');
+    expect(slideDepth(l, 'c3', 'back').reason).toBe('It is at the back of the shelf already.');
     l = must(slideDepth(l, 'c2', 'back')).layout;
     expect(col(l, 'c2').z).toBe(16.5);
     expect(errors(l)).toEqual([]);
@@ -121,10 +122,10 @@ describe('Push to back and Pull to front', () => {
     l = must(slideDepth(l, 'c2', 'back')).layout;
     l = must(slideDepth(l, 'c2', 'front')).layout;
     expect(col(l, 'c2').z).toBe(15); // against the back of the S5L in front of it
-    expect(slideDepth(l, 'c2', 'front').reason).toBe('It is already against the S5L bin in front of it.');
+    expect(slideDepth(l, 'c2', 'front').reason).toBe("Can't go further forward: the S5L bin is right in front of it.");
     l = must(slideDepth(l, 'c1', 'front')).layout;
     expect(col(l, 'c1').z).toBe(0);
-    expect(slideDepth(l, 'c1', 'front').reason).toBe('It is already at the front of the shelf.');
+    expect(slideDepth(l, 'c1', 'front').reason).toBe('It is at the front edge already.');
     // off the shelf there is nothing to push
     expect(slideDepth(must(moveToHolding(l, { kind: 'column', columnId: 'c1' })).layout, 'c1', 'back').reason).toBe('It is not on a shelf: put it on one first.');
   });
@@ -133,9 +134,67 @@ describe('Push to back and Pull to front', () => {
     let l = three();
     l = must(nudge(l, 'c1', 0, 0.25)).layout;
     expect(col(l, 'c1').z).toBe(0.25);
-    expect(nudge(l, 'c1', 0, -0.5).ok).toBe(false); // over the front edge
-    expect(nudge(l, 'c1', 0, 7.25).reason).toBe('Overlaps the S1L bin at 2".');
-    expect(nudge(l, 'c3', 0, 14.5).reason).toMatch(/^Too far back: /);
+    // a step it has some room for, but not all: refused, saying how much room there is
+    expect(nudge(l, 'c1', 0, -0.5).reason).toBe('Can\'t go 0.5" further forward: only 0.25" is free before the front edge.');
+    expect(nudge(l, 'c1', 0, 7.25).reason).toBe('Can\'t go 7.25" further back: only 7" is free between it and the S1L bin behind it.');
+    expect(nudge(l, 'c3', 0, 14.5).reason).toBe('Can\'t go 14.5" further back: only 14.25" is free before the back of the shelf.');
+    // no room at all: what is in the way, or which end of the shelf it is at
+    l = must(nudge(l, 'c1', 0, 7)).layout;
+    expect(nudge(l, 'c1', 0, 0.25).reason).toBe("Can't go further back: the S1L bin is right behind it.");
+    expect(nudge(l, 'c3', 0, -0.25).reason).toBe('It is at the front edge already.');
+    l = must(nudge(l, 'c3', 0, 14.25)).layout;
+    expect(nudge(l, 'c3', 0, 0.25).reason).toBe('It is at the back of the shelf already.');
+  });
+});
+
+/**
+ * Two 30239 at the front, an S5L right behind them, an S11L a gap to the right of the S5L and an
+ * S1L a gap to the right of that; the gap is 0.25".
+ */
+const ways = () => room([[0, 0, [bin('akro-30239'), bin('akro-30239')]], [0, 10.875, [bin('samla-5l')]], [11.25, 0, [bin('samla-11l')]], [27, 0, [bin('samla-1l')]]], { gap: 0.25 });
+
+describe('a refused nudge or slide says which way it cannot go, what is in the way, and how', () => {
+  it('front to back: what stands right in front or behind, or that it is at the edge', () => {
+    const l = ways();
+    expect(errors(l)).toEqual([]);
+    const front = "Can't go further forward: the 30239 stack ×2 is right in front of it.";
+    expect(nudge(l, 'c2', 0, -0.25).reason).toBe(front);
+    expect(slideDepth(l, 'c2', 'front').reason).toBe(front);
+    const back = "Can't go further back: the S5L bin is right behind it.";
+    expect(nudge(l, 'c1', 0, 0.25).reason).toBe(back);
+    expect(slideDepth(l, 'c1', 'back').reason).toBe(back);
+    expect(nudge(l, 'c1', 0, -1).reason).toBe('It is at the front edge already.');
+    const atBack = must(slideDepth(l, 'c4', 'back')).layout;
+    expect(nudge(atBack, 'c4', 0, 0.25).reason).toBe('It is at the back of the shelf already.');
+    expect(slideDepth(atBack, 'c4', 'back').reason).toBe('It is at the back of the shelf already.');
+  });
+
+  it('side to side: what stands right beside it, with the gap that is kept, or that it is at the end', () => {
+    const l = ways();
+    expect(nudge(l, 'c4', -0.25).reason).toBe('Can\'t go further left: the S11L bin is right beside it (a 0.25" gap is kept).');
+    expect(nudge(l, 'c1', -0.25).reason).toBe('It is at the left end of the shelf already.');
+    const end = must(nudge(l, 'c4', 36)).layout; // 70 − 7: at the right end
+    expect(nudge(end, 'c4', 0.25).reason).toBe('It is at the right end of the shelf already.');
+    // with no gap, none is spoken of
+    const touching = room([[0, 0, [bin('samla-5l')]], [11, 0, [bin('samla-5l')]]]);
+    expect(nudge(touching, 'c1', 1).reason).toBe("Can't go further right: the S5L bin is right beside it.");
+  });
+
+  it('a step it has some room for, but not all: how much room there is', () => {
+    const l = must(nudge(ways(), 'c4', 0.125)).layout;
+    expect(nudge(l, 'c4', -0.25).reason).toBe('Can\'t go 0.25" further left: only 0.125" is free between it and the S11L bin beside it (a 0.25" gap is kept).');
+    expect(nudge(l, 'c4', -0.125).ok).toBe(true);
+  });
+
+  it('in centimetres when that is the unit shown', () => {
+    setUnits('cm');
+    try {
+      const l = must(nudge(ways(), 'c4', 0.125)).layout;
+      expect(nudge(l, 'c4', -0.25).reason).toBe("Can't go 0.6 cm further left: only 0.3 cm is free between it and the S11L bin beside it (a 0.6 cm gap is kept).");
+      expect(nudge(l, 'c2', 0, -0.25).reason).toBe("Can't go further forward: the 30239 stack ×2 is right in front of it.");
+    } finally {
+      setUnits('in');
+    }
   });
 });
 

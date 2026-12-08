@@ -68,6 +68,24 @@ test.describe('front to back', () => {
     await expect(depthWords(page)).toHaveText('1″ from the front');
   });
 
+  test('a nudge or slide that cannot go says which way, and what is in the way', async ({ page }) => {
+    // 30239 ×2 at the front, an S5L right behind them
+    await openWith(page, room([[0, 0, [bin('akro-30239'), bin('akro-30239')]], [0, 10.875, [bin('samla-5l')]]]));
+    const before = await savedLayout(page);
+    await depthToggle(page).click();
+    await planShape(page, 'c2').click();
+    await expect(depthWords(page)).toHaveText('10.875″ from the front');
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect(toastText(page).last()).toHaveText("Can't go further forward: the 30239 stack ×2 is right in front of it.");
+    await planShape(page, 'c1').click();
+    await expect(depthWords(page)).toHaveText('At the front');
+    await page.keyboard.press('b');
+    await expect(toastText(page).last()).toHaveText("Can't go further back: the S5L bin is right behind it.");
+    await page.keyboard.press('ArrowLeft');
+    await expect(toastText(page).last()).toHaveText('It is at the left end of the shelf already.');
+    expect(await savedLayout(page)).toEqual(before);
+  });
+
   test('a back row: an AkroBin stack in front, SAMLA boxes behind on the 22″ shelf, no problem; the front view and the plan say which is behind', async ({ page }) => {
     // 30239 ×2 (10.875″ deep) at the front, an S5L (7.75″ deep) pushed to the back behind it;
     // a single 30235 in front of two S5L that stand out above it

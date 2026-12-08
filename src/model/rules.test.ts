@@ -628,14 +628,15 @@ describe('editing & validation', () => {
     let { layout, tier } = setup();
     layout = must(addBin(layout, T.XL, tier.id)).layout;
     const id = layout.units[0].shelves[1].columns[0].id;
-    expect(nudge(layout, id, -1).ok).toBe(false);
+    expect(nudge(layout, id, -1).reason).toBe('It is at the left end of the shelf already.');
     expect(nudge(layout, id, 1).ok).toBe(true);
     // a nudge never pushes a neighbour: it is refused, and nothing moves
     layout = must(addBin(layout, T.L, tier.id)).layout; // at 16.75, a gap away
     const blocked = nudge(layout, id, 0.25);
     expect(blocked.ok).toBe(false);
-    expect(blocked.reason).toBe('Too close to the L bin: keep a 0.25" gap.');
-    expect(nudge(layout, id, 1).reason).toBe('Overlaps the L bin at 16.75".');
+    // it says which way it cannot go, what is in the way, and why
+    expect(blocked.reason).toBe('Can\'t go further right: the L bin is right beside it (a 0.25" gap is kept).');
+    expect(nudge(layout, id, 1).reason).toBe('Can\'t go further right: the L bin is right beside it (a 0.25" gap is kept).');
     expect(blocked.layout).toBe(layout);
   });
 

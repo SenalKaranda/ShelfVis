@@ -5,9 +5,9 @@
  */
 import { binRef, itemRef, makeShelf, uid } from './defaults';
 import {
-  autoPlace, checkFloor, columnDims, depthRoom, describeColumn, EPS, findColumn, findThing, footprint, leavesStanding, pairRule, pairStands, settle, sharesDepth, sortedColumns, stackOf,
+  autoPlace, blockedWay, checkFloor, columnDims, depthRoom, describeColumn, EPS, findColumn, findThing, footprint, leavesStanding, pairRule, pairStands, settle, sharesDepth, sortedColumns, stackOf,
   thingName, turnOver, usableHeight, whyNotOn,
-  type DragPayload, type DropResult, type Footprint,
+  type DragPayload, type DropResult, type Footprint, type Way,
 } from './rules';
 import { lenText } from './units';
 import type { Bin, Column, CustomItem, Layout, Selection, Shelf, SizedLayout, Thing, Unit } from './types';
@@ -305,8 +305,9 @@ function checkColumnAt(layout: SizedLayout, shelf: Shelf, col: Column, x: number
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 /**
- * Move a placed column by dx inches sideways and dz inches towards the back (blocked if it
- * would collide or leave the shelf).
+ * Move a placed column by dx inches sideways and dz inches towards the back. Refused if it would
+ * collide or leave the shelf, saying which way it cannot go and what is in the way (blockedWay),
+ * or else why it cannot stand there.
  */
 export function nudge(layout: SizedLayout, columnId: string, dx: number, dz = 0): OpResult {
   const ref = findColumn(layout, columnId);
@@ -314,7 +315,10 @@ export function nudge(layout: SizedLayout, columnId: string, dx: number, dz = 0)
   const x = round6(ref.column.x + dx);
   const z = round6(ref.column.z + dz);
   const chk = checkColumnAt(layout, ref.shelf, ref.column, x, z);
-  if (!chk.ok) return { ok: false, layout, reason: chk.reason };
+  if (!chk.ok) {
+    const way: Way = dz > 0 ? 'back' : dz < 0 ? 'forward' : dx < 0 ? 'left' : 'right';
+    return { ok: false, layout, reason: blockedWay(layout, ref.shelf, ref.column, way, Math.abs(dz || dx)) ?? chk.reason };
+  }
   const draft = draftOf(layout);
   const col = containerOf(draft, columnId)!.find((c) => c.id === columnId)!;
   col.x = x;
@@ -325,21 +329,18 @@ export function nudge(layout: SizedLayout, columnId: string, dx: number, dz = 0)
 /**
  * "Push to back" and "Pull to front": slide a column straight back, or straight forward, as far
  * as it can go: to that edge of the shelf, or up against whatever stands in its way. It does not
- * move sideways and nothing else moves. Refused, saying why, when it is as far as it can go already.
+ * move sideways and nothing else moves. Refused, saying why (blockedWay), when it is as far as it can go already.
  */
 export function slideDepth(layout: SizedLayout, columnId: string, to: 'front' | 'back'): OpResult {
   const ref = findColumn(layout, columnId);
   if (!ref || !ref.shelf) return { ok: false, layout, reason: 'It is not on a shelf: put it on one first.' };
   const room = depthRoom(layout, ref.shelf, ref.column);
   const target = round6(to === 'back' ? room.back : room.front);
-  const stop = to === 'back' ? room.behind : room.ahead;
   const moves = to === 'back' ? target > ref.column.z + EPS : target < ref.column.z - EPS;
-  if (!moves)
-    return {
-      ok: false,
-      layout,
-      reason: stop ? `It is already against the ${describeColumn(layout, stop)} ${to === 'back' ? 'behind' : 'in front of'} it.` : `It is already at the ${to} of the shelf.`,
-    };
+  if (!moves) {
+    const way: Way = to === 'back' ? 'back' : 'forward';
+    return { ok: false, layout, reason: blockedWay(layout, ref.shelf, ref.column, way) ?? (to === 'back' ? 'It is at the back of the shelf already.' : 'It is at the front edge already.') };
+  }
   const draft = draftOf(layout);
   containerOf(draft, columnId)!.find((c) => c.id === columnId)!.z = target;
   return { ok: true, layout: touch(draft) };
