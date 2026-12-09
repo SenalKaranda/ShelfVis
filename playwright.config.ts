@@ -17,7 +17,12 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  reporter: 'list',
+  // On CI a failed test is run once more, so one unlucky timing on a busy runner does not turn the
+  // whole run red. A test that passes only the second time is "flaky": the GitHub reporter marks it
+  // on the run's page, with its file and line, and it is to be fixed, not left to the retry.
+  // Locally nothing is retried: a failure there is always seen.
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   timeout: 30_000,
   expect: { timeout: 5_000 },
   use: {

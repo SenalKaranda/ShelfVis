@@ -140,6 +140,9 @@ const AKROBINS: CatalogLine = {
  *   w, d = the larger of the page's own figure and the lid's, for each side;
  *   h    = the box's height plus the lid's.
  * (The 1 l is the exception: it is sold as one piece, and IKEA gives one size for box and lid.)
+ * This is on purpose, and the owner's choice: IKEA's headline height leaves the lid out, but the
+ * lid is on when a box stands on a shelf, and what goes on top stands on the lid. Do not change
+ * these heights to IKEA's headline figure.
  *
  *  S1L    0.3 gal  5 1/2 x 7 x 4, box with lid, pack of 2
  *         https://www.ikea.com/us/en/p/samla-box-with-lid-clear-80630608/
