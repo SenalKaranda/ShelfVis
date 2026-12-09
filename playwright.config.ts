@@ -7,8 +7,11 @@ const OUT_DIR = 'dist-e2e';
 /**
  * Normally Playwright runs the Chromium that `npx playwright install chromium` downloaded.
  * Set PW_CHROMIUM_PATH to run an already-installed Chromium instead (sandboxes, locked-down machines).
+ * It is for Chromium only: Firefox and WebKit always run the browsers Playwright downloaded.
  */
 const executablePath = process.env.PW_CHROMIUM_PATH || undefined;
+/** Every browser runs the tests in the same window size. */
+const viewport = { width: 1440, height: 900 };
 
 export default defineConfig({
   testDir: 'e2e',
@@ -22,10 +25,19 @@ export default defineConfig({
     trace: 'off',
     actionTimeout: 5_000,
   },
+  // `npm run e2e` runs Chromium only (see package.json); CI runs each project in a job of its own.
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, launchOptions: { executablePath } },
+      use: { ...devices['Desktop Chrome'], viewport, launchOptions: { executablePath } },
+    },
+    {
+      name: 'firefox',
+      use: { ...devices['Desktop Firefox'], viewport },
+    },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'], viewport },
     },
   ],
   // Always a fresh production build: the tests exercise what would be deployed.

@@ -164,7 +164,15 @@ npm run e2e
 - The specs are in `e2e/`. They cover the setup, the everyday paths, bin sizes (built-in, Custom bins, older data), backups and the reminder, the exports, turning things and mixed stacks (with the two lines of lidded boxes and data from before them), the rail (`rail.spec.ts`), copies of saved items (`copies.spec.ts`), the layout rules (text size, nothing rescaling the drawing), and one test for each bug fixed so far.
 - Each run makes its own build in `dist-e2e` and serves it on port 4317, so it does not disturb `npm run dev` or `npm run preview`.
 - Run one file or one test with `npm run e2e -- regressions` or `npm run e2e -- -g "two tabs"`.
-- To use a Chromium that is already on the machine instead of downloading one, set `PW_CHROMIUM_PATH` to its executable.
+- To use a Chromium that is already on the machine instead of downloading one, set `PW_CHROMIUM_PATH` to its executable. It is used for Chromium only.
+- `npm run e2e` runs Chromium only. The same tests run in Firefox and WebKit (Safari's engine) too: download those once with `npx playwright install firefox webkit`, then run `npx playwright test --project=firefox` or `--project=webkit`. (`npm run e2e -- --project=firefox` would run Chromium as well.)
+
+### Continuous integration
+
+`.github/workflows/test.yml` runs on every push and pull request, on GitHub's Ubuntu runners with Node 22:
+
+- **checks:** `npm ci`, then `npx tsc --noEmit`, `npx vitest run`, `npm run lint` and `npm run build`.
+- **e2e:** one job each for Chromium, Firefox and WebKit. Each installs its browser with `npx playwright install --with-deps`, then runs `npx playwright test --project=<browser> --trace off`. One browser failing does not stop the other two. When a job fails, what the failed tests left (`test-results/`) is kept as an artifact of the run, named after the browser, for 14 days.
 
 ## Deploy to Vercel
 
