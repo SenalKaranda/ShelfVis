@@ -351,10 +351,14 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
       const mixed = isMixed(c);
       const bins = binsOf(c).length;
       const turned = c.things.every((t) => t.turned);
-      // What it is: a stack of one kind of bin or of copies of one item, or a mixed one, named by its layers (stackCode).
-      const what = first.kind === 'item' && !mixed
-        ? `Stack of ${n} · ${first.label || 'Custom item'}`
-        : `${stackCode(layout, c)} stack · ${n} ${bins === n ? `bin${n === 1 ? '' : 's'}` : 'things'}`;
+      // What it is: one bin ("S5L bin"); a stack of one kind of bin or of copies of one item; or a mixed one,
+      // named by its layers (stackCode). (A column of one item opens that item's own panel, under its name, above.)
+      const single = n === 1;
+      const what = single && first.kind === 'bin'
+        ? `${binType(layout, first).code} bin`
+        : first.kind === 'item' && !mixed
+          ? `Stack of ${n} · ${first.label || 'Custom item'}`
+          : `${stackCode(layout, c)} stack · ${n} ${bins === n ? 'bins' : 'things'}`;
       const glyph = first.kind === 'item'
         ? <BinGlyph color={first.color} w={dims.w} h={dims.h} maxW={Math.max(dims.w, maxW)} maxH={Math.max(dims.h, maxH)} item />
         : <BinGlyph color={thingColor(layout, first)} w={binType(layout, first).w} h={binType(layout, first).h} maxW={maxW} maxH={maxH} />;
@@ -365,14 +369,14 @@ export function Inspector({ api, selection, focusLabel }: { api: Api; selection:
           <p className="muted small" data-stack-size="">{len(dims.h)}{max !== null && ` of ${len(max)} max`} · {fmt(dims.w)}×{fmt(dims.d)} {unitSymbol()} footprint</p>
           {mixed && <p className="tip" data-mixed-note="">A mixed stack: each level is what is named beside it. It is as wide and as deep as the largest thing in it.</p>}
           <div className="actions">
-            <RotateButton api={api} selection={selection} what="the whole stack" />
-            {ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), 'Stack moved to holding.')}><Inbox size={15} /> Holding</button>}
-            <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> Delete stack</button>
+            <RotateButton api={api} selection={selection} what={single ? 'this bin' : 'the whole stack'} />
+            {ref.shelf && <button className="btn" onClick={() => api.run(moveToHolding(layout, { kind: 'column', columnId: c.id }), single ? 'Moved to holding.' : 'Stack moved to holding.')}><Inbox size={15} /> Holding</button>}
+            <button className="btn btn-danger" onClick={() => api.remove(selection)}><Trash2 size={15} /> {single ? 'Delete' : 'Delete stack'}</button>
           </div>
           <TurnedNote layout={layout} col={c} />
           <DepthBox api={api} cref={ref} />
           <MoveTo api={api} payload={{ kind: 'column', columnId: c.id }} here={here} />
-          <p className="tip">Shift+drag anything in it to move the whole stack.</p>
+          {!single && <p className="tip">Shift+drag anything in it to move the whole stack.</p>}
         </div>
       );
     }

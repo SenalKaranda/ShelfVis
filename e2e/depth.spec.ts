@@ -75,6 +75,9 @@ test.describe('front to back', () => {
     await depthToggle(page).click();
     await planShape(page, 'c2').click();
     await expect(depthWords(page)).toHaveText('10.875″ from the front');
+    // a column of one bin, picked in the plan, is called what it is
+    await expect(inspector(page).locator('.eyebrow').first()).toHaveText('S5L bin · 6″ tall');
+    await expect(inspector(page).getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
     await page.keyboard.press('Alt+ArrowDown');
     await expect(toastText(page).last()).toHaveText("Can't go further forward: the 30239 stack ×2 is right in front of it.");
     await planShape(page, 'c1').click();
