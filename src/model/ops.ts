@@ -5,7 +5,7 @@
  */
 import { binRef, itemRef, makeShelf, uid } from './defaults';
 import {
-  autoPlace, blockedWay, checkFloor, columnDims, depthRoom, describeColumn, EPS, findColumn, findThing, footprint, leavesStanding, pairRule, pairStands, settle, sharesDepth, sortedColumns, stackOf,
+  autoPlace, blockedWay, checkFloor, columnDims, depthRoom, describeColumn, EPS, findColumn, findThing, footprint, leavesStanding, pairRule, pairStands, placeBeside, settle, sharesDepth, sortedColumns, stackOf,
   thingName, turnOver, usableHeight, whyNotOn,
   type DragPayload, type DropResult, type Footprint, type Way,
 } from './rules';
@@ -438,15 +438,21 @@ function copyOf(draft: SizedLayout, t: Thing): Thing {
 }
 
 /**
- * Duplicate the selected bin or item (onto its own stack, right above it, where one more of the
- * same may stand there and there is room; else beside it on the same shelf), or the whole
- * selected column; what finds no room goes to the holding area. Every copy gets a new permanent
- * ID; the original keeps its own. The copy of a copy follows the same saved item.
+ * Duplicate the selected bin or item, or the whole selected column. One thing (a bin, an item of
+ * a stack, or an item standing alone, which is selected as its column) goes right above itself on
+ * its own stack, where one more of the same may stand there and there is room. Anything else goes
+ * on the floor of the same shelf, as near the original as there is room, never onto another stack;
+ * what finds no room there goes to the holding area. Every copy gets a new permanent ID; the
+ * original keeps its own. The copy of a copy follows the same saved item.
  */
 export function duplicate(layout: SizedLayout, sel: Selection): OpResult {
   if (!sel || sel.kind === 'shelf') return { ok: false, layout };
-  if (sel.kind === 'item' || sel.kind === 'bin') {
-    const f = findThing(layout, sel.kind === 'item' ? sel.itemId : sel.binId);
+  const lone = sel.kind === 'column' ? findColumn(layout, sel.columnId)?.column.things : undefined;
+  // An item alone is selected as its column and shown as the item, so it is duplicated as the item; a bin column was chosen as a stack.
+  const one = lone?.length === 1 && lone[0].kind === 'item' ? lone[0] : null;
+  const thingId = sel.kind === 'item' ? sel.itemId : sel.kind === 'bin' ? sel.binId : one?.id;
+  if (thingId) {
+    const f = findThing(layout, thingId);
     if (!f) return { ok: false, layout };
     const draft = draftOf(layout);
     const copy = copyOf(draft, f.thing);
@@ -461,27 +467,29 @@ export function duplicate(layout: SizedLayout, sel: Selection): OpResult {
       target.things.splice(f.index + 1, 0, copy);
       return { ok: true, layout: touch(draft), select: picked };
     }
-    // Put the copy in holding, then try to place it on the same shelf.
-    const tmp: Column = { id: uid('c-'), x: 0, z: 0, things: [copy] };
-    draft.holding.push(tmp);
-    const alone: Selection = copy.kind === 'bin' ? picked : { kind: 'column', columnId: tmp.id };
-    const r = f.ref.shelf ? moveToShelf(draft, { kind: 'column', columnId: tmp.id }, f.ref.shelf.id) : null;
-    if (!r) return { ok: true, layout: touch(draft), select: alone };
-    if (r.ok) return copy.kind === 'bin' ? { ...r, select: picked } : r;
-    return { ok: true, layout: touch(draft), select: alone, reason: 'No room on this shelf — the copy is in the holding area.' };
+    // An item alone is selected as its column; a bin always as itself.
+    return putBeside(draft, [copy], f.column.id, f.ref.shelf, (columnId) => (copy.kind === 'bin' ? picked : { kind: 'column', columnId }));
   }
-  const ref = findColumn(layout, sel.columnId);
+  const ref = sel.kind === 'column' ? findColumn(layout, sel.columnId) : null;
   if (!ref) return { ok: false, layout };
   const draft = draftOf(layout);
-  const copy: Column = { id: uid('c-'), x: 0, z: 0, things: ref.column.things.map((t) => copyOf(draft, t)) };
-  draft.holding.push(copy);
-  if (ref.shelf) {
-    const r = moveToShelf(draft, { kind: 'column', columnId: copy.id }, ref.shelf.id);
-    // A lone copy that went onto a stack of its own kind is selected there; anything else as the column it is.
-    if (r.ok) return r.select?.kind === 'item' ? r : { ...r, select: { kind: 'column', columnId: copy.id } };
-    return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: copy.id }, reason: 'No room on this shelf — the copy is in the holding area.' };
-  }
-  return { ok: true, layout: touch(draft), select: { kind: 'column', columnId: copy.id } };
+  return putBeside(draft, ref.column.things.map((t) => copyOf(draft, t)), ref.column.id, ref.shelf, (columnId) => ({ kind: 'column', columnId }));
+}
+
+/**
+ * Put copied things down as a column of their own: on the floor beside the column they were copied
+ * from, if that stands on a shelf with room, else in the holding area. `select` says what to select.
+ */
+function putBeside(draft: SizedLayout, things: Thing[], nearId: string, shelf: Shelf | null | undefined, select: (columnId: string) => Selection): OpResult {
+  const col: Column = { id: uid('c-'), x: 0, z: 0, things };
+  draft.holding.push(col);
+  const picked = select(col.id);
+  if (!shelf) return { ok: true, layout: touch(draft), select: picked };
+  const payload: DragPayload = { kind: 'column', columnId: col.id };
+  const spot = placeBeside(draft, payload, shelf.id, nearId);
+  const r = spot.ok ? applyDrop(draft, payload, spot) : null;
+  if (r?.ok) return { ...r, select: picked };
+  return { ok: true, layout: touch(draft), select: picked, reason: 'No room on this shelf — the copy is in the holding area.' };
 }
 
 /**

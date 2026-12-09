@@ -722,6 +722,37 @@ describe('editing & validation', () => {
     expect(binsOf(d.layout.units[0].shelves[1].columns[0])).toHaveLength(2);
   });
 
+  it('duplicates onto the selected stack, never onto another stack of the same bin; a stack chosen whole gets a copy beside it', () => {
+    let { layout, tier } = setup();
+    const w = layout.binTypes.find((t) => t.id === T.M)!.w;
+    const gap = layout.settings.gap;
+    layout = must(drop(layout, { kind: 'new-bin', typeId: T.M }, { area: 'shelf', shelfId: tier.id, x: 0, y: 0 })).layout;
+    layout = must(drop(layout, { kind: 'new-bin', typeId: T.M }, { area: 'shelf', shelfId: tier.id, x: 40, y: 0 })).layout;
+    const [left, right] = [...shelfOf(layout, tier.id).columns].sort((a, b) => a.x - b.x);
+    layout = must(addBin(layout, T.M, tier.id, right.id)).layout;
+    /** Each column on Tier 3, left to right: where it stands and how many bins it holds. */
+    const shape = (l: SizedLayout) => [...shelfOf(l, tier.id).columns].sort((a, b) => a.x - b.x).map((c) => [c.x, binsOf(c).length]);
+    expect(shape(layout)).toEqual([[0, 1], [40, 2]]);
+    // the lone bin on the left: onto its own stack, not onto the stack on the right that was made last
+    let r = must(duplicate(layout, { kind: 'bin', binId: left.things[0].id }));
+    expect(shape(r.layout)).toEqual([[0, 2], [40, 2]]);
+    // its column, chosen whole (Shift): a stack of one beside it
+    r = must(duplicate(layout, { kind: 'column', columnId: left.id }));
+    expect(shape(r.layout)).toEqual([[0, 1], [w + gap, 1], [40, 2]]);
+    expect(r.select).toEqual({ kind: 'column', columnId: shelfOf(r.layout, tier.id).columns.find((c) => c.x === w + gap)!.id });
+    // the stack on the right, whole: beside it, on its right where there is room
+    r = must(duplicate(layout, { kind: 'column', columnId: right.id }));
+    expect(shape(r.layout)).toEqual([[0, 1], [40, 2], [40 + w + gap, 2]]);
+    // with no room on its right, on its left: the nearest free spot
+    r = must(duplicate(must(nudge(layout, right.id, 70 - w - 40)).layout, { kind: 'column', columnId: right.id }));
+    expect(shape(r.layout)).toEqual([[0, 1], [70 - 2 * w - gap, 2], [70 - w, 2]]);
+    // a stack in the back row: its copy goes beside it in that row, not in front of it
+    const back = structuredClone(layout);
+    shelfOf(back, tier.id).columns.find((c) => c.id === left.id)!.z = 10;
+    r = must(duplicate(back, { kind: 'column', columnId: left.id }));
+    expect([...shelfOf(r.layout, tier.id).columns].sort((a, b) => a.x - b.x).map((c) => [c.x, c.z])).toEqual([[0, 10], [w + gap, 10], [40, 0]]);
+  });
+
   it('removes a bin and drops the empty stack', () => {
     let { layout, tier } = setup();
     const r = must(addBin(layout, T.M, tier.id));

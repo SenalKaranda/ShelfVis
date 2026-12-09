@@ -12,7 +12,7 @@ import { sized } from '../src/model/sized';
 import type { Layout } from '../src/model/types';
 import {
   BACKUP_KEY, backedUp, BINS_KEY, centre, chooseFile, DEMO, DEMO_BINS, dialogs, downloadFrom, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, LIBRARY_KEY, openBackupTab, openWith, railSearch,
-  savedStore, SHELF, stageBins, stageColumns, STORE_KEY, test, toastButton, toastText,
+  savedLayout, savedStore, SHELF, stageBins, stageColumns, STORE_KEY, test, toastButton, toastText, toasts,
 } from './helpers';
 import { isItem, binsOf, itemsOf, columnTurned } from '../src/model/rules';
 
@@ -29,6 +29,8 @@ const savedLibrary = (page: Page): Promise<Entry[]> => page.evaluate((key) => JS
 const confirm = (page: Page) => dialogs(page).last();
 /** The columns that hold custom items, left to right. */
 const itemCols = (columns: Layout['holding']) => columns.filter((c) => isItem(c.things[0])).sort((a, b) => a.x - b.x);
+/** The columns of items on Unit 3 › Tier 2, left to right. */
+const stacks = (l: Layout) => itemCols(l.units[2].shelves[2].columns);
 const everyItem = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((s) => itemCols(s.columns))), ...itemCols(l.holding)].flatMap((c) => itemsOf(c));
 const badges = (page: Page) => stageColumns(page).locator('[data-turned-badge]');
 const importInput = (page: Page) => dialogs(page).getByLabel('File to import');
@@ -185,6 +187,36 @@ test.describe('copies that stack', () => {
     await expect(stageColumns(page)).toHaveCount(0);
     await page.keyboard.press('Control+z');
     await expect(copies).toHaveCount(2);
+  });
+
+  test('Ctrl+D keeps to the selected stack: a full one gets its copy beside it, a ream alone gets one on it; neither goes on the stack made last', async ({ page }) => {
+    await openEmptyShelf(page, [REAM]);
+    // five reams fill a stack (15" of 16.5" clear): the sixth starts a stack of its own, on the right
+    for (let i = 0; i < 6; i++) await entry(page, 'Paper ream').click();
+    await expectSaved(page, (l) => expect(stacks(l).map((c) => itemsOf(c).length)).toEqual([5, 1]));
+    const column = (id: string) => page.locator(`.stage-host svg > g[data-col-id="${id}"]`);
+
+    // a copy from the full stack: on the floor next to it, not on the lone ream that has room
+    const [full] = stacks(await savedLayout(page));
+    await page.keyboard.press('Escape');
+    await column(full.id).locator('[data-item-id]').first().click();
+    await expect(inspector(page)).toContainText('Stack of 5');
+    await page.keyboard.press('Control+d');
+    await expect(toasts(page)).toHaveText('Duplicated.');
+    await expectSaved(page, (l) => expect(stacks(l).map((c) => itemsOf(c).length)).toEqual([5, 1, 1]));
+
+    // the ream in the middle stands alone: its copy goes on it, not on the one on the right, made last
+    const middle = stacks(await savedLayout(page))[1];
+    await page.keyboard.press('Escape');
+    await column(middle.id).click();
+    await expect(inspector(page)).not.toContainText('Stack of');
+    await page.keyboard.press('Control+d');
+    await expectSaved(page, (l) => {
+      expect(stacks(l).map((c) => itemsOf(c).length)).toEqual([5, 2, 1]);
+      expect(stacks(l)[1].id).toBe(middle.id);
+    });
+    await expect(inspector(page)).toContainText('Stack of 2');
+    await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
   });
 
   test('"Copies stack" is chosen when the item is saved, and can be switched on later for every copy', async ({ page }) => {

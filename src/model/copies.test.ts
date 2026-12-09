@@ -133,6 +133,51 @@ describe('copies of a saved item stack on each other, where its "Copies stack" i
     expect(itemsOn(l).map((c) => itemsOf(c).length)).toEqual([1]);
   });
 
+  it('Duplicate keeps to the stack that is selected: right above the copy, else beside its stack, never on another stack of the same item', () => {
+    let l = base();
+    const gap = l.settings.gap;
+    const at = (x: number, y = 0) => (l = must(applyDrop(l, copyOf(REAM), resolveDrop(l, copyOf(REAM), { area: 'shelf', shelfId: tier(l).id, x, y }))).layout);
+    /** Each column of items on Tier 3, left to right: where it stands and how many it holds. */
+    const shape = (x: SizedLayout) => [...itemsOn(x)].sort((a, b) => a.x - b.x).map((c) => [c.x, itemsOf(c).length]);
+    const column = (x: SizedLayout, id: string) => itemsOn(x).find((c) => c.id === id)!;
+    // a ream alone on the left; a stack of two on the right, made last
+    at(0);
+    at(40);
+    at(41, 5);
+    const [left, right] = [...itemsOn(l)].sort((a, b) => a.x - b.x);
+    expect(shape(l)).toEqual([[0, 1], [40, 2]]);
+
+    // a ream that stands alone is selected as its column: the copy goes on it, and is selected there
+    let r = must(duplicate(l, { kind: 'column', columnId: left.id }));
+    expect(shape(r.layout)).toEqual([[0, 2], [40, 2]]);
+    expect(r.select).toEqual({ kind: 'item', itemId: itemsOf(column(r.layout, left.id))[1].id });
+    // one of a stack: right above it, on that stack
+    r = must(duplicate(l, { kind: 'item', itemId: right.things[0].id }));
+    expect(shape(r.layout)).toEqual([[0, 1], [40, 3]]);
+    expect(r.select).toEqual({ kind: 'item', itemId: itemsOf(column(r.layout, right.id))[1].id });
+    // the whole stack on the right: a new stack right beside it, not on the floor further left, not on the other ream
+    r = must(duplicate(l, { kind: 'column', columnId: right.id }));
+    expect(shape(r.layout)).toEqual([[0, 1], [40, 2], [40 + 11 + gap, 2]]);
+    expect(r.select).toEqual({ kind: 'column', columnId: tier(r.layout).columns.find((c) => c.x === 40 + 11 + gap)!.id });
+
+    // the left stack full (five reams are 15" of 16.5"): the copy stands beside it, though the stack on the right has room
+    for (let i = 0; i < 4; i++) l = put(l, REAM, left.id);
+    expect(shape(l)).toEqual([[0, 5], [40, 2]]);
+    r = must(duplicate(l, { kind: 'item', itemId: left.things[0].id }));
+    expect(r.reason).toBeUndefined();
+    expect(shape(r.layout)).toEqual([[0, 5], [11 + gap, 1], [40, 2]]);
+    expect(r.select).toEqual({ kind: 'column', columnId: tier(r.layout).columns.find((c) => c.x === 11 + gap)!.id });
+    expect(errors(r.layout)).toEqual([]);
+
+    // no room beside it on this shelf: it waits in the holding area, and says so; it still goes on no other stack
+    for (let i = 0; i < 3; i++) l = must(addItem(l, newItem({ label: 'Block', w: 13, d: 10, h: 10 }), tier(l).id)).layout;
+    expect(shape(l).length).toBe(5);
+    r = must(duplicate(l, { kind: 'item', itemId: left.things[0].id }));
+    expect(r.reason).toBe('No room on this shelf — the copy is in the holding area.');
+    expect(shape(r.layout)).toEqual(shape(l));
+    expect(r.layout.holding.filter((c) => isItem(c.things[0])).map((c) => [c.id, itemsOf(c).length])).toEqual([[(r.select as { columnId: string }).columnId, 1]]);
+  });
+
   it('Rotate turns the whole stack, whichever copy is selected; the items keep their own sizes', () => {
     let l = base();
     for (let i = 0; i < 3; i++) l = put(l, REAM, itemsOn(l)[0]?.id);

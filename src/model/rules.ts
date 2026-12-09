@@ -1201,6 +1201,42 @@ export function autoPlace(layout: SizedLayout, payload: DragPayload, shelfId: st
   );
 }
 
+/**
+ * Where a copy of the column `nearId` goes on the floor of its shelf (see duplicate): as near that
+ * column as there is room, right beside it first, then left of it, then the nearest free spot
+ * further along; as far back as it stands, else at the front. Never on a stack: a copy that could
+ * not go on its original does not belong on another one. Not ok when the shelf has no room for it
+ * on the floor.
+ */
+export function placeBeside(layout: SizedLayout, payload: DragPayload, shelfId: string, nearId: string): DropResult {
+  const info = payloadInfo(layout, payload);
+  const found = findShelf(layout, shelfId);
+  if (!info || !found) return { ok: false, mode: 'floor', reason: 'Nothing to place.' };
+  const { shelf } = found;
+  const fit = checkFit(layout, shelf, info);
+  if (!fit.ok) return { ok: false, mode: 'floor', shelfId, reason: fit.reason };
+  const original = shelf.columns.find((c) => c.id === nearId);
+  const gap = layout.settings.gap;
+  // The two spots right next to it, the right one first.
+  const wants = original ? [original.x + columnDims(layout, original).w + gap, original.x - gap - info.w] : [0];
+  // In its own row first: a copy of something in the back row does not go in front of it while there is room beside it.
+  const rows = original && original.z > EPS && original.z + info.d <= shelf.d + EPS ? [original.z, 0] : [0];
+  for (const z of rows) {
+    const free = freeIntervals(layout, shelf, info.vacates, { z, d: info.d }).filter(([a, b]) => b - a >= info.w - EPS);
+    // The spot nearest to where it is wanted; on a tie, its right before its left.
+    let best: { x: number; off: number } | null = null;
+    for (const want of wants) {
+      for (const [a, b] of free) {
+        const x = Math.min(Math.max(want, a), b - info.w);
+        const off = Math.abs(x - want);
+        if (!best || off < best.off - EPS) best = { x, off };
+      }
+    }
+    if (best) return { ok: true, mode: 'floor', shelfId, x: best.x, z, previewX: best.x, previewZ: z, previewW: info.w, previewD: info.d, previewH: info.h };
+  }
+  return { ok: false, mode: 'floor', shelfId, reason: `No room for ${info.label} on ${shelfLabel(found.unit, shelf)}.` };
+}
+
 /** Something on the shelf stands back from the front edge. */
 export const hasBackRow = (shelf: Shelf): boolean => shelf.columns.some((c) => c.z > EPS);
 
