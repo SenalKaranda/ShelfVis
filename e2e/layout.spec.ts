@@ -7,7 +7,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
   addCard, addGroup, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
-  SHELF, shelfSettings, stageBins, stageColumns, test, toastText, topBar,
+  SHELF, shelfSettings, stageBins, stageColumns, test, toasts, toastText, topBar,
 } from './helpers';
 import { binsOf, itemsOf, isBin, isItem } from '../src/model/rules';
 
@@ -150,6 +150,31 @@ for (const viewport of LAPTOPS) {
     });
   });
 }
+
+test('a dialog stays where it is when a message comes or goes, and no message lies over it', async ({ page }) => {
+  await openWith(page);
+  await page.getByRole('button', { name: 'Export' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export & import' });
+  await dialog.getByRole('tab', { name: 'Text & spreadsheet' }).click();
+  await expect(toasts(page)).toHaveCount(0);
+  /** Where the dialog is, once it has finished opening. */
+  const where = () => dialog.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  const before = await where();
+  // copying says so (or that it failed: either is a message)
+  await dialog.getByRole('button', { name: 'Copy text' }).click();
+  await expect(toasts(page)).toHaveCount(1);
+  expect(await where()).toEqual(before);
+  const message = (await toasts(page).boundingBox())!;
+  expect(message.y).toBeGreaterThanOrEqual(before.y + before.h);
+  // and when it goes
+  await toasts(page).click();
+  await expect(toasts(page)).toHaveCount(0);
+  expect(await where()).toEqual(before);
+});
 
 test.describe('the inspector drawer', () => {
   test.beforeEach(({ page }) => openWith(page));

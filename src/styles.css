@@ -1041,10 +1041,10 @@ textarea.soft { background: var(--surface-2); }
   pointer-events: auto;
   animation: rise 0.18s ease-out;
 }
-/* While a dialog is open, a message goes to the bottom edge, and the dialog keeps clear of it: it never lies over the dialog's buttons. */
+/* While a dialog is open, a message goes to the bottom edge, and the dialog keeps clear of that strip
+   whether a message is showing or not: a message never lies over the dialog's buttons, and the dialog
+   does not jump when one comes or goes (it would move a button out from under the pointer). */
 body:has(.modal-backdrop) .toasts { bottom: 10px; }
-body:has(.toast) .modal-backdrop { padding-bottom: 72px; }
-body:has(.toast) .modal { max-height: calc(100vh - 96px); }
 .toast svg { flex: none; margin-top: 1px; }
 .toast.error { background: var(--danger-solid); color: #fff; }
 .toast-action {
@@ -1068,7 +1068,8 @@ body:has(.toast) .modal { max-height: calc(100vh - 96px); }
   z-index: 80;
   display: grid;
   place-items: center;
-  padding: 24px;
+  /* the bottom keeps room for a message: see .toasts above */
+  padding: 24px 24px 72px;
   background: rgb(9 11 16 / 0.45);
   backdrop-filter: blur(3px);
   animation: fade 0.12s ease-out;
@@ -1078,7 +1079,7 @@ body:has(.toast) .modal { max-height: calc(100vh - 96px); }
   display: flex;
   flex-direction: column;
   width: min(560px, 100%);
-  max-height: calc(100vh - 48px);
+  max-height: calc(100vh - 96px);
   border-radius: var(--r-lg);
   background: var(--surface);
   border: 1px solid var(--line);

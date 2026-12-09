@@ -229,7 +229,9 @@ export function savedStore(page: Page): Promise<{ activeId: string; layouts: Lay
 /** Open Export → Backup & import. */
 export async function openBackupTab(page: Page) {
   await page.getByRole('button', { name: 'Export' }).click();
-  await page.getByRole('tab', { name: 'Backup & import' }).click();
+  const tab = page.getByRole('tab', { name: 'Backup & import' });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
 /** The active layout as storage holds it right now. */
