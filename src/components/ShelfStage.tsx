@@ -81,8 +81,8 @@ const PX = {
   label: 12,
   /** Labels on bins stop growing here (at Fit; they scale up with the zoom). */
   labelMax: 17,
-  /** The badge on a turned stack or item. */
-  badge: 15,
+  /** The badge on a turned stack or item: big enough to see at a glance, small enough to stay clear of most labels. */
+  badge: 18,
   /** Names in the plan grow with the shape they are on, up to this. */
   planMax: 14,
 };
@@ -469,7 +469,7 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
             <rect x={frameL} y={g.floorY} width={frameR + POST - frameL} height={BOARD} rx={0.2} fill={th.board} />
             {order.map(({ c, back }) => back?.behind && <HiddenOutline key={c.id} layout={layout} c={c} x={g.x0 + c.x} floorY={g.floorY} st={st} />)}
             {order.map(({ c, back }) => back && !back.behind && (
-              <DepthMark key={c.id} x={g.x0 + c.x} w={columnDims(layout, c).w} floorY={g.floorY} board={BOARD} note={back.note} size={text} theme={th} />
+              <DepthMark key={c.id} x={g.x0 + c.x} w={columnDims(layout, c).w} floorY={g.floorY} board={BOARD} note={back.note} tip={back.tip} size={text} theme={th} />
             ))}
 
             {/* ruler */}

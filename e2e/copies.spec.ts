@@ -230,9 +230,10 @@ test.describe('the badge on what is turned', () => {
       const turned = page.locator('.stage-host svg > g[data-col-id]').filter({ has: page.locator('[data-turned-badge]') });
       await expect(turned).toContainText('Mice');
       await expect(badges(page).locator('title')).toHaveText('Turned 90°');
-      // big enough to see at the default zoom, and over none of the labels or IDs
+      // big enough to see at the default zoom (16–18 px), and over none of the labels or IDs
       const badge = await boxOf(badges(page));
-      expect(Math.min(badge.width, badge.height)).toBeGreaterThanOrEqual(11);
+      expect(Math.min(badge.width, badge.height)).toBeGreaterThanOrEqual(16);
+      expect(Math.max(badge.width, badge.height)).toBeLessThanOrEqual(19);
       for (const text of await stageColumns(page).locator('text').all()) expect(overlap(badge, await boxOf(text)), await text.textContent() ?? '').toBe(false);
       // it is drawn in a colour that stands out from what is behind it
       const seen = await badges(page).evaluate((g) => {

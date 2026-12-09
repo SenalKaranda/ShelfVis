@@ -100,8 +100,10 @@ test.describe('front to back', () => {
     await expect(page.locator('.stage-host g[data-col-id="c4"]')).toHaveAttribute('data-behind', '');
     await expect(page.locator('.stage-host g[data-col-id="c1"]')).not.toHaveAttribute('data-behind', '');
     await expect(page.locator('.stage-host [data-hidden-outline]')).toHaveCount(2);
-    // where its top is in plain view, it says how far back it is
-    await expect(page.locator('.stage-host g[data-col-id="c4"]')).toContainText('↑ 14.25" back');
+    // where its top is in plain view, it says how far back it is (written with ″, as the app writes lengths;
+    // its tooltip is plain text, with a straight ")
+    await expect(page.locator('.stage-host g[data-col-id="c4"]')).toContainText('↑ 14.25″ back');
+    await expect(page.locator('.stage-host g[data-col-id="c4"] title').first()).toContainText('14.25" back, behind something');
     await expect(page.locator('.stage-host g[data-col-id="c2"] text', { hasText: '↑' })).toHaveCount(0);
 
     // the part that shows is the box behind: a click there selects it

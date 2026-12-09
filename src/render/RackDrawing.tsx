@@ -4,7 +4,7 @@
  * data-* attributes; the canvas handles events.
  */
 import { backNote, columnBoxes, columnDims, columnTurned, freeWidth, hiddenColumns, screensOf, showsIds, usableHeight, type Box } from '../model/rules';
-import { fmt, lenText, unitSymbol } from '../model/units';
+import { fmt, len, unitSymbol } from '../model/units';
 import type { Column, SizedLayout, Selection, Shelf } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
 import { emWidth, fitLabel, truncate, type LabelLine } from './text';
@@ -94,7 +94,8 @@ function TurnedBadge({ x, y, w, h, st, label, callout }: {
 }) {
   const th = st.theme;
   const s = st.badge;
-  const pad = s * 0.16;
+  // Clear of the edge, and zoomed in (where the badge is small beside the box) clear of its rounded corner too.
+  const pad = Math.max(s * 0.16, 0.2);
   const left = x + w - s - pad;
   const bottom = y + pad + s;
   const covered = (label?.lines ?? []).some((l) => label!.cx + (emWidth(l.s) * l.size) / 2 > left - pad && label!.cy + l.dy - l.size / 2 < bottom + pad * 0.5);
@@ -108,7 +109,7 @@ function TurnedBadge({ x, y, w, h, st, label, callout }: {
       <title>{TURNED_TIP}</title>
       <circle cx={12} cy={12} r={12} fill={th.dark ? '#0b0d12' : '#ffffff'} fillOpacity={0.94} stroke={th.ink} strokeOpacity={th.dark ? 0.55 : 0.4} strokeWidth={1} />
       {/* the "rotate clockwise" arrow, drawn in the middle of the disc */}
-      <g transform="translate(12 12) scale(0.6) translate(-12 -12)" fill="none" stroke={th.ink} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+      <g transform="translate(12 12) scale(0.68) translate(-12 -12)" fill="none" stroke={th.ink} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
         <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
         <path d="M21 3v5h-5" />
       </g>
@@ -123,8 +124,10 @@ export interface BackMark {
    * saying how far back it is, and its whole outline dashed over everything (HiddenOutline).
    */
   behind: boolean;
-  /** How far back it stands, in words ("6″ back"); added to what its tooltip says. */
+  /** How far back it stands, in words, as the drawing writes it ("6″ back"). */
   note: string;
+  /** The same for its tooltip, which is plain text ("6\" back"), as tooltips are. */
+  tip: string;
   /** What stands in front of it and hides part of it (see screensOf): the shelf's x, width and height of each. */
   screens: Array<{ x: number; w: number; h: number }>;
 }
@@ -138,7 +141,7 @@ export function frontOrder(layout: SizedLayout, shelf: Shelf): Array<{ c: Column
   const hidden = hiddenColumns(layout, shelf);
   return [...shelf.columns]
     .sort((a, b) => b.z - a.z)
-    .map((c) => ({ c, back: c.z > 1e-6 ? { behind: hidden.has(c.id), note: backNote(c), screens: hidden.has(c.id) ? screensOf(layout, shelf, c) : [] } : null }));
+    .map((c) => ({ c, back: c.z > 1e-6 ? { behind: hidden.has(c.id), note: backNote(c, len), tip: backNote(c), screens: hidden.has(c.id) ? screensOf(layout, shelf, c) : [] } : null }));
 }
 
 /** The selection outline of something that stands behind another: dashed, as a hidden edge is. */
@@ -179,15 +182,16 @@ export function HiddenOutline({ layout, c, x, floorY, st }: { layout: SizedLayou
 /**
  * The mark under a column that stands back from the front edge with nothing in front of it: it
  * looks like any other column from the front, so the floor board under it says how far back it is.
- * Drawn over the board. `size` is the text size, `board` the board's height (both in inches).
+ * Drawn over the board. `size` is the text size, `board` the board's height (both in inches); `note`
+ * and `tip` are the column's BackMark.
  */
-export function DepthMark({ x, w, floorY, board, note, size, theme: th }: { x: number; w: number; floorY: number; board: number; note: string; size: number; theme: DrawTheme }) {
+export function DepthMark({ x, w, floorY, board, note, tip, size, theme: th }: { x: number; w: number; floorY: number; board: number; note: string; tip: string; size: number; theme: DrawTheme }) {
   const full = `↑ ${note}`;
   const s = emWidth(full) * size <= w - size * 0.4 ? full : emWidth('↑') * size <= w ? '↑' : '';
   const tw = emWidth(s) * size + size * 0.5;
   return (
     <g data-depth-mark="" style={{ pointerEvents: 'none' }}>
-      <title>{`Stands ${note}`}</title>
+      <title>{`Stands ${tip}`}</title>
       <line x1={x} x2={x + w} y1={floorY + size * 0.06} y2={floorY + size * 0.06} stroke={th.boardText} strokeWidth={size * 0.12} strokeDasharray={`${size * 0.3} ${size * 0.22}`} />
       {s && size <= board * 0.92 && (
         <>
@@ -210,7 +214,7 @@ export function ColumnFront({ layout, c, x, floorY, st, back }: { layout: SizedL
   const boxes = columnBoxes(layout, c);
   /** A custom item that stands alone is its column: it has no id of its own in the drawing, and the column's outline is its own. */
   const loneItem = boxes.length === 1 && boxes[0].thing.kind === 'item';
-  const where = back ? ` · ${back.note}${back.behind ? ', behind something' : ''}` : '';
+  const where = back ? ` · ${back.tip}${back.behind ? ', behind something' : ''}` : '';
   const behind = !!back?.behind;
   /**
    * On the top face of a column that stands behind another, where nothing in front hides any of
@@ -370,17 +374,17 @@ export function RackDrawing(p: DrawingProps) {
                   <Txt x={u.x + (G.GUTTER - 0.4) / 2} y={mid + 1.2} s={fitText(s.name, G.GUTTER - 0.4, 0.75)} size={0.75} anchor="middle" fill={th.inkDim} />
                   <rect x={sg.x0} y={sg.topY} width={s.w} height={s.h} fill={s.open ? th.shelfOpen : th.shelf}
                     stroke={s.open ? th.shelfOpenStroke : 'none'} strokeWidth={0.12} strokeDasharray={s.open ? '0.8 0.5' : undefined} />
-                  {s.open && <Txt x={sg.x0 + 0.6} y={sg.topY + 1} s={`open top · max ${lenText(usable)} stack`} size={0.8} fill={th.inkDim} />}
+                  {s.open && <Txt x={sg.x0 + 0.6} y={sg.topY + 1} s={`open top · max ${len(usable)} stack`} size={0.8} fill={th.inkDim} />}
                   {layout.settings.headroom > 0 && !s.open && (
                     <line x1={sg.x0} x2={sg.x0 + s.w} y1={sg.floorY - usable} y2={sg.floorY - usable} stroke={th.guide} strokeWidth={0.06} strokeDasharray="0.5 0.5" />
                   )}
                   <rect x={u.frameX} y={sg.floorY} width={fw} height={G.BOARD} fill={th.board} />
                   <Txt x={sg.x0 + 0.4} y={sg.floorY + G.BOARD / 2} s={`${fmt(s.w)} × ${fmt(s.d)} × ${fmt(s.h)} ${unitSymbol()}`} size={0.8} fill={th.boardTextDim} />
-                  <Txt x={sg.x0 + s.w - 0.4} y={sg.floorY + G.BOARD / 2} s={`${lenText(free)} free`} size={0.85} anchor="end" weight={700} fill={th.boardText} />
+                  <Txt x={sg.x0 + s.w - 0.4} y={sg.floorY + G.BOARD / 2} s={`${len(free)} free`} size={0.85} anchor="end" weight={700} fill={th.boardText} />
                   {frontOrder(layout, s).map(({ c, back }) => <ColumnFront key={c.id} layout={layout} c={c} x={sg.x0 + c.x} floorY={sg.floorY} st={st} back={back} />)}
                   {frontOrder(layout, s).map(({ c, back }) => back?.behind && <HiddenOutline key={c.id} layout={layout} c={c} x={sg.x0 + c.x} floorY={sg.floorY} st={st} />)}
                   {frontOrder(layout, s).map(({ c, back }) => back && !back.behind && (
-                    <DepthMark key={c.id} x={sg.x0 + c.x} w={columnDims(layout, c).w} floorY={sg.floorY} board={G.BOARD} note={back.note} size={0.8} theme={th} />
+                    <DepthMark key={c.id} x={sg.x0 + c.x} w={columnDims(layout, c).w} floorY={sg.floorY} board={G.BOARD} note={back.note} tip={back.tip} size={0.8} theme={th} />
                   ))}
                 </g>
               );

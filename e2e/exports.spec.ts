@@ -36,6 +36,10 @@ test.describe('exports', () => {
     expect(svg.text).toContain('fill="#ffffff"'); // light background even though the app is in dark mode
     expect(svg.text).not.toContain('#0f1117');
     expect(svg.text).not.toContain('#dc2626'); // nothing is wrong, so nothing is outlined in red
+    // lengths written in the drawing use ″, as the app does
+    expect(svg.text).toMatch(/open top · max [\d.]+″ stack/);
+    expect(svg.text).toMatch(/[\d.]+″ free/);
+    expect(svg.text).not.toMatch(/&quot; (free|stack)/);
   });
 
   test('text downloads: plain text and CSV', async ({ page }) => {
