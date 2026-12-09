@@ -35,7 +35,7 @@ import { layoutName } from './model/defaults';
 import { search } from './model/io';
 import { updateEntry, type LibraryEntry, type Saved } from './model/library';
 import { copyIds, copyUsage, relink, remapLinks, setLink, syncLinks } from './model/links';
-import { addBin, addItem, changeOrTakeOff, clearTops, markNoTop, moveToShelf, newItem, removalSummary, removeSelection, slideDepth, touch, type OpResult } from './model/ops';
+import { addBin, addItem, changeOrTakeOff, clearTops, markNoTop, moveToShelf, newItem, removalSummary, removeSelection, restoreTops, slideDepth, touch, type OpResult, type TakenOff } from './model/ops';
 import {
   binCalled, countBins, errorColumnIds, findBin, findColumn, findItem, findShelf, findThing, freeNote, freeWidth, problemKey, shelfLabel, structuralProblems, thingName, turnedToFit, turnToFit, validateLayout,
   type DragPayload,
@@ -413,7 +413,7 @@ export default function App() {
    * stands on its copies and may not any more goes to Holding with the change (one undo step).
    * Other layouts are not touched: their copies become problems there. Null when nothing moves.
    */
-  function clearForSaved(entry: LibraryEntry, next: Saved): { layout: SizedLayout; moved: number } | null {
+  function clearForSaved(entry: LibraryEntry, next: Saved): { layout: SizedLayout; moved: number; taken: TakenOff[] } | null {
     if (!next.noTop || entry.noTop) return null;
     const from = layoutRef.current;
     const copies = new Set(copyIds(from, entry.id));
@@ -471,7 +471,15 @@ export default function App() {
     const name = next.label.trim() || 'Custom item';
     const moved = cleared ? ` ${plural(cleared.moved, 'thing')} that stood on copies here ${cleared.moved === 1 ? 'was' : 'were'} moved to Holding.` : '';
     // Like a bin size, a saved item is the same in every layout: changing it is not on Ctrl+Z, so the message carries the way back.
-    if (copies) toast(`Updated "${name}" and ${copies === 1 ? 'its copy' : `its ${copies} copies`}.${moved}`, 'info', { label: 'Undo', run: () => void custom.update(entry.id, entry) });
+    // That way back is the whole change: the saved item as it was, and what went to Holding back on its copies, where nothing has moved it since.
+    const takeBack = () => {
+      if (!custom.update(entry.id, entry)) return toast('Another saved item is exactly like that now: the change cannot be taken back.', 'error');
+      if (!cleared) return;
+      const r = restoreTops(layoutRef.current, cleared.taken);
+      if (r.restored) commit(r.layout);
+      if (r.left) toast(`${plural(r.left, 'thing')} moved to Holding ${r.left === 1 ? 'was' : 'were'} moved again since, so ${r.left === 1 ? 'it stays' : 'they stay'} where ${r.left === 1 ? 'it is' : 'they are'}.`);
+    };
+    if (copies) toast(`Updated "${name}" and ${copies === 1 ? 'its copy' : `its ${copies} copies`}.${moved}`, 'info', { label: 'Undo', run: takeBack });
     else toast(`Saved "${name}".`);
     return true;
   }

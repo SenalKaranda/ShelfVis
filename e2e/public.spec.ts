@@ -80,11 +80,15 @@ for (const [name, size] of [['iPhone 13', { width: 390, height: 844 }], ['Pixel 
       expect(await dismissed(page)).toBe(true);
     });
 
-    test('turned sideways it is still a phone', async ({ page }) => {
-      const { width, height } = page.viewportSize()!;
-      await page.setViewportSize({ width: height, height: width });
-      await openFresh(page);
-      await expect(notice(page)).toBeVisible();
+    // Opened that way, not turned while open: Playwright cannot resize a phone's window in Firefox (it waits forever).
+    test.describe('turned sideways', () => {
+      const { width, height } = size ?? devices[name].viewport;
+      test.use({ viewport: { width: height, height: width } });
+      test('it is still a phone', async ({ page }) => {
+        expect(page.viewportSize()!.width).toBeGreaterThan(page.viewportSize()!.height);
+        await openFresh(page);
+        await expect(notice(page)).toBeVisible();
+      });
     });
   });
 }

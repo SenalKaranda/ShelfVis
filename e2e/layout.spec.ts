@@ -3,7 +3,7 @@
  * label on it can be read, and that nothing which opens or closes around the
  * drawing changes its size.
  */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Layout } from '../src/model/types';
 import {
   addCard, addGroup, centre, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch,
@@ -33,14 +33,38 @@ function stageText(page: Page): Promise<Array<{ text: string; px: number }>> {
   });
 }
 
+/**
+ * How far under MIN_TEXT a size may come out and still count. Firefox rounds every font size to the
+ * nearest 1/60 of a unit of the drawing's own coordinates, which are inches, and draws it at that: at
+ * Fit, up to about 0.14 px either way (10.01 px asked for, 9.93 px drawn). Nobody can see that, and
+ * the app could only avoid it by drawing all of its text larger, so in Firefox that rounding is allowed for.
+ */
+function slack(page: Page): Promise<number> {
+  return svg(page).evaluate((root) => (navigator.userAgent.includes('Firefox') ? (root as SVGSVGElement).getScreenCTM()!.a / 120 : 0.01));
+}
+
+/** The text on the stage that is smaller than MIN_TEXT. */
+async function smallText(page: Page): Promise<Array<{ text: string; px: number }>> {
+  const less = await slack(page);
+  return (await stageText(page)).filter((t) => t.px < MIN_TEXT - less);
+}
+
+/** Where the drawing is and how big, to a hundredth of a pixel: Firefox has float noise below that (1039.99996 for 1040). */
+async function drawingBox(page: Page) {
+  const b = (await svg(page).boundingBox())!;
+  return { x: hundredths(b.x), y: hundredths(b.y), width: hundredths(b.width), height: hundredths(b.height) };
+}
+const hundredths = (n: number) => Math.round(n * 100) / 100;
+
 /** How many of the bins on the stage carry a label that can be read. */
-function labelledBins(page: Page): Promise<number> {
+async function labelledBins(page: Page): Promise<number> {
+  const less = await slack(page);
   return svg(page).evaluate((root, min) => {
     const scale = (root as SVGSVGElement).getScreenCTM()!.a;
     return [...root.querySelectorAll('[data-bin-id]')].filter((b) =>
-      [...b.querySelectorAll('text')].some((t) => (t.textContent ?? '').trim() && parseFloat(getComputedStyle(t).fontSize) * scale >= min - 0.01),
+      [...b.querySelectorAll('text')].some((t) => (t.textContent ?? '').trim() && parseFloat(getComputedStyle(t).fontSize) * scale >= min),
     ).length;
-  }, MIN_TEXT);
+  }, MIN_TEXT - less);
 }
 
 /** The demo room with one thing changed. */
@@ -62,15 +86,14 @@ for (const viewport of LAPTOPS) {
         for (const shelf of shelves) {
           await gotoShelf(page, shelf);
           await expect(page.locator('.zoom-val')).toHaveText('Fit');
-          const texts = await stageText(page);
-          expect(texts.length).toBeGreaterThan(0);
-          expect(texts.filter((t) => t.px < MIN_TEXT - 0.01), `shelf ${shelf}, depth strip ${depth ? 'on' : 'off'}`).toEqual([]);
+          expect((await stageText(page)).length).toBeGreaterThan(0);
+          expect(await smallText(page), `shelf ${shelf}, depth strip ${depth ? 'on' : 'off'}`).toEqual([]);
         }
       }
       await gotoShelf(page, SHELF.U1_T2);
       await stageBins(page).first().click();
       await expect(inspector(page)).toBeVisible();
-      expect((await stageText(page)).filter((t) => t.px < MIN_TEXT - 0.01)).toEqual([]);
+      expect(await smallText(page)).toEqual([]);
     });
 
     test('all twenty small bins on Unit 1 › Tier 2 show a readable label, and both flat laptops are named', async ({ page }) => {
@@ -85,36 +108,36 @@ for (const viewport of LAPTOPS) {
 
     test('selecting and deselecting never rescale or move the drawing', async ({ page }) => {
       await gotoShelf(page, SHELF.U1_T2);
-      const before = await svg(page).boundingBox();
+      const before = await drawingBox(page);
       const scale = await pxPerInch(page);
 
       await bin(page, 'M2').click(); // far left: in plain view, so nothing needs to scroll either
       await expect(inspector(page)).toBeVisible();
-      expect(await svg(page).boundingBox()).toEqual(before);
+      expect(await drawingBox(page)).toEqual(before);
       expect(await pxPerInch(page)).toBe(scale);
 
       await page.keyboard.press('Escape');
       await expect(inspector(page)).toBeHidden();
-      expect(await svg(page).boundingBox()).toEqual(before);
+      expect(await drawingBox(page)).toEqual(before);
 
       // something under where the inspector opens: the drawing slides, at the same size
       await bin(page, 'HDMI').click();
       await expect(inspector(page)).toBeVisible();
       await expect(async () => {
-        const now = await svg(page).boundingBox();
-        expect(now!.x).toBeLessThan(before!.x);
-        expect([now!.width, now!.height, now!.y]).toEqual([before!.width, before!.height, before!.y]);
+        const now = await drawingBox(page);
+        expect(now.x).toBeLessThan(before.x);
+        expect([now.width, now.height, now.y]).toEqual([before.width, before.height, before.y]);
       }).toPass();
       expect(await pxPerInch(page)).toBe(scale);
       // …and back where it was once the inspector closes
       await page.keyboard.press('Escape');
-      await expect(async () => expect(await svg(page).boundingBox()).toEqual(before)).toPass();
+      await expect(async () => expect(await drawingBox(page)).toEqual(before)).toPass();
     });
 
     test('whatever is selected is never left under the inspector', async ({ page }) => {
       await gotoShelf(page, SHELF.U1_T3);
       for (const label of ['Spare keys', 'Speakers', 'Network gear', 'USB sticks']) {
-        await bin(page, label).click();
+        await clickInSight(page, bin(page, label));
         await expect(inspector(page).locator('.title-input')).toHaveValue(label);
         await expect(async () => {
           const b = (await bin(page, label).boundingBox())!;
@@ -389,6 +412,20 @@ test.describe('zooming', () => {
   });
 });
 
+/**
+ * Click something on the stage as a hand would: if it is under the inspector, scroll it out from
+ * under first. (Playwright's own click scrolls it first, and in Firefox that sends a stage
+ * that can scroll back to its left end, under the inspector again.)
+ */
+async function clickInSight(page: Page, target: Locator) {
+  const b = (await target.boundingBox())!;
+  const pane = inspector(page);
+  const edge = (await pane.isVisible()) ? (await pane.boundingBox())!.x - 20 : Infinity;
+  if (b.x + b.width > edge) await page.locator('.stage-scroll').evaluate((el, dx) => el.scrollBy({ left: dx, behavior: 'instant' }), b.x + b.width - edge);
+  const at = await centre(target);
+  await page.mouse.click(at.x, at.y);
+}
+
 /** How far the stage is scrolled and how far it can go, and how much room its scrollbars take (none). */
 function stageScroll(page: Page) {
   return page.locator('.stage-scroll').evaluate((el: HTMLElement) => ({
@@ -423,8 +460,11 @@ const framed = (page: Page) =>
   overviewFrame(page).evaluate((el) => ({ x: Number(el.getAttribute('x')), y: Number(el.getAttribute('y')), w: Number(el.getAttribute('width')), h: Number(el.getAttribute('height')) }));
 /** The overview's picture (inside its border), and how many of its px stand for one px of the drawing. */
 async function overviewBox(page: Page) {
-  const outer = (await overview(page).boundingBox())!;
-  const drawn = await overview(page).evaluate((el) => (el as SVGSVGElement).viewBox.baseVal.width);
+  // Its size and what it draws, read at the same moment: it redraws a frame after the zoom changes.
+  const { outer, drawn } = await overview(page).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { outer: { x: r.x, y: r.y, width: r.width, height: r.height }, drawn: (el as SVGSVGElement).viewBox.baseVal.width };
+  });
   return { x: outer.x + 1, y: outer.y + 1, width: outer.width - 2, height: outer.height - 2, k: (outer.width - 2) / drawn, outer };
 }
 
@@ -460,7 +500,13 @@ test.describe('moving around a zoomed shelf', () => {
     await page.keyboard.press('Escape');
 
     for (let i = 0; i < 3; i++) await page.keyboard.press('+');
+    await expect(level(page)).toHaveText('300%');
     await expect(overview(page)).toBeVisible();
+    // it catches up a frame after the zoom (it is told by a ResizeObserver): from then on it has the drawing's proportions
+    await expect(async () => {
+      const b = await overviewBox(page);
+      expect(Math.abs(b.height / b.k - (await stageScroll(page)).height)).toBeLessThan(1 / b.k);
+    }).toPass();
     // it is in the header row, clear of the drawing
     const box = await overviewBox(page);
     const { k } = box;
@@ -575,10 +621,8 @@ test.describe('moving around a zoomed shelf', () => {
     await expect(inspector(page)).toBeHidden();
 
     // bins are still dragged, not the view
-    const hdmi = bin(page, 'HDMI');
-    await hdmi.scrollIntoViewIfNeeded();
+    const grab = await centre(bin(page, 'HDMI'));
     const still = await stageScroll(page);
-    const grab = await centre(hdmi);
     await dragTo(page, grab, { x: grab.x - 60, y: grab.y - 30 });
     expect(await stageScroll(page)).toMatchObject({ x: still.x, y: still.y });
     await page.keyboard.press('Escape');
@@ -843,7 +887,7 @@ test.describe('the rail', () => {
       await gotoShelf(page, SHELF.U1_T2);
       await expectShelf(page, 'Unit 1', 'T2');
       await expect(rail(page)).toBeHidden();
-      expect((await stageText(page)).filter((t) => t.px < MIN_TEXT - 0.01)).toEqual([]);
+      expect(await smallText(page)).toEqual([]);
       expect(await labelledBins(page)).toBe(20);
     });
 
@@ -907,7 +951,7 @@ test.describe('labels', () => {
     await gotoShelf(page, SHELF.U1_T2);
     await expect(stageBins(page).first().locator('text').first()).toHaveText('S');
     expect(await labelledBins(page)).toBe(20);
-    expect((await stageText(page)).filter((t) => t.px < MIN_TEXT - 0.01)).toEqual([]);
+    expect(await smallText(page)).toEqual([]);
   });
 
   test('something too thin to write on is named just above it', async ({ page }) => {
@@ -922,7 +966,7 @@ test.describe('labels', () => {
     const body = (await laptop.locator('rect').first().boundingBox())!;
     const name = (await laptop.locator('text').boundingBox())!;
     expect(name.y + name.height).toBeLessThanOrEqual(body.y + 1);
-    expect((await stageText(page)).filter((t) => t.px < MIN_TEXT - 0.01)).toEqual([]);
+    expect(await smallText(page)).toEqual([]);
     // the name can be clicked like the item itself
     await page.mouse.click(name.x + name.width / 2, name.y + name.height / 2);
     await expect(inspector(page).locator('.title-input')).toHaveValue('Work laptop');

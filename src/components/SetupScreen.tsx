@@ -12,6 +12,7 @@ import {
   type RoomDraft, type ShelvingField,
 } from '../model/setup';
 import type { Layout } from '../model/types';
+import { MIDDLE } from '../render/text';
 import { useLatest } from '../state/useLatest';
 import { useUnits } from '../state/useUnits';
 import { BackupContents, ResizedNote } from './BackupContents';
@@ -499,7 +500,7 @@ function UnitSketch({ draft }: { draft: RoomDraft }) {
     parts.push(<rect key={`g${i}`} className="sketch-gap" x={x} y={y - gap} width={uw} height={gap} />);
     if (gap >= 15)
       parts.push(
-        <text key={`t${i}`} className={'sketch-label' + (h === null ? ' unknown' : '')} x={W / 2} y={y - gap / 2} textAnchor="middle" dominantBaseline="central">
+        <text key={`t${i}`} className={'sketch-label' + (h === null ? ' unknown' : '')} x={W / 2} y={y - gap / 2} textAnchor="middle" dy={MIDDLE}>
           Tier {i + 1} · {said(h)}
         </text>,
       );
@@ -513,7 +514,7 @@ function UnitSketch({ draft }: { draft: RoomDraft }) {
     parts.push(<rect key="top" className="sketch-top" x={x + 1} y={y - gap} width={uw - 2} height={gap} rx={2} />);
     if (gap >= 15)
       parts.push(
-        <text key="topt" className={'sketch-label' + (draft.topH === null ? ' unknown' : '')} x={W / 2} y={y - gap / 2} textAnchor="middle" dominantBaseline="central">
+        <text key="topt" className={'sketch-label' + (draft.topH === null ? ' unknown' : '')} x={W / 2} y={y - gap / 2} textAnchor="middle" dy={MIDDLE}>
           Top · up to {said(draft.topH)}
         </text>,
       );

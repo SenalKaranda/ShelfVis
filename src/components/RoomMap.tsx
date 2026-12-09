@@ -4,7 +4,7 @@ import { columnBoxes, freeWidth, hiddenColumns, thingColor } from '../model/rule
 import { fmt, len, unitWord } from '../model/units';
 import type { SizedLayout } from '../model/types';
 import { FONT } from '../render/RackDrawing';
-import { truncate } from '../render/text';
+import { MIDDLE, truncate } from '../render/text';
 import type { DrawTheme } from '../render/theme';
 
 /** The frame, in inches. */
@@ -128,7 +128,7 @@ export const RoomMap = memo(function RoomMap({ layout, theme: th, currentShelfId
                           stroke={hot ? (hot.ok ? th.ok : th.error) : th.select} strokeWidth={hot ? 2 : 1.5} vectorEffect="non-scaling-stroke" />
                       )}
                     </g>
-                    <text x={CODE_W - 5} y={(top + s.h / 2) * k + 0.5} fontSize={CODE_PX} fontWeight={cur ? 800 : 600} fill={cur ? th.select : th.inkDim} textAnchor="end" dominantBaseline="central">
+                    <text x={CODE_W - 5} y={(top + s.h / 2) * k + 0.5} fontSize={CODE_PX} fontWeight={cur ? 800 : 600} fill={cur ? th.select : th.inkDim} textAnchor="end" dy={MIDDLE}>
                       {truncate(s.code, (CODE_W - 5) / CODE_PX)}
                     </text>
                     {errorShelfIds.has(s.id) && <circle cx={CODE_W + (POST + s.w) * k - 4.5} cy={top * k + 4.5} r={3} fill={th.error} />}

@@ -991,7 +991,8 @@ function aimedAtTop(layout: SizedLayout, things: ReadonlyArray<ThingLike>, y: nu
 function placeOn(layout: SizedLayout, under: Column, info: PayloadInfo, payload: DragPayload, y: number, plan: boolean): { others: Thing[]; index: number; fit: Fit } | null {
   const own = under.id === info.sourceColumnId;
   const { others, was } = own ? withoutCarried(under, payload) : { others: under.things, was: -1 };
-  const pointed = standing(layout, others).filter((b) => b.y + b.h / 2 < y).length;
+  // Exactly at a thing's middle counts as above it, as aimedAtTop has it: the top, never under.
+  const pointed = standing(layout, others).filter((b) => y >= b.y + b.h / 2 - EPS).length;
   const top = plan || aimedAtTop(layout, others, y);
   for (const index of pointed === others.length || !top ? [pointed] : [pointed, others.length]) {
     if (own && index === was) return { others, index, fit: { flip: false, rule: null } };

@@ -240,11 +240,47 @@ export function pxPerInch(page: Page): Promise<number> {
 type Point = { x: number; y: number };
 
 export async function centre(target: Locator): Promise<Point> {
-  // The rail is one long scrolling column: what is pressed has to be in view first.
-  await target.scrollIntoViewIfNeeded();
+  // The rail is one long scrolling column: what is pressed has to be in view first. Only scroll
+  // if it is not: in Firefox, Playwright's scrolling moves a zoomed stage back to its left end
+  // even for a bin in plain sight, which would move the very thing a test is measuring.
+  if (!(await inSight(target))) await bringIntoSight(target);
   const b = await target.boundingBox();
   if (!b) throw new Error('element is not visible');
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+/** Is the middle of this element inside the window and inside every box around it that scrolls? */
+function inSight(target: Locator): Promise<boolean> {
+  return target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const inside = (q: { left: number; right: number; top: number; bottom: number }) => x >= q.left && x <= q.right && y >= q.top && y <= q.bottom;
+    if (!inside({ left: 0, top: 0, right: innerWidth, bottom: innerHeight })) return false;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (/auto|scroll/.test(s.overflowX + s.overflowY) && !inside(p.getBoundingClientRect())) return false;
+    }
+    return true;
+  });
+}
+
+/**
+ * Scroll each box around this element that scrolls, innermost first, to put its middle in that
+ * box's middle, the way a hand would: Playwright's own scrolling of an element inside an SVG
+ * sends Firefox's stage to its left end instead.
+ */
+async function bringIntoSight(target: Locator) {
+  await target.evaluate((el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (!/auto|scroll/.test(s.overflowX + s.overflowY)) continue;
+      const r = el.getBoundingClientRect();
+      const q = p.getBoundingClientRect();
+      p.scrollBy({ left: r.left + r.width / 2 - (q.left + q.width / 2), top: r.top + r.height / 2 - (q.top + q.height / 2), behavior: 'instant' });
+    }
+  });
+  if (!(await inSight(target))) await target.scrollIntoViewIfNeeded();
 }
 
 /**

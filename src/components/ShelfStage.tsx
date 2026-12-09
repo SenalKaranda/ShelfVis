@@ -5,7 +5,7 @@ import { DRAG_THRESHOLD, type StartDrag } from '../app/useDragController';
 import { columnBoxes, columnDims, isMixed, planTitle, showsIds, sortedColumns, stackCode, thingColor, usableHeight, type DropResult } from '../model/rules';
 import { len, fromUnits, rulerSteps, toUnits } from '../model/units';
 import type { Column, SizedLayout, Selection, Shelf } from '../model/types';
-import { ColumnFront, DepthMark, FONT, frontOrder, HatchDefs, HiddenOutline, Txt, type ColumnStyle } from '../render/RackDrawing';
+import { ColumnFront, DepthMark, EXPORT_BADGE, FONT, frontOrder, HatchDefs, HiddenOutline, Txt, type ColumnStyle } from '../render/RackDrawing';
 import { emWidth, truncate } from '../render/text';
 import { binColors, mix, type DrawTheme } from '../render/theme';
 import { useLatest } from '../state/useLatest';
@@ -81,7 +81,7 @@ const PX = {
   label: 12,
   /** Labels on bins stop growing here (at Fit; they scale up with the zoom). */
   labelMax: 17,
-  /** The badge on a turned stack or item: big enough to see at a glance, small enough to stay clear of most labels. */
+  /** The badge on a turned stack or item, at Fit: big enough to see at a glance, small enough to stay clear of most labels. It grows a little with the zoom. */
   badge: 18,
   /** Names in the plan grow with the shape they are on, up to this. */
   planMax: 14,
@@ -396,7 +396,8 @@ export const ShelfStage = forwardRef<StageHandle, Props>(function ShelfStage(p, 
   const st: ColumnStyle = {
     theme: th, selection: p.selection, errorIds: p.errorIds, highlightIds: p.highlightIds, fadedIds, ids: showsIds(layout),
     minFont: text, baseFont: PX.label * u, maxFont: Math.max(PX.label * u, Math.min(1.5, PX.labelMax * zoom * u)),
-    badge: PX.badge * u,
+    // 18 px at Fit and below; zoomed in, it grows more slowly than the boxes do (at 300 %, about 31 px), and never past the size an export draws it.
+    badge: Math.max(PX.badge * u, Math.min(EXPORT_BADGE, PX.badge * Math.sqrt(zoom) * u)),
   };
 
   // ticks for the ruler

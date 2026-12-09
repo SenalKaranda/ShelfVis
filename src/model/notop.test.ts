@@ -8,7 +8,7 @@ import { defaultLayout } from './defaults';
 import { exportJSON, exportText, parseLayout } from './io';
 import type { LibraryEntry } from './library';
 import { setLink, syncLinks } from './links';
-import { addBin, changeOrTakeOff, clearTops, markNoTop, moveToHolding } from './ops';
+import { addBin, changeOrTakeOff, clearTops, markNoTop, moveToHolding, restoreTops } from './ops';
 import { findThing, pairRule, resolveDrop, validateLayout, whyNotOn, type DragPayload } from './rules';
 import { sized } from './sized';
 import type { Bin, Column, CustomItem, Settings, SizedLayout, Thing } from './types';
@@ -141,6 +141,35 @@ describe('"Nothing goes on top of it" on a copy of a saved item', () => {
     expect(ids(col(r.layout, 'c1'))).toEqual([a.id, b.id]);
     expect(r.layout.holding.map(ids)).toEqual([[pen.id]]);
     expect(errors(r.layout)).toEqual([]);
+    // taken back (the saved item as it was): the pen box goes back on the copy it stood on
+    const back = restoreTops(r.layout, r.taken);
+    expect([back.restored, back.left]).toEqual([1, 0]);
+    expect(ids(col(back.layout, 'c1'))).toEqual([a.id, b.id, pen.id]);
+    expect(back.layout.holding).toEqual([]);
+  });
+
+  it('taking it back puts back only what nothing has been done to since', () => {
+    const [a, b, c] = [ream(), ream(), ream()];
+    const pen = item({ label: 'Pen box', w: 6, d: 4, h: 2 });
+    const cup = item({ label: 'Cup', w: 3, d: 3, h: 4 });
+    const tray = item({ label: 'Tray', w: 7, d: 5, h: 1 });
+    // two stacks of copies, each carrying something; the tray on the pen box comes off with it, as one stack
+    const l = syncLinks(room([[0, [a, pen, tray]], [30, [b, c, cup]]]), [{ ...REAM, noTop: true }]);
+    const r = clearTops(l, new Set([a.id, b.id, c.id]));
+    expect(r.layout.holding.map(ids)).toEqual([[pen.id, tray.id], [cup.id]]);
+    // the cup is moved on from Holding; the pen box and its tray are left alone
+    const cupCol = r.layout.holding[1].id;
+    const moved = { ...r.layout, holding: r.layout.holding.filter((h) => h.id !== cupCol) };
+    moved.units[0].shelves[1].columns.push({ id: cupCol, x: 50, z: 0, things: [cup] });
+    const back = restoreTops(moved, r.taken);
+    expect([back.restored, back.left]).toEqual([2, 1]);
+    expect(ids(col(back.layout, 'c1'))).toEqual([a.id, pen.id, tray.id]);
+    expect(ids(col(back.layout, 'c2'))).toEqual([b.id, c.id]);
+    // what it stood on has something else on it now: nothing goes back
+    const covered = clearTops(l, new Set([a.id]));
+    const other = structuredClone(covered.layout);
+    col(other, 'c1').things.push(item({ label: 'Lid', w: 8, d: 6, h: 1 }));
+    expect(restoreTops(other, covered.taken)).toMatchObject({ restored: 0, left: 2 });
   });
 
   it('a copy taken off a stack never leaves what was on it standing on something that cannot carry it', () => {

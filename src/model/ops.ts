@@ -304,9 +304,10 @@ export function changeOrTakeOff(layout: SizedLayout, itemId: string, patch: Part
  * else moves, and nothing is checked: what stays stood as it does before. `moved` counts the
  * things taken off.
  */
-export function clearTops(layout: SizedLayout, ids: ReadonlySet<string>): { layout: SizedLayout; moved: number } {
+export function clearTops(layout: SizedLayout, ids: ReadonlySet<string>): { layout: SizedLayout; moved: number; taken: TakenOff[] } {
   const draft = draftOf(layout);
   let moved = 0;
+  const taken: TakenOff[] = [];
   for (const c of [...draft.holding, ...draft.units.flatMap((u) => u.shelves.flatMap((s) => s.columns))]) {
     // The stacks the column comes apart into, bottom first: a new one starts above each of these things that no longer carries what is on it.
     const parts: Thing[][] = [[]];
@@ -317,12 +318,50 @@ export function clearTops(layout: SizedLayout, ids: ReadonlySet<string>): { layo
     });
     if (parts.length === 1) continue;
     c.things = parts[0];
+    let under = parts[0].at(-1)!;
     for (const things of parts.slice(1)) {
-      draft.holding.push({ id: uid('c-'), x: 0, z: 0, things });
+      const id = uid('c-');
+      draft.holding.push({ id, x: 0, z: 0, things });
+      taken.push({ columnId: c.id, onId: under.id, holdingId: id, thingIds: things.map((t) => t.id) });
+      under = things.at(-1)!;
       moved += things.length;
     }
   }
-  return moved ? { layout: touch(draft), moved } : { layout, moved: 0 };
+  return moved ? { layout: touch(draft), moved, taken } : { layout, moved: 0, taken: [] };
+}
+
+/** One stack clearTops took off what it stood on: from column `columnId`, off thing `onId`, to the holding column `holdingId`. */
+export interface TakenOff {
+  columnId: string;
+  onId: string;
+  holdingId: string;
+  thingIds: string[];
+}
+
+/**
+ * Put back what clearTops took off, where nothing has been done to it since: each stack that is
+ * still alone in its holding column, as it was taken off, goes back on top of what it stood on,
+ * if that is still the top of its column. Anything else stays where it is now; `left` counts those
+ * things. Nothing is checked: this undoes a change, it does not make a new one.
+ */
+export function restoreTops(layout: SizedLayout, taken: ReadonlyArray<TakenOff>): { layout: SizedLayout; restored: number; left: number } {
+  const draft = draftOf(layout);
+  let restored = 0;
+  let left = 0;
+  // In the order they were taken off: a stack that stood on another one taken off goes back after it.
+  for (const t of taken) {
+    const held = draft.holding.find((c) => c.id === t.holdingId);
+    const same = held && held.things.length === t.thingIds.length && held.things.every((x, i) => x.id === t.thingIds[i]);
+    const col = findColumn(draft, t.columnId)?.column;
+    if (!held || !same || !col || col.things.at(-1)?.id !== t.onId) {
+      left += t.thingIds.length;
+      continue;
+    }
+    col.things.push(...held.things);
+    draft.holding = draft.holding.filter((c) => c.id !== t.holdingId);
+    restored += t.thingIds.length;
+  }
+  return restored ? { layout: touch(draft), restored, left } : { layout, restored: 0, left };
 }
 
 /**

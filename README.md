@@ -192,6 +192,7 @@ The app has no client-side routes, so no `vercel.json` rewrite is needed.
 - **Bin sizes are not part of Undo.** Undo and redo cover a layout; sizes belong to all layouts. Deleting a size offers its own Undo, and a size change that would stop bins from fitting asks first.
 - **Depth is straight back.** A thing stands square to the front edge, at one distance from it; nothing is angled. Whether you can reach a box in the back row past the one in front of it is yours to judge: the app only checks that both fit.
 - **Weight is not looked at.** A stack is checked for size and height, not for whether the thing at the bottom can carry the rest.
+- **Safari is tested through its engine, not itself.** The WebKit tests run Playwright's Linux build of WebKit. Fonts, scrolling and the trackpad on a Mac can behave differently, and the tests have not been run in Safari on a Mac.
 
 ## Not affiliated
 

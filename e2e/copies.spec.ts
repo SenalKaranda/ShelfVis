@@ -134,7 +134,10 @@ test.describe('copies that stack', () => {
     await page.mouse.up();
     await page.keyboard.press('Escape');
     await railSearch(page).fill('ream');
-    await dragTo(page, await centre(entry(page, 'Paper ream')), await centre(stageColumns(page).filter({ hasText: 'Lamp' })));
+    // aimed at the lamp's top (its upper half): too wide for it, so beside it. Aimed lower, it would be slid under the lamp.
+    const lamp = (await stageColumns(page).filter({ hasText: 'Lamp' }).boundingBox())!;
+    await dragTo(page, await centre(entry(page, 'Paper ream')), { x: lamp.x + lamp.width / 2, y: lamp.y + lamp.height / 4 });
+    await expect(page.locator('.drag-ghost')).toContainText('Too wide for the top of the "Lamp"');
     await page.mouse.up();
     await expectSaved(page, (l) => {
       const cols = itemCols(l.units[2].shelves[2].columns);
@@ -235,6 +238,13 @@ test.describe('the badge on what is turned', () => {
       expect(Math.min(badge.width, badge.height)).toBeGreaterThanOrEqual(16);
       expect(Math.max(badge.width, badge.height)).toBeLessThanOrEqual(19);
       for (const text of await stageColumns(page).locator('text').all()) expect(overlap(badge, await boxOf(text)), await text.textContent() ?? '').toBe(false);
+      // zoomed in it grows, more slowly than the boxes do (about 31 px at 300 %), and still covers no label
+      for (let i = 0; i < 8; i++) await page.keyboard.press('+');
+      const big = await boxOf(badges(page));
+      expect(Math.min(big.width, big.height)).toBeGreaterThan(24);
+      expect(Math.max(big.width, big.height)).toBeLessThanOrEqual(60);
+      for (const text of await stageColumns(page).locator('text').all()) expect(overlap(big, await boxOf(text)), await text.textContent() ?? '').toBe(false);
+      await page.keyboard.press('0');
       // it is drawn in a colour that stands out from what is behind it
       const seen = await badges(page).evaluate((g) => {
         const shapes = [...g.querySelectorAll<SVGElement>('circle, rect, path')].map((el) => getComputedStyle(el));
@@ -586,6 +596,15 @@ test.describe('changing a saved item that has copies', () => {
       [['Paper ream (nothing on top)', 'Paper ream (nothing on top)', 'Pen box']],
     ]);
     expect((await savedLibrary(page))[0]).toEqual({ ...REAM, noTop: true });
+    await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
+
+    // the message's Undo takes back all of it: the saved item as it was, and the pen box back on the copy it stood on
+    await toastButton(page, 'Undo').last().click();
+    await expect.poll(async () => (await savedStore(page)).layouts.map(reams)).toEqual([
+      [['Paper ream', 'Paper ream', 'Pen box']],
+      [['Paper ream', 'Paper ream', 'Pen box']],
+    ]);
+    expect((await savedLibrary(page))[0]).toEqual(REAM);
     await expect(page.locator('.rail-head .pill-err')).toHaveCount(0);
   });
 

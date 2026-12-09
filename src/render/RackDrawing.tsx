@@ -7,7 +7,7 @@ import { backNote, columnBoxes, columnDims, columnTurned, freeWidth, hiddenColum
 import { fmt, len, unitSymbol } from '../model/units';
 import type { Column, SizedLayout, Selection, Shelf } from '../model/types';
 import { fitText, G, type Geo } from './geometry';
-import { emWidth, fitLabel, truncate, type LabelLine } from './text';
+import { emWidth, fitLabel, MIDDLE, truncate, type LabelLine } from './text';
 import { binColors, LIGHT, mix, type DrawTheme } from './theme';
 
 export const FONT = '"Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -19,7 +19,7 @@ export function Txt(p: {
   if (!p.s) return null;
   return (
     <text x={p.x} y={p.y} fontSize={p.size} fontFamily={FONT} fontWeight={p.weight ?? 500} fill={p.fill}
-      textAnchor={p.anchor ?? 'start'} opacity={p.opacity} dominantBaseline="central" style={{ pointerEvents: 'none' }}>
+      textAnchor={p.anchor ?? 'start'} opacity={p.opacity} dy={MIDDLE} style={{ pointerEvents: 'none' }}>
       {p.s}
     </text>
   );
@@ -54,8 +54,10 @@ export interface ColumnStyle {
   badge: number;
 }
 
+/** How big the turned badge is in an export, in inches; on screen, zoomed in, it never grows past this. */
+export const EXPORT_BADGE = 1.1;
 /** Label sizes for the static drawings (exports, print), where a pixel size is not known. */
-const EXPORT_TEXT = { minFont: 0.5, maxFont: 1.5, extras: true, badge: 1.1 };
+const EXPORT_TEXT = { minFont: 0.5, maxFont: 1.5, extras: true, badge: EXPORT_BADGE };
 
 export function HatchDefs({ theme, id = 'hatch' }: { theme: DrawTheme; id?: string }) {
   return (

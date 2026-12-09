@@ -39,8 +39,11 @@ async function shelving(page: Page, preset: string, clear: string, top: string) 
 const binRows = (page: Page) => setup(page).locator('.edit-table tbody tr');
 /** A row of one's own: "Add a bin", then its code, name and sizes typed in. */
 async function addOwn(page: Page, code: string, name: string, [w, d, h]: [string, string, string]) {
+  // The new row, by its number: `.last()` is looked up again at each step, and before the row is drawn it is the row above.
+  const before = await binRows(page).count();
   await addBinButton(page).click();
-  const row = binRows(page).last();
+  await expect(binRows(page)).toHaveCount(before + 1);
+  const row = binRows(page).nth(before);
   await row.getByLabel('Code').fill(code);
   await row.getByLabel('Name').fill(name);
   for (const [label, v] of [['Width', w], ['Depth', d], ['Height', h]]) await row.getByLabel(label).fill(v);

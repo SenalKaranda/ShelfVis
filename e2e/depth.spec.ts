@@ -368,6 +368,13 @@ function asVersion5(l: Layout): unknown {
 /** Every column, where it stands and what it holds. */
 const where = (l: Layout) => [...l.units.flatMap((u) => u.shelves.flatMap((s) => s.columns)), ...l.holding].map((c) => [c.id, c.x, c.z, c.things.map((t) => [t.kind, t.id, t.ref, t.label])]);
 
+test('a refusal said again while it is still on screen is shown once, and stays up', async ({ page }) => {
+  await openWith(page, room([[0, 0, [bin('samla-5l')]]]));
+  await stageBins(page).first().click();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('f');
+  await expect(toastText(page)).toHaveText(['It is at the front edge already.']);
+});
+
 test('a layout the version before saved opens as it was: nothing moves, nothing is said, and the text before is kept', async ({ page }) => {
   const v5 = asVersion5(DEMO) as Layout;
   await openWith(page, v5, undefined, DEMO_BINS);

@@ -293,6 +293,14 @@ describe('the front view: where the pointer is aimed', () => {
     expect(resolveDrop(small, { kind: 'new-bin', typeId: 'samla-22l' }, at(small, 6, 1))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1', index: 0 });
   });
 
+  it('exactly at the middle of the top thing is aimed at its top, as just above it is: never under it', () => {
+    const small = room([[10, 0, [bin('samla-1l')]]]);
+    const big = { kind: 'new-bin', typeId: 'samla-22l' } as const;
+    // the S1L is 4" tall: its middle is 2" up
+    for (const y of [2, 2.01]) expect(resolveDrop(small, big, at(small, 6, y))).toMatchObject({ ok: true, mode: 'floor', aside: expect.any(String) });
+    expect(resolveDrop(small, big, at(small, 6, 1.99))).toMatchObject({ ok: true, mode: 'stack', targetColumnId: 'c1', index: 0 });
+  });
+
   it('the plan is unchanged: a drop on a shape goes on top of it, and there is no hint', () => {
     const l = room([[0, 0, [bin('samla-22l')]]]);
     const r = resolveDrop(l, s1l, at(l, 4, 0, 2));

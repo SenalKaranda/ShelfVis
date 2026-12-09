@@ -4,6 +4,14 @@
  * static exports. Sizes are in whatever unit the caller draws in (inches).
  */
 
+/**
+ * How far below `y` to put the baseline of a line of Inter so that `y` is its middle: what
+ * dominant-baseline="central" does in Chromium and Firefox. Not that attribute itself: WebKit puts
+ * such text lower inside a viewBox, by an amount that does not follow the font size (a third of a
+ * letter on the shelf at Fit, enough for a name written above a thin item to run into it).
+ */
+export const MIDDLE = '0.38em';
+
 /** Advance width of each printable ASCII character (space … ~) in Inter at weight 650, in em. */
 const ASCII = [
   0.244, 0.33, 0.537, 0.646, 0.653, 1.01, 0.667, 0.333, 0.375, 0.375, 0.549, 0.676, 0.326, 0.467, 0.326, 0.384, 0.667, 0.427, 0.626, 0.641,
