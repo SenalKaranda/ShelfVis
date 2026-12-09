@@ -49,9 +49,15 @@ export interface CatalogLine {
 }
 
 /**
- * ReadySpace stacking bins (the retail line of Akro-Mils), largest first.
- * Checked against the product listings, which give the same outside sizes as the AkroBins they
- * are moulded from (HSN210 = 30210 … HSN250 = 30250). Listing titles are in H × D × W order.
+ * ReadySpace stacking bins (the retail line of Akro-Mils), largest first. Akro-Mils publishes no
+ * sizes of its own for ReadySpace (its site has no ReadySpace page), so each size is the maker's
+ * published outside size for the AkroBin it matches, read on akro-mils.com (see AKROBINS below):
+ *
+ *  XL = 30250   L = 30240   MW = 30235   MT = 30239   M = 30230   S = 30220   XS = 30210
+ *
+ * The retail listings round: they give 11" deep for the M, MW and MT, which Akro-Mils makes
+ * 10-7/8" (and 14.8 × 8 × 7 for the L, which is 14-3/4 × 8-1/4 × 7). Their titles are in
+ * H × D × W order.
  *
  *  XS  https://www.amazon.com/ReadySpace-Extra-Small-Stackable-Plastic-Storage/dp/B0GZ6JJF54
  *  S   https://www.amazon.com/ReadySpace-Containers-Organizing-Organization-Stackable/dp/B0GZ7C4Z6R
@@ -59,6 +65,7 @@ export interface CatalogLine {
  *  MW  https://www.amazon.com/ReadySpace-Medium-Wide-Stackable-Plastic-Storage/dp/B0GZ71NFSR
  *  MT  https://www.amazon.com/ReadySpace-Containers-Organizing-Organization-Medium-Tall/dp/B0GZ78Y4H8
  *  L   https://www.amazon.com/ReadySpace-Plastic-Containers-Storage-Organization/dp/B0CBQQVXFD
+ *      https://www.amazon.com/Akro-Mils-ReadySpace-Stackable-Plastic-Storage/dp/B0CBQSTZSL (14.8 × 8 × 7)
  *  XL  https://www.amazon.com/ReadySpace-Stackable-Plastic-Storage-4-Pack/dp/B0CBQQMKZH
  *      https://www.target.com/p/readyspace-extra-large-plastic-storage-bins-stackable-organizer-black-4-pack/-/A-1010325229
  */
@@ -70,9 +77,9 @@ const READYSPACE: CatalogLine = {
   bins: [
     { id: 'rs-xl', code: 'XL', name: 'ReadySpace Extra-Large', w: 16.5, d: 14.75, h: 7, color: '#2563eb' },
     { id: 'rs-l', code: 'L', name: 'ReadySpace Large', w: 8.25, d: 14.75, h: 7, color: '#0891b2' },
-    { id: 'rs-mw', code: 'MW', name: 'ReadySpace Medium-Wide', w: 11, d: 11, h: 5, color: '#7c3aed' },
-    { id: 'rs-mt', code: 'MT', name: 'ReadySpace Medium-Tall', w: 8.25, d: 11, h: 7, color: '#db2777' },
-    { id: 'rs-m', code: 'M', name: 'ReadySpace Medium', w: 5.5, d: 11, h: 5, color: '#16a34a' },
+    { id: 'rs-mw', code: 'MW', name: 'ReadySpace Medium-Wide', w: 11, d: 10.875, h: 5, color: '#7c3aed' },
+    { id: 'rs-mt', code: 'MT', name: 'ReadySpace Medium-Tall', w: 8.25, d: 10.875, h: 7, color: '#db2777' },
+    { id: 'rs-m', code: 'M', name: 'ReadySpace Medium', w: 5.5, d: 10.875, h: 5, color: '#16a34a' },
     { id: 'rs-s', code: 'S', name: 'ReadySpace Small', w: 4.125, d: 7.375, h: 3, color: '#ea580c' },
     { id: 'rs-xs', code: 'XS', name: 'ReadySpace Extra-Small', w: 4.125, d: 5.375, h: 3, color: '#ca8a04' },
   ],

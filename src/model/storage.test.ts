@@ -216,7 +216,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     expect('binTypes' in demo).toBe(false);
     expect([...usedTypes(demo).keys()].sort()).toEqual(['bt-box', 'rs-l', 'rs-m', 'rs-mt', 'rs-mw', 'rs-s', 'rs-xl', 'rs-xs']);
     const now = Object.fromEntries(binTypes(r.bins).map((t) => [t.id, [t.w, t.d, t.h]]));
-    expect([now['rs-mt'], now['rs-l'], now['rs-s'], now['rs-xs']]).toEqual([[8.25, 11, 7], [8.25, 14.75, 7], [4.125, 7.375, 3], [4.125, 5.375, 3]]);
+    expect([now['rs-mt'], now['rs-l'], now['rs-s'], now['rs-xs']]).toEqual([[8.25, 10.875, 7], [8.25, 14.75, 7], [4.125, 7.375, 3], [4.125, 5.375, 3]]);
   });
 
   it('nothing is moved or deleted: every bin keeps its id, its B-number, its place and its order', () => {
@@ -292,10 +292,10 @@ describe('opening what an older version saved: bin sizes move out of the layouts
 
   it('leaves a note of what happened, once: it is there until dismissed, and is not written again', () => {
     loadEverything();
-    expect(readNotice()).toMatchObject({ resized: ['L', 'MT', 'S', 'XS'], mine: ['TOTE'], renamed: [] });
+    expect(readNotice()).toMatchObject({ resized: ['L', 'MW', 'MT', 'M', 'S', 'XS'], mine: ['TOTE'], renamed: [] });
     // a second look at the same storage (another tab, a reload) does not change it
     loadEverything();
-    expect(readNotice()!.resized).toEqual(['L', 'MT', 'S', 'XS']);
+    expect(readNotice()!.resized).toEqual(['L', 'MW', 'MT', 'M', 'S', 'XS']);
     clearNotice();
     loadEverything();
     expect(readNotice()).toBeNull();
@@ -320,7 +320,7 @@ describe('opening what an older version saved: bin sizes move out of the layouts
     expect(isStack(first) && [inColumn(first)[0].typeId, inColumn(first).map((b) => [b.ref, b.label])]).toEqual(['rs-xl', [['B-004', 'Network gear'], ['B-005', 'Adapters & dongles']]]);
     expect(stored(data).layouts[0].version).toBe(6);
     expect(loadEverything().store.layouts[0].units).toEqual(l.units);
-    expect(readNotice()!.resized).toEqual(['L', 'MT', 'S', 'XS']);
+    expect(readNotice()!.resized).toEqual(['L', 'MW', 'MT', 'M', 'S', 'XS']);
   });
 
   it('when storage cannot be written, the layouts still open up to date; storage is left as it was', () => {

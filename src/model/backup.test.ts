@@ -104,9 +104,9 @@ describe('the full backup file', () => {
     const v3 = readImportFile(JSON.stringify(demoV3));
     expect(v3).toMatchObject({ kind: 'layout', layout: { name: 'Demo storage room', version: 6 }, resized: [], library: [] });
     const v2 = readImportFile(JSON.stringify(demoV2));
-    expect(v2).toMatchObject({ kind: 'layout', layout: { name: 'Demo storage room', version: 6 }, resized: ['L', 'MT', 'S', 'XS'], library: [] });
+    expect(v2).toMatchObject({ kind: 'layout', layout: { name: 'Demo storage room', version: 6 }, resized: ['L', 'MW', 'MT', 'M', 'S', 'XS'], library: [] });
     const v1 = readImportFile(JSON.stringify(demoV1));
-    expect(v1).toMatchObject({ kind: 'layout', layout: { version: 6 }, resized: ['L', 'MT', 'S', 'XS'], library: [] });
+    expect(v1).toMatchObject({ kind: 'layout', layout: { version: 6 }, resized: ['L', 'MW', 'MT', 'M', 'S', 'XS'], library: [] });
     expect(v1.kind === 'layout' && v1.layout.lastRef.bin).toBeGreaterThan(0);
   });
 
@@ -273,7 +273,7 @@ describe('a version-1 backup (from before bin sizes were shared)', () => {
 
   it('the old ReadySpace sizes are the catalog’s now, and the file says which numbers changed', () => {
     const back = read(oldBackup());
-    expect(back.resized).toEqual(['L', 'MT', 'S', 'XS']);
+    expect(back.resized).toEqual(['L', 'MW', 'MT', 'M', 'S', 'XS']);
     const used = usedTypes(back.layouts[0]);
     expect([...used.keys()].filter((id) => id.startsWith('bt-') && id !== 'bt-box')).toEqual([]);
     expect(used.get('rs-xl')).toBeGreaterThan(0);

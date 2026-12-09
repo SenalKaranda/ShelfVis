@@ -171,9 +171,9 @@ describe('migrate 2 → 3: the old ReadySpace sizes become the catalog’s', () 
     expect(types(out).slice(0, 7).map((t) => [t.id, t.code, t.name, t.w, t.d, t.h, t.overlap])).toEqual([
       ['rs-xl', 'XL', 'ReadySpace Extra-Large', 16.5, 14.75, 7, 0],
       ['rs-l', 'L', 'ReadySpace Large', 8.25, 14.75, 7, 0],
-      ['rs-mw', 'MW', 'ReadySpace Medium-Wide', 11, 11, 5, 0],
-      ['rs-mt', 'MT', 'ReadySpace Medium-Tall', 8.25, 11, 7, 0],
-      ['rs-m', 'M', 'ReadySpace Medium', 5.5, 11, 5, 0],
+      ['rs-mw', 'MW', 'ReadySpace Medium-Wide', 11, 10.875, 5, 0],
+      ['rs-mt', 'MT', 'ReadySpace Medium-Tall', 8.25, 10.875, 7, 0],
+      ['rs-m', 'M', 'ReadySpace Medium', 5.5, 10.875, 5, 0],
       ['rs-s', 'S', 'ReadySpace Small', 4.125, 7.375, 3, 0],
       ['rs-xs', 'XS', 'ReadySpace Extra-Small', 4.125, 5.375, 3, 0],
     ]);
@@ -182,9 +182,11 @@ describe('migrate 2 → 3: the old ReadySpace sizes become the catalog’s', () 
   it('notes what the numbers were where they differed, and only there', () => {
     const was = Object.fromEntries(types(asV5(v2())).map((t) => [t.code, t.was]));
     expect(was).toEqual({
-      XL: undefined, MW: undefined, M: undefined, TOTE: undefined,
+      XL: undefined, TOTE: undefined,
       L: { w: 8, d: 14, h: 7, overlap: 0 },
+      MW: { w: 11, d: 11, h: 5, overlap: 0 },
       MT: { w: 11, d: 7, h: 8, overlap: 0 },
+      M: { w: 5.5, d: 11, h: 5, overlap: 0 },
       S: { w: 4, d: 7, h: 3, overlap: 0 },
       XS: { w: 4, d: 5, h: 3, overlap: 0 },
     });

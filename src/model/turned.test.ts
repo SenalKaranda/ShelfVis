@@ -52,7 +52,7 @@ describe('turning a stack or an item a quarter', () => {
     l = must(rotate(l, { kind: 'bin', binId: binsOf(col)[1].id })).layout;
     expect(stacksOn(l)).toHaveLength(1);
     expect(columnTurned(stacksOn(l)[0])).toBe(true);
-    expect(columnBoxes(l, stacksOn(l)[0]).map((b) => [b.w, b.d, b.y])).toEqual([[11, 5.5, 0], [11, 5.5, 5]]);
+    expect(columnBoxes(l, stacksOn(l)[0]).map((b) => [b.w, b.d, b.y])).toEqual([[10.875, 5.5, 0], [10.875, 5.5, 5]]);
     // the bins, their IDs and their order are the same ones
     expect(stacksOn(l)[0].things.map((b) => b.ref)).toEqual(binsOf(col).map((b) => b.ref));
   });

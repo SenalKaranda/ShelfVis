@@ -773,7 +773,7 @@ export function HelpModal({ onClose }: { onClose: () => void }) {
       </table>
       <p className="hint">Sizes are shown and typed in {unitWord()}; the <b>in | cm</b> switch in the top bar changes that for the whole app, and changes nothing that is stored. In either unit a size can be typed with its own: <code>375 mm</code>, <code>37.5 cm</code>, <code>14 3/4 in</code>.</p>
       <p className="hint">Everything is saved automatically, in this browser only: clearing its data deletes it, and Safari can after 7 days without a visit. <i>Export → Backup &amp; import → Download full backup</i> saves every layout, your bins, your saved custom items and your preferences in one file, and the same place puts them back. You are reminded when the last backup is over a week old.</p>
-      <p className="hint">Layouts from before bin sizes were built in: their ReadySpace sizes are now the built-in ones (L, MT, S and XS got the maker’s numbers), and any other size they had is under Custom. No bin was moved or deleted; what no longer fits is listed under Problems.</p>
+      <p className="hint">Layouts from before bin sizes were built in: their ReadySpace sizes are now the built-in ones (L, MW, MT, M, S and XS got the maker’s numbers), and any other size they had is under Custom. No bin was moved or deleted; what no longer fits is listed under Problems.</p>
       <p className="hint">The drawing is to scale, so what you see matches the real proportions.</p>
       <Affiliation />
     </Modal>

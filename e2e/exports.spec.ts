@@ -2,8 +2,15 @@ import type { Page } from '@playwright/test';
 import { DEMO, DEMO_FILE, dialogs, expect, openWith, readDownload, test } from './helpers';
 import type { Layout } from '../src/model/types';
 import { binsOf, isBin } from '../src/model/rules';
+import { catalogEntry } from '../src/model/catalog';
 
 /** Click a button that starts a download and return the file's bytes. */
+/** A size from an older file with the numbers the catalog has for it today. */
+function today<T extends { id: string }>(t: T): T {
+  const now = catalogEntry(t.id)?.bin;
+  return now ? { ...t, w: now.w, d: now.d, h: now.h } : t;
+}
+
 async function grab(page: Page, button: string): Promise<{ name: string; bytes: Uint8Array; text: string }> {
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: button }).click()]);
   const bytes = await readDownload(download);
@@ -70,7 +77,8 @@ test.describe('exports', () => {
     expect(saved.units).toEqual(DEMO.units);
     // a layout has no bin sizes of its own, so its file carries the ones it uses, with how many are owned
     const used = new Set([...DEMO.units.flatMap((u) => u.shelves.flatMap((sh) => sh.columns)), ...DEMO.holding].flatMap((c) => (isBin(c.things[0]) ? [binsOf(c)[0].typeId] : [])));
-    expect(saved.binTypes).toEqual(JSON.parse(DEMO_FILE).binTypes.filter((t: { id: string }) => used.has(t.id)));
+    // the demo file is from before the catalog had the maker's numbers for all of them: a built-in size goes out with today's
+    expect(saved.binTypes).toEqual(JSON.parse(DEMO_FILE).binTypes.filter((t: { id: string }) => used.has(t.id)).map(today));
     expect(saved.binTypes.find((t: { code: string }) => t.code === 'XL')).toMatchObject({ id: 'rs-xl', w: 16.5, d: 14.75, h: 7, owned: 6 });
     expect(saved.holding).toEqual(DEMO.holding);
   });

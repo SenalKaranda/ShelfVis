@@ -9,18 +9,26 @@ const [READYSPACE, AKROBINS, SAMLA, STERILITE] = CATALOG;
 const sizes = (line: (typeof CATALOG)[number]) => Object.fromEntries(line.bins.map((t) => [t.code, [t.w, t.d, t.h]]));
 
 describe('the built-in catalog', () => {
-  it('ReadySpace: the seven sizes as on the product listings (W front × D depth × H), largest first', () => {
+  it('ReadySpace: the seven sizes (W front × D depth × H), largest first', () => {
     expect(READYSPACE.label).toBe('ReadySpace');
     expect(READYSPACE.bins.map((b) => b.code)).toEqual(['XL', 'L', 'MW', 'MT', 'M', 'S', 'XS']);
     expect(sizes(READYSPACE)).toEqual({
       XS: [4.125, 5.375, 3],
       S: [4.125, 7.375, 3],
-      M: [5.5, 11, 5],
-      MW: [11, 11, 5],
-      MT: [8.25, 11, 7],
+      M: [5.5, 10.875, 5],
+      MW: [11, 10.875, 5],
+      MT: [8.25, 10.875, 7],
       L: [8.25, 14.75, 7],
       XL: [16.5, 14.75, 7],
     });
+  });
+
+  it('ReadySpace: each size is the maker’s size of the AkroBin it matches, not a retail listing’s rounded one', () => {
+    const same = { XL: '30250', L: '30240', MW: '30235', MT: '30239', M: '30230', S: '30220', XS: '30210' };
+    for (const b of READYSPACE.bins) {
+      const a = AKROBINS.bins.find((x) => x.code === same[b.code as keyof typeof same])!;
+      expect([b.w, b.d, b.h], b.code).toEqual([a.w, a.d, a.h]);
+    }
   });
 
   it('AkroBins: the twelve sizes of the line, coded by their whole model number', () => {
@@ -159,7 +167,7 @@ describe('the built-in catalog', () => {
   });
 
   it('looks an entry up by id, with the line it is in', () => {
-    expect(catalogEntry('rs-mt')).toMatchObject({ line: { id: 'readyspace' }, bin: { code: 'MT', w: 8.25, d: 11, h: 7 } });
+    expect(catalogEntry('rs-mt')).toMatchObject({ line: { id: 'readyspace' }, bin: { code: 'MT', w: 8.25, d: 10.875, h: 7 } });
     expect(catalogEntry('akro-30239')?.line.label).toBe('AkroBins');
     expect(catalogEntry('bt-xl')).toBeUndefined();
     expect([isCatalogId('rs-xl'), isCatalogId('akro-30270'), isCatalogId('bt-xl'), isCatalogId('')]).toEqual([true, true, false, false]);

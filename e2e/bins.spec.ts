@@ -417,7 +417,7 @@ test.describe('data from before bin sizes were built in', () => {
 
     // the message: what changed, what went where, and that things may no longer fit
     await expect(banner(page)).toContainText('Bin sizes are now built in, and the same in every layout.');
-    await expect(banner(page)).toContainText('Your ReadySpace bins now have the maker’s sizes (L, MT, S, XS changed).');
+    await expect(banner(page)).toContainText('Your ReadySpace bins now have the maker’s sizes (L, MW, MT, M, S, XS changed).');
     await expect(banner(page)).toContainText('Your other sizes (TOTE, CRATE) are under Custom.');
     await expect(banner(page)).toContainText(/Nothing was moved or deleted, but \d+ things no longer fit \(\d+ in “Demo storage room”, \d+ in “Garage”\): see Problems\./);
 
@@ -439,13 +439,13 @@ test.describe('data from before bin sizes were built in', () => {
     }
 
     // the bins are the built-in sizes now
-    await expect(addGroup(page, 'ReadySpace').locator('.bin-card-dims')).toHaveText(['16.5×14.75×7', '8.25×14.75×7', '11×11×5', '8.25×11×7', '5.5×11×5', '4.125×7.375×3', '4.125×5.375×3']);
+    await expect(addGroup(page, 'ReadySpace').locator('.bin-card-dims')).toHaveText(['16.5×14.75×7', '8.25×14.75×7', '11×10.875×5', '8.25×10.875×7', '5.5×10.875×5', '4.125×7.375×3', '4.125×5.375×3']);
     await expect(customBins(page).locator('.bin-card-code')).toHaveText(['TOTE', 'CRATE']);
     await expect(planned(page, 'XL')).toHaveText('9/8');
     await expect(planned(page, 'TOTE')).toHaveText('1/3');
     await gotoShelf(page, SHELF.U1_T3);
     await stageBins(page).filter({ hasText: 'Mice' }).click();
-    await expect(inspector(page)).toContainText('MT bin · ReadySpace · 8.25×11×7 in');
+    await expect(inspector(page)).toContainText('MT bin · ReadySpace · 8.25×10.875×7 in');
     await expect(inspector(page).locator('.bin-id')).toHaveText('B-010');
     await page.keyboard.press('Escape');
     await gotoShelf(page, SHELF.U3_T2);
@@ -497,7 +497,7 @@ test.describe('data from before bin sizes were built in', () => {
     await expect(box.locator('.backup-layouts li')).toHaveCount(1);
     await expect(box.locator('.backup-extras').first()).toHaveText('Custom bins: 2 (1 not here yet) · Saved custom items: 0 · Preferences (theme and view): included');
     await expect(box.locator('.backup-extras').nth(1)).toHaveText(
-      'This file is from before bin sizes were built in. Its ReadySpace bins get the built-in sizes (L, MT, S, XS change), so some shelves may show less free space or new problems. Nothing is moved or deleted.',
+      'This file is from before bin sizes were built in. Its ReadySpace bins get the built-in sizes (L, MW, MT, M, S, XS change), so some shelves may show less free space or new problems. Nothing is moved or deleted.',
     );
     await expect(box).toContainText('Where the file and this browser both say how many of a size you own, the larger number is kept.');
     expect(await savedBins(page)).toEqual(here);
@@ -529,7 +529,7 @@ test.describe('data from before bin sizes were built in', () => {
     const ready = pane(page).locator('.import-ok');
     await expect(ready).toContainText('Ready to import Old room: 4 units');
     await expect(ready.locator('.import-library')).toHaveText('One of its bin sizes is not here yet (TOTE): it will be added to Custom bins.');
-    await expect(ready.locator('.backup-extras')).toContainText('Its ReadySpace bins get the built-in sizes (L, MT, S, XS change)');
+    await expect(ready.locator('.backup-extras')).toContainText('Its ReadySpace bins get the built-in sizes (L, MW, MT, M, S, XS change)');
     await ready.getByRole('button', { name: 'Import as a new layout' }).click();
     await expect(toastText(page).last()).toHaveText('Imported "Old room" as a new layout. 1 bin size added to Custom bins.');
     await expect(page.locator('.layout-switch-name')).toHaveText('Old room');
