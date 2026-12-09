@@ -142,7 +142,6 @@ test.describe('dialogs', () => {
     await openWith(page, DEMO, undefined, DEMO_BINS_TOTE);
     await gotoShelf(page, SHELF.U3_T2);
     await addCard(page, 'TOTE').click();
-    await page.keyboard.press('Escape');
     await openSetup(page, 'Bins');
     await dialogs(page).getByRole('button', { name: 'Delete TOTE' }).click();
     await expect(dialogs(page)).toHaveCount(2);

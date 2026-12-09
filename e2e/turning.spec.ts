@@ -24,11 +24,10 @@ const pane = (page: Page) => dialogs(page).locator('.export-pane');
 const importInput = (page: Page) => dialogs(page).getByLabel('File to import');
 const savedView = (page: Page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '{}') as { add?: Record<string, boolean>; collapsed?: string[] }, VIEW_KEY);
 
-/** Add a bin of this size to the shelf in view (on the selected stack if it may go there), and leave its label. */
+/** Add a bin of this size to the shelf in view (on the selected stack if it may go there); the new bin is selected. */
 async function place(page: Page, code: string) {
   await addCard(page, code).click();
   await expect(inspector(page)).toContainText(`${code} bin`);
-  await page.keyboard.press('Escape');
 }
 
 /** An empty room (one unit, 70 × 22) with something already on Unit 1 › Tier 3. */

@@ -210,7 +210,6 @@ test('undoing the change that created the selected bin clears the selection', as
   await addCard(page, 'L').click();
   await expect(stageBins(page)).toHaveCount(1);
   await expect(somethingSelected(page)).toHaveCount(1);
-  await page.keyboard.press('Escape'); // leave the label field
   await page.keyboard.press('Control+z');
   await expect(stageBins(page)).toHaveCount(0);
   await expect(somethingSelected(page)).toHaveCount(0);
@@ -256,7 +255,6 @@ test('undo and redo go to the shelf the change was on, and say so', async ({ pag
   await gotoShelf(page, SHELF.U2_T2);
   await addCard(page, 'L').click();
   await expect(stageBins(page)).toHaveCount(1);
-  await page.keyboard.press('Escape'); // leave the label field
 
   // undo while looking at that shelf: the bin just goes, no message
   await page.keyboard.press('Control+z');

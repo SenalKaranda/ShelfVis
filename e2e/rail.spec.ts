@@ -254,7 +254,6 @@ test.describe('the search box over ADD and CUSTOM', () => {
     await addCard(page, 'XL').click();
     await expect(stageBins(page)).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
 
     // Esc in the box empties it first; everything is listed again
     await page.keyboard.press('a');

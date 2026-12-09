@@ -92,7 +92,6 @@ test.describe('the full backup', () => {
   test('round trip: export, wipe the browser, restore: everything is back', async ({ page }) => {
     await openWithLibrary(page, [MONITOR, LAPTOP]);
     await addCard(page, 'XL').click();
-    await page.keyboard.press('Escape');
     await page.locator('.layout-switch').click();
     await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
     await dialogs(page).getByRole('button', { name: 'Done' }).click();

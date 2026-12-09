@@ -40,11 +40,10 @@ async function switchTo(page: Page, name: string) {
   await expect(page.locator('.layout-switch-name')).toHaveText(name);
 }
 
-/** Add a bin of this size to the shelf in view, and leave its label. */
+/** Add a bin of this size to the shelf in view; the new bin is selected. */
 async function place(page: Page, code: string) {
   await addCard(page, code).click();
   await expect(inspector(page)).toContainText(`${code} bin`);
-  await page.keyboard.press('Escape');
 }
 
 /** Type a number into a field of Setup → Bins and leave the field, which is when it counts. */
@@ -149,7 +148,6 @@ test.describe('Custom bins', () => {
     await gotoShelf(page, SHELF.U3_T2);
     await addCard(page, 'CRATE').click();
     await expect(inspector(page)).toContainText('CRATE bin · Custom · 12×12×8 in');
-    await page.keyboard.press('Escape');
 
     // another layout: the crate is there to add, without doing anything
     await newLayout(page);
@@ -808,11 +806,10 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await expect(cards.nth(1)).toHaveAccessibleName(/^Place Dell 27in monitor:/);
     await gotoShelf(page, SHELF.U3_T2);
 
-    // a click: on the shelf in view, its label ready to type in
+    // a click: on the shelf in view, selected
     await addCard(page, 'TOTE').click();
     await expect(stageBins(page)).toHaveCount(1);
     await expect(inspector(page)).toContainText('TOTE bin · Custom · 15×21.25×12.5 in');
-    await page.keyboard.press('Escape');
 
     // onto a shelf on the room map: the view stays, and a message offers to go there
     // (the search brings the size up beside the map; without it, holding it at the top of the rail scrolls there)
