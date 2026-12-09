@@ -44,6 +44,8 @@ async function addOwn(page: Page, code: string, name: string, [w, d, h]: [string
   await addBinButton(page).click();
   await expect(binRows(page)).toHaveCount(before + 1);
   const row = binRows(page).nth(before);
+  // the cursor is in its code at once: typing straight away goes there, and nothing moves it later
+  await expect(row.getByLabel('Code')).toBeFocused();
   await row.getByLabel('Code').fill(code);
   await row.getByLabel('Name').fill(name);
   for (const [label, v] of [['Width', w], ['Depth', d], ['Height', h]]) await row.getByLabel(label).fill(v);

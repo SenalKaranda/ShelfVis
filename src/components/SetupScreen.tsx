@@ -1,6 +1,7 @@
 import { LINE_NAMES } from '../model/catalog';
 import { ArrowLeft, ArrowRight, Check, Minus, Plus, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { readImportFile, summarize, type ImportFile } from '../model/backup';
 import { emptyBin, type MyBin } from '../model/bins';
 import { DEFAULT_LAYOUT_NAME, layoutName } from '../model/defaults';
@@ -113,8 +114,9 @@ export function SetupScreen(p: {
   }
   /** Mark what is missing on this step and put the cursor in the first of it. */
   function stay(at: number) {
-    setTried((t) => t.map((v, i) => v || i === at));
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+    // Drawn at once, marks and all, so the cursor goes in now: nothing is left to happen after the click, ahead of what is typed next.
+    flushSync(() => setTried((t) => t.map((v, i) => v || i === at)));
+    root.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }
   function next() {
     // Commit a size that is still being typed, so it is judged as typed.
@@ -148,9 +150,9 @@ export function SetupScreen(p: {
   }
   function addBin() {
     const row = emptyBin(binsRef.current);
-    putBins([...binsRef.current, row]);
-    // The new row is on the page after this click has been handled: start typing in its code.
-    requestAnimationFrame(() => root.current?.querySelector<HTMLInputElement>(`[data-bin-row="${CSS.escape(row.id)}"] input`)?.focus());
+    // Drawn at once, so the cursor goes into its code now, not a frame later in the middle of what is typed next.
+    flushSync(() => putBins([...binsRef.current, row]));
+    root.current?.querySelector<HTMLInputElement>(`[data-bin-row="${CSS.escape(row.id)}"] input`)?.focus();
   }
 
   async function readFile(f: File) {
