@@ -4,7 +4,7 @@
  */
 import type { Page } from '@playwright/test';
 import {
-  centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inspector, openSetup, openShelfSettings, openWith, pxPerInch, SHELF, shelfSettings, stageBins, stageColumns, test, toastButton,
+  centre, dialogs, dragTo, expect, expectShelf, gotoShelf, inLayouts, inspector, openSetup, openShelfSettings, openWith, pxPerInch, SHELF, shelfSettings, stageBins, stageColumns, test, toastButton,
   toasts, toastText, topBar, addCard, expectSaved, savedLayout,
 } from './helpers';
 
@@ -318,11 +318,7 @@ test('removing the shelf you are on falls back to the first shelf with something
 test('switching to another layout clears the selection and opens that layout’s first shelf', async ({ page }) => {
   await gotoShelf(page, SHELF.U1_T3);
   await bin(page, 'Mice').click();
-  await page.locator('.layout-switch').click();
-  await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
-  await dialogs(page).getByRole('button', { name: 'Done' }).click();
-
-  await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
+  await inLayouts(page, 'Layout 2', (d) => d.getByRole('button', { name: 'New layout (same shelves)' }).click());
   await expect(somethingSelected(page)).toHaveCount(0);
   await expectShelf(page, 'Unit 1', 'T3');
   await expect(stageBins(page)).toHaveCount(0);

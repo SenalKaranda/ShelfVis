@@ -4,7 +4,7 @@ import { emptyBins } from '../src/model/bins';
 import { defaultLayout } from '../src/model/defaults';
 import { garageRoom } from '../src/model/testing';
 import {
-  addCard, backedUp, BACKUP_KEY, chooseFile, DEMO, DEMO_BINS, customNew, dialogs, downloadFrom, expect, LIBRARY_KEY, openBackupTab, openFresh, openWith, savedBins, savedStore, setup, stageBins, STORE_KEY, test, toastText,
+  addCard, backedUp, BACKUP_KEY, chooseFile, DEMO, DEMO_BINS, customNew, dialogs, downloadFrom, expect, inLayouts, LIBRARY_KEY, openBackupTab, openFresh, openWith, savedBins, savedStore, setup, stageBins, STORE_KEY, test, toastText,
 } from './helpers';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -39,9 +39,7 @@ const OTHER = exportBackup(
 test.describe('the full backup', () => {
   test('Export says when the last backup was, and one button downloads everything', async ({ page }) => {
     await openWithLibrary(page, [MONITOR], null);
-    await page.locator('.layout-switch').click();
-    await dialogs(page).getByRole('button', { name: 'Duplicate current' }).click();
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
+    await inLayouts(page, 'Demo storage room (copy)', (d) => d.getByRole('button', { name: 'Duplicate current' }).click());
     await page.getByRole('button', { name: 'Theme' }).click();
     await page.getByRole('menuitem', { name: 'Dark' }).click();
     await page.getByRole('button', { name: 'Plan', exact: true }).click();
@@ -92,9 +90,7 @@ test.describe('the full backup', () => {
   test('round trip: export, wipe the browser, restore: everything is back', async ({ page }) => {
     await openWithLibrary(page, [MONITOR, LAPTOP]);
     await addCard(page, 'XL').click();
-    await page.locator('.layout-switch').click();
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
+    await inLayouts(page, 'Layout 2', (d) => d.getByRole('button', { name: 'New layout (same shelves)' }).click());
     await addCard(page, 'M').click();
     await page.getByRole('button', { name: 'Theme' }).click();
     await page.getByRole('menuitem', { name: 'Dark' }).click();

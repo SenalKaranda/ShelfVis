@@ -136,7 +136,7 @@ test.describe('front to back', () => {
     const from = await centre(planShape(page, 'c2'));
     // to the left end of the shelf, about 11.25″ back: within an inch of the AkroBin's back (10.875″)
     await dragTo(page, from, { x: from.x - 30 * ppi, y: from.y - 11.25 * ppi });
-    await expect(page.locator('.drag-ghost')).not.toHaveClass(/bad/);
+    await expect(page.locator('.drag-ghost')).toHaveClass(/\bok\b/);
     await page.mouse.up();
     await expectSaved(page, (l) => expect(column(l, 'c2')).toMatchObject({ x: 0, z: 10.875 }));
     await expect(page.locator('.rail-problems')).toContainText('Everything fits');

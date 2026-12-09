@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test';
 import type { Column } from '../src/model/types';
 import {
-  centre, DEMO, customNew, railSearch, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
+  centre, DEMO, customNew, railSearch, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inLayouts, inspector, openWith, pxPerInch, SHELF, stageColumns, test, toastButton, toasts, toastText,
 } from './helpers';
 import { itemsOf, isItem } from '../src/model/rules';
 
@@ -265,10 +265,7 @@ test.describe('the Custom library', () => {
 
   test('is the same list in every layout', async ({ page }) => {
     await openWithLibrary(page, [LAPTOP]);
-    await page.locator('.layout-switch').click();
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
+    await inLayouts(page, 'Layout 2', (d) => d.getByRole('button', { name: 'New layout (same shelves)' }).click());
     await expect(names(page)).toHaveText(['Work laptop']);
 
     // placed here it starts this layout's own numbering
@@ -279,10 +276,7 @@ test.describe('the Custom library', () => {
     await form.getByRole('button', { name: 'Add to holding area' }).click();
     await expect(names(page)).toHaveText(['Work laptop', 'Toolbox']);
 
-    await page.locator('.layout-switch').click();
-    await dialogs(page).getByRole('button', { name: 'Demo storage room', exact: true }).click();
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.layout-switch-name')).toHaveText('Demo storage room');
+    await inLayouts(page, 'Demo storage room', (d) => d.getByRole('button', { name: 'Demo storage room', exact: true }).click());
     await expect(names(page)).toHaveText(['Work laptop', 'Toolbox']);
     // and neither layout holds the list itself
     const store = await page.evaluate(() => localStorage.getItem('shelfvis.v1') ?? '');

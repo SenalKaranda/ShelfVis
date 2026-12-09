@@ -4,7 +4,7 @@ import type { BinRegistry } from '../src/model/bins';
 import { garageRoom } from '../src/model/testing';
 import type { Layout } from '../src/model/types';
 import {
-  addBinButton, addCard, addCards, addFilter, addGroup, BACKUP_KEY, BINS_KEY, chooseFile, DEMO, DEMO_BINS, DEMO_BINS_TOTE, customBins, customPanel, dialogs, expect, expectSaved, expectShelf, inspector, LIBRARY_KEY, openFresh, openSetup, openWith, savedBins, savedLayout,
+  addBinButton, addCard, addCards, addFilter, addGroup, BACKUP_KEY, BINS_KEY, chooseFile, DEMO, DEMO_BINS, DEMO_BINS_TOTE, customBins, customPanel, dialogs, expect, expectSaved, expectShelf, inLayouts, inspector, LIBRARY_KEY, openFresh, openSetup, openWith, savedBins, savedLayout,
   savedStore, setup, stageBins, STORE_KEY, test, toastButton, toastText, TOTE,
 } from './helpers';
 import { binsOf, isBin } from '../src/model/rules';
@@ -551,11 +551,10 @@ test.describe('later', () => {
     room.units[1].shelves[2] = { ...room.units[1].shelves[2], name: 'Paint', code: 'P', h: 12.5, columns: [] };
     await openWith(page, room, undefined, DEMO_BINS_TOTE);
     await expect(addCard(page, 'XL').locator('.bin-card-n')).toHaveText('9/6');
-    await page.locator('.layout-switch').click();
-    await expect(dialogs(page)).toContainText('A new layout has the same shelves as this one, with nothing on them. Bin sizes and how many you own are the same in every layout.');
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
+    await inLayouts(page, 'Layout 2', async (d) => {
+      await expect(d).toContainText('A new layout has the same shelves as this one, with nothing on them. Bin sizes and how many you own are the same in every layout.');
+      await d.getByRole('button', { name: 'New layout (same shelves)' }).click();
+    });
     await expect(toastText(page)).toHaveText(['Now editing "Layout 2".']);
     await expect(page.locator('[data-mini-shelf]')).toHaveCount(16);
     await expect(stageBins(page)).toHaveCount(0);

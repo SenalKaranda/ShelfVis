@@ -147,6 +147,23 @@ export async function openShelfSettings(page: Page) {
 }
 export const dialogs = (page: Page): Locator => page.getByRole('dialog');
 
+/**
+ * Do something in the Layouts dialog, then close it with Done. Done is pressed once the top bar
+ * names the layout that is open then (`now`), not while a switch is still being drawn, and the
+ * dialog has to be gone afterwards: a press that landed in a redraw (seen on a loaded CI runner)
+ * is made again. A Done that does not close the dialog at all still fails here.
+ */
+export async function inLayouts(page: Page, now: string, act: (dialog: Locator) => Promise<void>) {
+  await page.locator('.layout-switch').click();
+  const dialog = page.getByRole('dialog', { name: 'Layouts' });
+  await act(dialog);
+  await expect(page.locator('.layout-switch-name')).toHaveText(now);
+  await expect(async () => {
+    if (await dialog.count()) await dialog.getByRole('button', { name: 'Done' }).click({ timeout: 2000 });
+    await expect(dialog).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
+}
+
 export async function openSetup(page: Page, item: 'Bins' | 'Rack & shelves' | 'Placement rules' | 'Run setup again…') {
   await page.getByRole('button', { name: 'Setup', exact: true }).click();
   await page.getByRole('menuitem', { name: item }).click();

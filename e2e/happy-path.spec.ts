@@ -1,5 +1,5 @@
 import {
-  addBinButton, addCards, binCount, binsSection, centre, customBins, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, openEmpty, openSetup, openWith, pxPerInch,
+  addBinButton, addCards, binCount, binsSection, centre, customBins, DEMO, depthStrip, depthToggle, dialogs, dragTo, expect, expectSaved, expectShelf, gotoShelf, inLayouts, inspector, openEmpty, openSetup, openWith, pxPerInch,
   savedLayout, SHELF, stageBins, stageColumns, test, toastButton, toasts, toastText, addCard,
 } from './helpers';
 import { binsOf, isBin } from '../src/model/rules';
@@ -25,11 +25,10 @@ test.describe('a room of one unit', () => {
     await page.keyboard.press('ArrowUp');
     await expectShelf(page, 'Unit 1', 'T1');
 
-    await page.locator('.layout-switch').click();
-    await expect(dialogs(page).locator('.layout-list li')).toContainText('1 unit · 0 bins');
-    await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
-    await dialogs(page).getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.layout-switch-name')).toHaveText('Layout 2');
+    await inLayouts(page, 'Layout 2', async (d) => {
+      await expect(d.locator('.layout-list li')).toContainText('1 unit · 0 bins');
+      await d.getByRole('button', { name: 'New layout (same shelves)' }).click();
+    });
     await expect(shelves).toHaveCount(4);
 
     await openSetup(page, 'Rack & shelves');

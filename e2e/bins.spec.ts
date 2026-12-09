@@ -9,7 +9,7 @@ import type { BinRegistry } from '../src/model/bins';
 import type { Column, Layout } from '../src/model/types';
 import {
   addBinButton, addBinSize, addCard, railSearch, addCards, addFilter, addGroup, backedUp, BACKUP_KEY, binRow, binsSection, centre, chooseFile, customBins, customNew, customPanel, DEMO, DEMO_BINS, DEMO_BINS_TOTE, dialogs,
-  downloadFrom, dragTo, expect, expectSaved, expectShelf, gotoShelf, inspector, LIBRARY_KEY, openBackupTab, openSetup, openWith, savedBins, savedStore, setup, SHELF, showGroup, stageBins, STORE_KEY, test, toastButton,
+  downloadFrom, dragTo, expect, expectSaved, expectShelf, gotoShelf, inLayouts, inspector, LIBRARY_KEY, openBackupTab, openSetup, openWith, savedBins, savedStore, setup, SHELF, showGroup, stageBins, STORE_KEY, test, toastButton,
   toastText, TOTE, VIEW_KEY,
 } from './helpers';
 import demoV2 from './fixtures/demo-v2.shelfvis.json' with { type: 'json' };
@@ -27,17 +27,11 @@ const stacks = (l: Layout) => columns(l).flatMap((c) => (isStack(c) ? [[inColumn
 
 /** "New layout (same shelves)": an empty copy of the room, which is then the one that is open. */
 async function newLayout(page: Page, name = 'Layout 2') {
-  await page.locator('.layout-switch').click();
-  await dialogs(page).getByRole('button', { name: 'New layout (same shelves)' }).click();
-  await dialogs(page).getByRole('button', { name: 'Done' }).click();
-  await expect(page.locator('.layout-switch-name')).toHaveText(name);
+  await inLayouts(page, name, (d) => d.getByRole('button', { name: 'New layout (same shelves)' }).click());
 }
 
 async function switchTo(page: Page, name: string) {
-  await page.locator('.layout-switch').click();
-  await dialogs(page).getByRole('button', { name, exact: true }).click();
-  await dialogs(page).getByRole('button', { name: 'Done' }).click();
-  await expect(page.locator('.layout-switch-name')).toHaveText(name);
+  await inLayouts(page, name, (d) => d.getByRole('button', { name, exact: true }).click());
 }
 
 /** Add a bin of this size to the shelf in view; the new bin is selected. */
