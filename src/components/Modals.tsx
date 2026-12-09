@@ -1,6 +1,7 @@
 import { fromUnits, getUnits, len, lenText, snapSteps, unitSymbol, unitWord } from '../model/units';
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { ParsedBackup } from '../model/backup';
 import { addBlank, binTypes, codeProblem, copyToMine, freeColor, lidChoice, lidChoices, setColor, setLid, setOwned, updateMine, usedTypes, type FileBinType, type MyBin } from '../model/bins';
 import { CATALOG, LID_GROUPS, LINE_NAMES } from '../model/catalog';
@@ -97,6 +98,7 @@ export function BinsModal({ api, layouts, focus, onClose }: { api: Api; layouts:
   }));
 
   // Only as it opens: the row may be gone, or the cursor elsewhere, by the time anything else changes.
+  // (This runs after the dialog's own first focus, and within the click that opened it.)
   const startOn = useRef(focus);
   useEffect(() => {
     if (startOn.current) focusRow(startOn.current);
@@ -110,13 +112,14 @@ export function BinsModal({ api, layouts, focus, onClose }: { api: Api; layouts:
   }
   function add() {
     const { registry, bin } = addBlank(reg);
-    bins.set(registry);
+    // drawn at once, so the cursor goes into the new row within this click
+    flushSync(() => bins.set(registry));
     focusRow(bin.id);
   }
   function copy(t: BinRow) {
     const made = copyToMine(reg, t.id);
     if (!made) return;
-    bins.set(made.registry);
+    flushSync(() => bins.set(made.registry));
     api.toast(`Copied ${t.code} to Custom bins${made.bin.code === t.code ? '' : ` as ${made.bin.code}`}. Correct its sizes there.`);
     focusRow(made.bin.id);
   }
@@ -164,14 +167,16 @@ function sharesLidWith(t: BinRow): string {
   return group ? group.codes.filter((c) => c !== t.code).join(', ') : '';
 }
 
-/** Put the cursor in the code of a row that was just added (it is on the page once this event has been handled). */
+/**
+ * Put the cursor in the code of a row, with the code selected. The row has to be on the page
+ * already: this is done at once, never a frame later, when it could land in the middle of
+ * whatever is being typed next and replace the selected code with it.
+ */
 function focusRow(id: string) {
-  requestAnimationFrame(() => {
-    const code = document.querySelector<HTMLInputElement>(`[data-bin-row="${CSS.escape(id)}"] input`);
-    code?.scrollIntoView({ block: 'nearest' });
-    code?.focus();
-    code?.select();
-  });
+  const code = document.querySelector<HTMLInputElement>(`[data-bin-row="${CSS.escape(id)}"] input`);
+  code?.scrollIntoView({ block: 'nearest' });
+  code?.focus();
+  code?.select();
 }
 
 /**

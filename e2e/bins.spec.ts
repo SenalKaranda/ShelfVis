@@ -724,6 +724,8 @@ test.describe('CUSTOM: bin sizes of one’s own beside the saved items', () => {
     await expect(inspector(page)).toContainText('CRATE bin · Custom · 13×13.25×11 in');
     await page.keyboard.press('Escape');
     await customPanel(page).getByRole('button', { name: 'Edit bin size CRATE' }).click();
+    // it opens on that size, with the cursor in its code: at once, so nothing typed next lands there
+    await expect(binRow(page, 'Custom bins', 'CRATE').getByLabel('Code')).toBeFocused();
     await setNumber(binRow(page, 'Custom bins', 'CRATE').getByLabel('How many CRATE you own'), '1');
     await dialogs(page).getByRole('button', { name: 'Done' }).click();
     await expect(planned(page, 'CRATE')).toHaveText('2/1');
